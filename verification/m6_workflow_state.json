@@ -23,20 +23,19 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-RENDER-TRANSFER-009",
+    "id": "M6-REPAIR-CONSUMPTION-010",
     "status": "dispatched",
-    "dispatch_base": "f2fdaeebf459a13796de73f24878bb858a363c4a",
-    "contract_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
-    "contract": "docs/M6_RENDER_TRANSFER_009_TASK.md",
-    "damaged_cases": 2,
-    "normal_controls": 2,
+    "dispatch_base": "220ad2d7b28edbc31f516327570b7847d340fa36",
+    "contract_commit": "c670f35bb42b9840c151a6ec132e5585d58c47c1",
+    "contract": "docs/M6_REPAIR_CONSUMPTION_010_TASK.md",
+    "paired_cases": 4,
     "training": 0,
-    "maximum_consumers": 0
+    "maximum_consumers": 8
   },
-  "reviewed_plan_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
+  "reviewed_plan_commit": "c670f35bb42b9840c151a6ec132e5585d58c47c1",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:2",
-  "last_observed_status": "009 dispatch accepted following 008 review",
+  "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:3",
+  "last_observed_status": "010 paired consumer task dispatched after 009 independent review",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -248,6 +247,14 @@
       "decision": "accept_single_case_and_decoder_equivalence; zero_signal_evaluator_defect_reproduced",
       "review_doc": "docs/M6_RENDER_RESPONSE_008_REVIEW.md",
       "evidence": "verification/m6_render_response_008_review/RESULTS.json"
+    },
+    {
+      "cycle_id": "M6-RENDER-TRANSFER-009",
+      "commit": "220ad2d7b28edbc31f516327570b7847d340fa36",
+      "review_commit": "c670f35bb42b9840c151a6ec132e5585d58c47c1",
+      "decision": "accept_two_paired_transfer_cases_and_normal_controls",
+      "review_doc": "docs/M6_RENDER_TRANSFER_009_REVIEW.md",
+      "evidence": "verification/m6_render_transfer_009_review/RESULTS.json"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -274,8 +281,8 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
-    "cycle_id": "M6-RENDER-TRANSFER-009",
-    "contract_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
+    "cycle_id": "M6-REPAIR-CONSUMPTION-010",
+    "contract_commit": "c670f35bb42b9840c151a6ec132e5585d58c47c1",
     "accepted": true,
     "attempts": 1,
     "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -317,7 +324,7 @@
     "contract": "docs/M6_SHAPE_PAIRS_001_TASK.md"
   },
   "author_progress": {
-    "cycle": "M6-RENDER-TRANSFER-009",
+    "cycle": "M6-REPAIR-CONSUMPTION-010",
     "status": "dispatched"
   },
   "specialization_policy": {
@@ -503,7 +510,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "await_009_completion_callback_and_review",
+    "status": "await_010_completion_callback_and_review",
     "M6_overall_complete": false,
     "new_task_dispatched": true,
     "timer_or_polling": false
@@ -722,20 +729,17 @@
     "next_training_dispatched": false
   },
   "previous_completed_cycle": {
-    "id": "M6-RENDER-RESPONSE-008",
+    "id": "M6-RENDER-TRANSFER-009",
     "status": "independently_reviewed",
-    "dispatch_base": "9047f179c01de3f699a61a6ffda5a9aab45645bf",
-    "contract": "docs/M6_RENDER_RESPONSE_008_TASK.md",
-    "contract_commit": "b5655706975f1f1469e9f274fc9b8e9105973bb8",
-    "solve_views": [
-      "forearm_side",
-      "forearm_45"
-    ],
-    "held_out": "forearm_front",
+    "dispatch_base": "f2fdaeebf459a13796de73f24878bb858a363c4a",
+    "contract_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
+    "contract": "docs/M6_RENDER_TRANSFER_009_TASK.md",
+    "damaged_cases": 2,
+    "normal_controls": 2,
     "training": 0,
     "maximum_consumers": 0,
-    "author_commit": "f2fdaeebf459a13796de73f24878bb858a363c4a",
-    "review_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215"
+    "author_commit": "220ad2d7b28edbc31f516327570b7847d340fa36",
+    "review_commit": "c670f35bb42b9840c151a6ec132e5585d58c47c1"
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
