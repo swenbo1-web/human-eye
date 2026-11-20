@@ -1,0 +1,340 @@
+{
+  "cycle_id": "M6-SESSION-INPUT-011",
+  "base_commit": "3887d37dff009208551d3a175ed6a3fd5abff782",
+  "status": "pass",
+  "checks": {
+    "actual_full_preflight_pass": true,
+    "unchanged_original_bridge_guard_and_session_API": true,
+    "unchanged_original_creator_bytes": true,
+    "contract_bytes_fixed": true,
+    "history_complete_before_and_after": true,
+    "no_own_process_left": true,
+    "runtime_module_receipts_bound": true,
+    "N_first_reads_belong_to_initial_version_and_source": true,
+    "P_first_reads_belong_to_initial_version_and_source": true,
+    "only_disposable_state_changed_for_cross_cell_control": true,
+    "all_attempts_accounted": true,
+    "no_experimental_sessions_or_operations": true
+  },
+  "verified": 12,
+  "preflight": {
+    "path": "private/acceptance_004/private/PREFLIGHT.json",
+    "bytes": 99779,
+    "sha256": "60929b4cefdf5315467bf80d4fb8e42dbb877f5c2b3e2033faeb9cb7e53add5a"
+  },
+  "runtime": {
+    "path": "private/acceptance_004/RUNTIME.json",
+    "bytes": 10845,
+    "sha256": "d933ce8d1a12158ff01953b4ed4e482270bebefe719f5a3743c1b9f2bfc52e8b"
+  },
+  "attempts": [
+    {
+      "tag": "acceptance_001",
+      "returncode": 1,
+      "wall_s": 1.2417733,
+      "evidence": {
+        "path": "private/acceptance_001/shell_attempt.json",
+        "bytes": 59,
+        "sha256": "7dbc8598854c49d645132da31ca8c2d8d77c45a9344076246cd156f6ca538b4a"
+      },
+      "jobs": [],
+      "diagnosis": "Preflight-local stdio parent directory had not been created. No Blender or bridge started."
+    },
+    {
+      "tag": "acceptance_002",
+      "returncode": 1,
+      "wall_s": 5.1170956,
+      "evidence": {
+        "path": "private/acceptance_002/shell_attempt.json",
+        "bytes": 59,
+        "sha256": "3979d9dedca6b47b3cc818293e90a8794e7ffbd6530209c4b864d6fb58b6aba0"
+      },
+      "jobs": [
+        {
+          "receipt": {
+            "path": "private/acceptance_002/private/processes/b_fixture_build.json",
+            "bytes": 2045,
+            "sha256": "2b8e0760450fefce7e7eeab199c5079e8bf34f9b2ee48166b0f9d6b31e3ddc14"
+          },
+          "label": "b_fixture_build",
+          "returncode": 0,
+          "wall_s": 0.7077557000011439,
+          "CPU_s": 0.5,
+          "peak_sampled_RSS_bytes": 196853760
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_002/private/processes/b_fixture_read.json",
+            "bytes": 2224,
+            "sha256": "dff8e939d51b6ca7fa42740412d51568bcaaa0edfcef8fe09635e9cc89c36251"
+          },
+          "label": "b_fixture_read",
+          "returncode": 0,
+          "wall_s": 1.5695542999965255,
+          "CPU_s": 0.46875,
+          "peak_sampled_RSS_bytes": 188231680
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_002/private/processes/b_fixture_render.json",
+            "bytes": 2229,
+            "sha256": "acbfa46c904893143ac43fa85d36cb63d3d3210969ff4a869800a94bf6c1a4b0"
+          },
+          "label": "b_fixture_render",
+          "returncode": 0,
+          "wall_s": 0.9798444999978528,
+          "CPU_s": 0.875,
+          "peak_sampled_RSS_bytes": 361181184
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_002/private/processes/b_neutral_x01_read_00.json",
+            "bytes": 2257,
+            "sha256": "7b8798a4c334c904f6d2feb648740f4fcbf03a30af04f9c485fbb3830f058ee2"
+          },
+          "label": "b_neutral_x01_read_00",
+          "returncode": 23,
+          "wall_s": 0.6497632999962661,
+          "CPU_s": 0.46875,
+          "peak_sampled_RSS_bytes": 186511360
+        }
+      ],
+      "diagnosis": "Synthetic source defaulted to zstd-compressed Blender save. Existing real metadata auditor correctly required uncompressed input. The fixture was rebuilt with compress=False."
+    },
+    {
+      "tag": "acceptance_003",
+      "returncode": 0,
+      "wall_s": 10.2162539,
+      "evidence": {
+        "path": "private/acceptance_003/shell_attempt.json",
+        "bytes": 60,
+        "sha256": "072e06adc1d5b4e15d18e142ed2c92219b620b3969cd14d941dc2dac0a9b3c57"
+      },
+      "jobs": [
+        {
+          "receipt": {
+            "path": "private/acceptance_003/private/processes/b_fixture_build.json",
+            "bytes": 2055,
+            "sha256": "316e83d3596c1ef02885ee0296a4d4c805a5e10a34b04644ee5365f3e1ab051c"
+          },
+          "label": "b_fixture_build",
+          "returncode": 0,
+          "wall_s": 0.7069389000025694,
+          "CPU_s": 0.515625,
+          "peak_sampled_RSS_bytes": 197345280
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_003/private/processes/b_fixture_read.json",
+            "bytes": 2228,
+            "sha256": "73b4936a02dfbd46b3c82a396b8521e0dc68a1c9fa6789570c9fc589d44845cb"
+          },
+          "label": "b_fixture_read",
+          "returncode": 0,
+          "wall_s": 1.571246899999096,
+          "CPU_s": 0.421875,
+          "peak_sampled_RSS_bytes": 188633088
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_003/private/processes/b_fixture_render.json",
+            "bytes": 2237,
+            "sha256": "8e50466244325540f228b504903214520becf087e1af2105ea11c933c6da9466"
+          },
+          "label": "b_fixture_render",
+          "returncode": 0,
+          "wall_s": 0.9819822999997996,
+          "CPU_s": 0.84375,
+          "peak_sampled_RSS_bytes": 360017920
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_003/private/processes/b_neutral_x01_read_00.json",
+            "bytes": 2265,
+            "sha256": "b024860488f0300284c1338f0c0c45084d3cf4751ae64c199ff88fc7b26b9cbc"
+          },
+          "label": "b_neutral_x01_read_00",
+          "returncode": 0,
+          "wall_s": 0.6549401999945985,
+          "CPU_s": 0.484375,
+          "peak_sampled_RSS_bytes": 189186048
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_003/private/processes/b_neutral_x02_read_00.json",
+            "bytes": 2267,
+            "sha256": "6b4863e051e1aca320c73820ee4de41450e4909e3a30d40b7c248623ddc7f693"
+          },
+          "label": "b_neutral_x02_read_00",
+          "returncode": 0,
+          "wall_s": 0.7062079000024823,
+          "CPU_s": 0.421875,
+          "peak_sampled_RSS_bytes": 189091840
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_003/private/processes/b_neutral_x03_read_00.json",
+            "bytes": 2245,
+            "sha256": "b81f262ab308113268e7e4aceda707c0ec34def9d6f6a1b473cbd3cc68eee3f7"
+          },
+          "label": "b_neutral_x03_read_00",
+          "returncode": 0,
+          "wall_s": 0.7130595999988145,
+          "CPU_s": 0.5,
+          "peak_sampled_RSS_bytes": 190431232
+        }
+      ],
+      "diagnosis": null
+    },
+    {
+      "tag": "acceptance_004",
+      "returncode": 0,
+      "wall_s": 11.2007642,
+      "evidence": {
+        "path": "private/acceptance_004/shell_attempt.json",
+        "bytes": 60,
+        "sha256": "624f44c57f9c0dbb07c0b613798c7dc446de50d890cd06dc22146f382884dc6d"
+      },
+      "jobs": [
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_fixture_build.json",
+            "bytes": 2066,
+            "sha256": "4721006f6fdc1c1810f8852bf84aeec24ef0f9cff9b2daf34ac5f823b83d2ffb"
+          },
+          "label": "b_fixture_build",
+          "returncode": 0,
+          "wall_s": 0.7052694000012707,
+          "CPU_s": 0.5,
+          "peak_sampled_RSS_bytes": 197238784
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_fixture_read.json",
+            "bytes": 2230,
+            "sha256": "1221694d975655718309e049a8e6cde63595735802f4113fddd142ba1feda8d8"
+          },
+          "label": "b_fixture_read",
+          "returncode": 0,
+          "wall_s": 1.569637500004319,
+          "CPU_s": 0.484375,
+          "peak_sampled_RSS_bytes": 188628992
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_fixture_render.json",
+            "bytes": 2229,
+            "sha256": "692434ac489f30d02b3e9c1a969dc449fd6278aeb7146b065cce7ca33d35564e"
+          },
+          "label": "b_fixture_render",
+          "returncode": 0,
+          "wall_s": 1.0363209000061033,
+          "CPU_s": 0.875,
+          "peak_sampled_RSS_bytes": 363225088
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_neutral_x01_read_00.json",
+            "bytes": 2269,
+            "sha256": "0f8ccf5795f528b979a175b49b7a2ac1ba564cc7e1bde9dc2919b2ee60a6ba97"
+          },
+          "label": "b_neutral_x01_read_00",
+          "returncode": 0,
+          "wall_s": 0.7140984999932698,
+          "CPU_s": 0.515625,
+          "peak_sampled_RSS_bytes": 190611456
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_neutral_x02_read_00.json",
+            "bytes": 2259,
+            "sha256": "9d6c55e8bf9860d326a7489f057a8f3430595851dd0511eb961546f39437a0bd"
+          },
+          "label": "b_neutral_x02_read_00",
+          "returncode": 0,
+          "wall_s": 0.654670799995074,
+          "CPU_s": 0.40625,
+          "peak_sampled_RSS_bytes": 189030400
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_neutral_x03_read_00.json",
+            "bytes": 2265,
+            "sha256": "9a09b0b5ac4cb7e694de6926acdd23254970aa4c5678cbcb4fb4f20939581b3c"
+          },
+          "label": "b_neutral_x03_read_00",
+          "returncode": 0,
+          "wall_s": 0.6522505999964778,
+          "CPU_s": 0.453125,
+          "peak_sampled_RSS_bytes": 189038592
+        },
+        {
+          "receipt": {
+            "path": "private/acceptance_004/private/processes/b_neutral_x04_read_00.json",
+            "bytes": 2261,
+            "sha256": "4b1be7ef2c828846f7def44f0688499170afd4e8af12bef6cc64494643047bdc"
+          },
+          "label": "b_neutral_x04_read_00",
+          "returncode": 0,
+          "wall_s": 0.6543597999989288,
+          "CPU_s": 0.46875,
+          "peak_sampled_RSS_bytes": 189124608
+        }
+      ],
+      "diagnosis": null
+    }
+  ],
+  "full_attempt_wall_s": 27.775887,
+  "historical_before": {
+    "path": "private/history_before.json",
+    "bytes": 3008,
+    "sha256": "d88a6950d2ce8a30231dcfcbc6cb1bdb6feb0cd471ded8df4d7d27a14631248e"
+  },
+  "historical_after": {
+    "path": "private/history_after.json",
+    "bytes": 3008,
+    "sha256": "ef5609bb3ef15706757bb5f76fc291e3c07301b462f47521677c178db0f0fa78"
+  },
+  "history_anchors": {
+    "MANIFEST.json": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\MANIFEST.json",
+      "bytes": 506254,
+      "sha256": "a2552f7e6e0045da2f52be3ba05bb0acf4b4c4384fa2053715a7e01cdfcf2422"
+    },
+    "ALL_DECISIONS_FREEZE.json": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\ALL_DECISIONS_FREEZE.json",
+      "bytes": 7328,
+      "sha256": "a4124019879a6797f531862c2555c82ebc83903929039841dfec564c4c4b55e3"
+    },
+    "EXECUTION_FREEZE.json": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\EXECUTION_FREEZE.json",
+      "bytes": 41728,
+      "sha256": "f5d39a6367937e562e5d05da21ce833aeadebe04ccedafe963333a8d8c32b6c9"
+    },
+    "private/release_revision/EXECUTION_FREEZE_before_c02.json": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\release_revision\\EXECUTION_FREEZE_before_c02.json",
+      "bytes": 39119,
+      "sha256": "babfeae2d74b0cb88c175af3c966d6589505de98322cf93d0a8a572b196fe357"
+    },
+    "private/consumers/c01/FINAL_DECISION.json": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumers\\c01\\FINAL_DECISION.json",
+      "bytes": 2328,
+      "sha256": "f3ae234fc842ff02d1b936524836c23bee07e1117c095d96cb526ba17b43f233"
+    },
+    "private/consumers/c01/bridge/tool_01/PRIVATE_ERROR.json": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumers\\c01\\bridge\\tool_01\\PRIVATE_ERROR.json",
+      "bytes": 79,
+      "sha256": "37ca1fee85e164e02bc38fbd56bf2dcf7574e9cbfe9017e8f56f51bb09d935e5"
+    }
+  },
+  "history_members": 2708,
+  "history_bytes": 343131989,
+  "portable_scope": "Fixed source checkout and locally available Blender/Windows Python dependencies. Private receipts refer to the original absolute run paths.",
+  "new_models": 0,
+  "suggestion_runs": 0,
+  "training": 0,
+  "new_paid_API": 0,
+  "formal_deployment": 0,
+  "rerun_010_quality": 0,
+  "wall_s": 0.14736039999843342
+}
