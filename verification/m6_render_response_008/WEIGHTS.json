@@ -1,0 +1,604 @@
+{
+  "cycle_id": "M6-RENDER-RESPONSE-008",
+  "status": "ready",
+  "binding": {
+    "plan": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\PLAN.json",
+      "bytes": 3711,
+      "sha256": "76afb6d9bf1b09cffff406db9fb9dacf04b87a19c7bdf5c98acf7a41a5e551c9"
+    },
+    "inputs": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\INPUTS.json",
+      "bytes": 26608,
+      "sha256": "fb5b31046a196427c00ad66a2434ef7ccc3000c24f035d6dca5a989fa44b5c49"
+    },
+    "weight_source": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\weights.py",
+      "bytes": 18616,
+      "sha256": "a007641a9bfdc651763e20d04a605230b08efc3a64bca3ca57fd542c6cddfbc1"
+    },
+    "correspondence_source": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\correspondence.py",
+      "bytes": 17487,
+      "sha256": "ef72797461f77be90a8599e405bcbb7f6d17035e8997018e4fcbbc86bfb55313"
+    },
+    "decoder_source": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\image_inputs.py",
+      "bytes": 4922,
+      "sha256": "c45231891148bc26aedde88f454ae1b7c6fc241f025c69e5e73cc510dd010c8d"
+    },
+    "parameters": {
+      "view_names": [
+        "forearm_side",
+        "forearm_45"
+      ],
+      "difference_floor_DN": 2,
+      "reliable_incident_area_pixels": 16,
+      "candidate_cap": 69,
+      "support_radius_source_native": 0.032,
+      "clipping_quantile": 0.9,
+      "seed_exponent": 0.5,
+      "lazy_diffusion_iterations": 2,
+      "diffusion_neighbor_fraction": 0.5,
+      "editable_neighbor_boundary_taper": 0.5,
+      "normalized_weight_zero_tolerance": 1e-12
+    }
+  },
+  "input_binding": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\INPUTS.json",
+    "bytes": 26608,
+    "sha256": "fb5b31046a196427c00ad66a2434ef7ccc3000c24f035d6dca5a989fa44b5c49"
+  },
+  "parameters": {
+    "view_names": [
+      "forearm_side",
+      "forearm_45"
+    ],
+    "difference_floor_DN": 2,
+    "reliable_incident_area_pixels": 16,
+    "candidate_cap": 69,
+    "support_radius_source_native": 0.032,
+    "clipping_quantile": 0.9,
+    "seed_exponent": 0.5,
+    "lazy_diffusion_iterations": 2,
+    "diffusion_neighbor_fraction": 0.5,
+    "editable_neighbor_boundary_taper": 0.5,
+    "normalized_weight_zero_tolerance": 1e-12
+  },
+  "fields": {
+    "path": "private/weights/fields.npz",
+    "bytes": 1135265,
+    "sha256": "a4a66ec82d29a2007cb49dccbe3270767c4f4646afb2f8c15419c5085d93fa13"
+  },
+  "counts": {
+    "source_points": 7207,
+    "region": 384,
+    "editable": 274,
+    "B0": 53,
+    "B1": 57,
+    "positive_attention_full": 69,
+    "positive_attention_editable": 67,
+    "positive_ranked": 67,
+    "core": 67,
+    "fit_support": 452,
+    "unobserved_editable": 0,
+    "weighted": 131,
+    "weighted_zero_attention": 64,
+    "weighted_protected": 0,
+    "per_view": [
+      {
+        "view": "forearm_side",
+        "visible_points": 488,
+        "visible_editable": 257,
+        "positive_editable": 65,
+        "raster_coverage_pixels": 93512,
+        "changed_pixels": 2734,
+        "changed_covered_pixels": 2734
+      },
+      {
+        "view": "forearm_45",
+        "visible_points": 599,
+        "visible_editable": 263,
+        "positive_editable": 60,
+        "raster_coverage_pixels": 269411,
+        "changed_pixels": 3104,
+        "changed_covered_pixels": 3104
+      }
+    ]
+  },
+  "actual_data_reads": [
+    {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\private\\input\\current.npz",
+      "bytes": 775344,
+      "sha256": "f2acfcaadfcbe213abf052a774dcf3d635e3d06de2637e05e6e3444ffdb3c940",
+      "purpose": "actual_current_geometry"
+    },
+    {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\private\\input\\p1_images\\forearm_side.png",
+      "bytes": 314501,
+      "sha256": "b8df171b2f7e4ef3e1394b9d2ff3e1d3d4f4c02b4869fa191bef96dd749ff18d",
+      "role": "current_forearm_side",
+      "camera": {
+        "specification": {
+          "name": "forearm_side",
+          "location": [
+            1.0828016942222694,
+            -1.1275290346681621,
+            0.7573522570959764
+          ],
+          "target": [
+            -0.05238801710462818,
+            0.011028336488379864,
+            -0.08995052446456005
+          ],
+          "ortho_scale": 0.07899460537230585,
+          "resolution": [
+            640,
+            640
+          ]
+        },
+        "camera_matrix_world": [
+          [
+            0.7081531882286072,
+            -0.3291791081428528,
+            0.6246280074119568,
+            1.0828016996383667
+          ],
+          [
+            0.7060588002204895,
+            0.330155611038208,
+            -0.6264808177947998,
+            -1.1275290250778198
+          ],
+          [
+            -3.060365116880348e-08,
+            0.8846685290336609,
+            0.46622055768966675,
+            0.7573522329330444
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "world_to_image_affine_2_by_3": [
+          [
+            5737.329902648926,
+            5720.361518859863,
+            -0.00034332275390625
+          ],
+          [
+            2666.949691772461,
+            -2674.8612213134766,
+            -7167.424392700195
+          ]
+        ],
+        "world_to_image_offset": [
+          557.4833297729492,
+          -155.4961395263672
+        ],
+        "pixel_convention": "continuous top-left pixel-edge coordinates; x in[0,width],y in[0,height]"
+      },
+      "purpose": "current_forearm_side"
+    },
+    {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\private\\input\\p0_images\\forearm_side.png",
+      "bytes": 314454,
+      "sha256": "be93e81331ef54c5961fc6692c2ac0365ce7d2b9b9f7b23f3f21aea22d67dbf8",
+      "role": "normal_forearm_side",
+      "camera": {
+        "specification": {
+          "name": "forearm_side",
+          "location": [
+            1.0828016942222694,
+            -1.1275290346681621,
+            0.7573522570959764
+          ],
+          "target": [
+            -0.05238801710462818,
+            0.011028336488379864,
+            -0.08995052446456005
+          ],
+          "ortho_scale": 0.07899460537230585,
+          "resolution": [
+            640,
+            640
+          ]
+        },
+        "camera_matrix_world": [
+          [
+            0.7081531882286072,
+            -0.3291791081428528,
+            0.6246280074119568,
+            1.0828016996383667
+          ],
+          [
+            0.7060588002204895,
+            0.330155611038208,
+            -0.6264808177947998,
+            -1.1275290250778198
+          ],
+          [
+            -3.060365116880348e-08,
+            0.8846685290336609,
+            0.46622055768966675,
+            0.7573522329330444
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "world_to_image_affine_2_by_3": [
+          [
+            5737.329902648926,
+            5720.361518859863,
+            -0.00034332275390625
+          ],
+          [
+            2666.949691772461,
+            -2674.8612213134766,
+            -7167.424392700195
+          ]
+        ],
+        "world_to_image_offset": [
+          557.4833297729492,
+          -155.4961395263672
+        ],
+        "pixel_convention": "continuous top-left pixel-edge coordinates; x in[0,width],y in[0,height]"
+      },
+      "purpose": "normal_forearm_side"
+    },
+    {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\private\\input\\p1_images\\forearm_45.png",
+      "bytes": 445004,
+      "sha256": "e314b98ab7456249a68354614e0dd03876b1fca7031e0a0cc2b4ffd4551f706d",
+      "role": "current_forearm_45",
+      "camera": {
+        "specification": {
+          "name": "forearm_45",
+          "location": [
+            -1.3819741637060758,
+            -1.2216437514876202,
+            0.03499255876922833
+          ],
+          "target": [
+            -0.05238801710462818,
+            0.011028336488379864,
+            -0.08995052446456005
+          ],
+          "ortho_scale": 0.07899460537230585,
+          "resolution": [
+            640,
+            640
+          ]
+        },
+        "camera_matrix_world": [
+          [
+            0.6798751950263977,
+            0.050415389239788055,
+            -0.7315928339958191,
+            -1.381974220275879
+          ],
+          [
+            -0.7333278656005859,
+            0.046740561723709106,
+            -0.6782665848731995,
+            -1.2216438055038452
+          ],
+          [
+            -1.3830749878707138e-08,
+            0.9976339936256409,
+            0.06874875724315643,
+            0.034992557018995285
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "world_to_image_affine_2_by_3": [
+          [
+            5508.225479125977,
+            -5941.289901733398,
+            -7.62939453125e-05
+          ],
+          [
+            -408.4563446044922,
+            -378.6835479736328,
+            -8082.650375366211
+          ]
+        ],
+        "world_to_image_offset": [
+          674.0859222412109,
+          -424.26002502441406
+        ],
+        "pixel_convention": "continuous top-left pixel-edge coordinates; x in[0,width],y in[0,height]"
+      },
+      "purpose": "current_forearm_45"
+    },
+    {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\private\\input\\p0_images\\forearm_45.png",
+      "bytes": 445002,
+      "sha256": "ad62557a87fe4d05aa25fc76c2fd05a67fa542ec3b1f99ffd13ae402dd8dc80a",
+      "role": "normal_forearm_45",
+      "camera": {
+        "specification": {
+          "name": "forearm_45",
+          "location": [
+            -1.3819741637060758,
+            -1.2216437514876202,
+            0.03499255876922833
+          ],
+          "target": [
+            -0.05238801710462818,
+            0.011028336488379864,
+            -0.08995052446456005
+          ],
+          "ortho_scale": 0.07899460537230585,
+          "resolution": [
+            640,
+            640
+          ]
+        },
+        "camera_matrix_world": [
+          [
+            0.6798751950263977,
+            0.050415389239788055,
+            -0.7315928339958191,
+            -1.381974220275879
+          ],
+          [
+            -0.7333278656005859,
+            0.046740561723709106,
+            -0.6782665848731995,
+            -1.2216438055038452
+          ],
+          [
+            -1.3830749878707138e-08,
+            0.9976339936256409,
+            0.06874875724315643,
+            0.034992557018995285
+          ],
+          [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        ],
+        "world_to_image_affine_2_by_3": [
+          [
+            5508.225479125977,
+            -5941.289901733398,
+            -7.62939453125e-05
+          ],
+          [
+            -408.4563446044922,
+            -378.6835479736328,
+            -8082.650375366211
+          ]
+        ],
+        "world_to_image_offset": [
+          674.0859222412109,
+          -424.26002502441406
+        ],
+        "pixel_convention": "continuous top-left pixel-edge coordinates; x in[0,width],y in[0,height]"
+      },
+      "purpose": "normal_forearm_45"
+    }
+  ],
+  "actual_RGB_decoder_source": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\image_inputs.py",
+    "bytes": 4922,
+    "sha256": "c45231891148bc26aedde88f454ae1b7c6fc241f025c69e5e73cc510dd010c8d"
+  },
+  "array_layout": {
+    "source_ids": {
+      "shape": [
+        7207
+      ],
+      "dtype": "int64"
+    },
+    "weights": {
+      "shape": [
+        7207
+      ],
+      "dtype": "float64"
+    },
+    "seed_weights": {
+      "shape": [
+        7207
+      ],
+      "dtype": "float64"
+    },
+    "core_source_ids": {
+      "shape": [
+        67
+      ],
+      "dtype": "int64"
+    },
+    "ranked_positive_candidate_source_ids": {
+      "shape": [
+        67
+      ],
+      "dtype": "int64"
+    },
+    "fit_support_source_ids": {
+      "shape": [
+        452
+      ],
+      "dtype": "int64"
+    },
+    "transition_source_ids": {
+      "shape": [
+        34
+      ],
+      "dtype": "int64"
+    },
+    "unobserved_source_ids": {
+      "shape": [
+        0
+      ],
+      "dtype": "int64"
+    },
+    "attention": {
+      "shape": [
+        7207
+      ],
+      "dtype": "float64"
+    },
+    "robust_attention": {
+      "shape": [
+        7207
+      ],
+      "dtype": "float64"
+    },
+    "positive_attention": {
+      "shape": [
+        7207
+      ],
+      "dtype": "bool"
+    },
+    "per_view_attention": {
+      "shape": [
+        7207,
+        2
+      ],
+      "dtype": "float64"
+    },
+    "incident_visible": {
+      "shape": [
+        7207,
+        2
+      ],
+      "dtype": "bool"
+    },
+    "incident_pixel_area": {
+      "shape": [
+        7207,
+        2
+      ],
+      "dtype": "float64"
+    },
+    "per_view_incident_signal": {
+      "shape": [
+        7207,
+        2
+      ],
+      "dtype": "float64"
+    },
+    "view_names": {
+      "shape": [
+        2
+      ],
+      "dtype": "<U12"
+    },
+    "current_rgb": {
+      "shape": [
+        2,
+        640,
+        640,
+        3
+      ],
+      "dtype": "uint8"
+    },
+    "reference_rgb": {
+      "shape": [
+        2,
+        640,
+        640,
+        3
+      ],
+      "dtype": "uint8"
+    },
+    "triangle_source_ids": {
+      "shape": [
+        14410,
+        3
+      ],
+      "dtype": "int64"
+    },
+    "pixel_center_face_ids": {
+      "shape": [
+        2,
+        640,
+        640
+      ],
+      "dtype": "int32"
+    },
+    "pixel_center_energy": {
+      "shape": [
+        2,
+        640,
+        640
+      ],
+      "dtype": "float64"
+    },
+    "pixel_center_RGBmax_difference": {
+      "shape": [
+        2,
+        640,
+        640
+      ],
+      "dtype": "int16"
+    }
+  },
+  "robust_clip_value": 7.302716950527167,
+  "maximum_weight": 1.0,
+  "ell_fixed": 0.002567906610453878,
+  "ell_actual_current_mesh": 0.0025679066101832048,
+  "weight_rule": "Max two-view incident signal per visible pixel, damped for under-16px vertices; q90-clipped sqrt seeds and two lazy adjacency steps with zero Dirichlet exterior and boundary taper.",
+  "support_scope": "Visible zero-attention near-core geometry is diagnostic only. It supplies no hidden target data and does not alter the weight field.",
+  "downstream_cache": "The two current and two reference RGB decodes and current raster owners are retained with the same binding for solver reuse.",
+  "cold_PNG_decodes": 4,
+  "decoded_RGB_bytes": 4915200,
+  "timings": {
+    "load_current_geometry": {
+      "wall_s": 0.0035604000004241243,
+      "cpu_s": 0.015625,
+      "calls": 1
+    },
+    "decode_forearm_side": {
+      "wall_s": 0.925649799999519,
+      "cpu_s": 0.921875,
+      "calls": 1
+    },
+    "raster_and_attention_forearm_side": {
+      "wall_s": 0.06354669999927864,
+      "cpu_s": 0.0625,
+      "calls": 1
+    },
+    "decode_forearm_45": {
+      "wall_s": 1.6156136999998125,
+      "cpu_s": 1.609375,
+      "calls": 1
+    },
+    "raster_and_attention_forearm_45": {
+      "wall_s": 0.08654100000057952,
+      "cpu_s": 0.09375,
+      "calls": 1
+    },
+    "regions_and_smoothing": {
+      "wall_s": 0.019139399999403395,
+      "cpu_s": 0.015625,
+      "calls": 1
+    },
+    "write_weight_arrays": {
+      "wall_s": 0.23311139999714214,
+      "cpu_s": 0.234375,
+      "calls": 1
+    }
+  },
+  "wall_s": 2.9556802999977663,
+  "CPU_s": 2.953125,
+  "new_Blender_processes": 0,
+  "new_model_consumers": 0,
+  "new_paid_calls": 0
+}

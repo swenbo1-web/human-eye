@@ -1,0 +1,73 @@
+{
+  "cycle_id": "M6-RENDER-RESPONSE-008",
+  "baseline_commit": "9047f179c01de3f699a61a6ffda5a9aab45645bf",
+  "contract_commit": "b5655706975f1f1469e9f274fc9b8e9105973bb8",
+  "registration_epoch": 1795160433.7312522,
+  "fit_views": [
+    "forearm_side",
+    "forearm_45"
+  ],
+  "holdout_view": "forearm_front",
+  "unit": "source_native_physical_length_unlabelled",
+  "ell": 0.002567906610453878,
+  "weights": {
+    "difference_floor_DN": 2,
+    "visible_area_stabilizer_pixels": 16,
+    "core_point_cap": 69,
+    "core_clip_quantile": 0.9,
+    "seed_power": 0.5,
+    "adjacency": "unweighted full current triangle edge graph",
+    "diffusion_iterations": 2,
+    "diffusion_self_fraction": 0.5,
+    "zero_outside_I": true,
+    "boundary_adjacent_taper": 0.5,
+    "minimum_weight": 1e-12,
+    "normalization_max": 1.0,
+    "fit_support_maximum_native_distance": 0.032,
+    "rule": "Compute per-view 007 incident visible-face absolute RGB max excess above DN2 divided by incident visible pixel area. Stabilize each view score by min(1,area/16). Take the max over the two fit cameras. Select positive I vertices by descending stabilized score then ascending source ID. Seed using square root of ratio clipped at the core p90. Enforce Dirichlet zeros after both means and taper the final editable boundary adjacency."
+  },
+  "solver": {
+    "h_over_ell": 0.08,
+    "pixel_dilation_radius": 4,
+    "singular_min_relative": 0.08,
+    "singular_min_rms_DN_at_h": 0.05,
+    "max_d_over_ell": 0.35,
+    "probe_order": [
+      "xplus",
+      "xminus",
+      "yplus",
+      "yminus",
+      "zplus",
+      "zminus"
+    ],
+    "sample_rule": "Current pixel-center nearest triangle has any vertex with w>0, then four-pixel Chebyshev expansion. All RGB channels, equal scalar weights and two fit views.",
+    "response": "Signed central RGB differences measured from exactly six actual saved perturbations. Solve the ref-current residual with truncated SVD, enforce Euclidean vector bound and per-vertex displacement budget.",
+    "zero_control": "Same truncated operator applied to exactly zero residual. Require exact zero output."
+  },
+  "engine": {
+    "cold": "One owned Blender batch for six probe candidates and one owned Blender batch for final; each edit from same isolated current disk file; every read and render explicitly reopens its saved model.",
+    "reuse": "Same identities only; repeat supported entry returns cached artifacts with zero engine launches.",
+    "saved_final": "Freeze weights, ingredients and payload before final save/reopen/read and before opening holdout image or private truth."
+  },
+  "acceptance": {
+    "support_points": 43,
+    "support_RMSE_reduction_minimum": 0.3,
+    "observation_points": 384,
+    "observation_RMSE": "strict decrease",
+    "normal_editable_points": 231,
+    "normal_observation_points": 341,
+    "normal_editable_RMS_over_ell_limit": 0.014506080599458708,
+    "technical": "007 full retained QA"
+  },
+  "contingent": {
+    "passing": "One measured-primary-cost equivalence change only. Compare actual native, images, result and cost.",
+    "failing": "Reproduce failure mechanism numerically first. At most one targeted evidenced development backtest, retaining initial data and marking truth or holdout use. If no justified improvement, finish with attributed failure."
+  },
+  "prohibitions": {
+    "model": 0,
+    "training": 0,
+    "new_paid_API": 0,
+    "formal_deployment": 0
+  },
+  "isolated": "Only new 008 files are written. Current packet and four PNGs are the generator-visible numerical inputs. Third view and private target are accepted only by final evaluation after freeze."
+}

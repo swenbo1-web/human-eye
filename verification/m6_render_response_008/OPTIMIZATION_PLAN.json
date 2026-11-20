@@ -1,0 +1,68 @@
+{
+  "cycle_id": "M6-RENDER-RESPONSE-008",
+  "status": "single_equivalent_optimization_registered_after_first_version_pass_before_execution",
+  "registered_epoch": 1795161089.9829862,
+  "first_version": [
+    {
+      "path": "EXECUTION_FREEZE.json",
+      "bytes": 8035,
+      "sha256": "2eb138732be2e8eed0fe2bd0939377d5a94fb1c572f3f067865d8e39b2b10b85"
+    },
+    {
+      "path": "WEIGHTS.json",
+      "bytes": 16224,
+      "sha256": "56398eac1f11e72a32c3249653cc1763b490b3f5f49e38be8efa83996caca858"
+    },
+    {
+      "path": "PROBES.json",
+      "bytes": 90114,
+      "sha256": "603bd377f7ae287c551b078025dced64ed5d7f59892f0c9a17a530c3977b90b3"
+    },
+    {
+      "path": "SOLUTION.json",
+      "bytes": 46097,
+      "sha256": "ba4836801d404a72a7eb80a79ab378a0fe32799af9f9b849d3e7272b22385fab"
+    },
+    {
+      "path": "PROPOSAL_FREEZE.json",
+      "bytes": 1873,
+      "sha256": "95d02a8cd328ad689ca9d7b74d0060b071a864e5e7a9eae505a4b9798f82ca6c"
+    },
+    {
+      "path": "FINAL.json",
+      "bytes": 34232,
+      "sha256": "45c4523a0ab47b3cc782828b2998957875b45ee842bb15d0cae4b09b0fc947e5"
+    },
+    {
+      "path": "EVALUATION.json",
+      "bytes": 38125,
+      "sha256": "5a09f7de7fbf466bff5f668c6168de7fb56d53d1e1064c17e22c77d405b4f856"
+    }
+  ],
+  "dominant_observation": {
+    "label": "solve_001",
+    "probe_PNGs": 12,
+    "probe_decode_wall_s": 7.503627200010669,
+    "probe_decode_CPU_s": 7.484375,
+    "evidence": "Largest isolated measured stage of the first version. Numerical SVD and residual solve only ~.00745s."
+  },
+  "change": "Use the bundled compiled Pillow 8-bit RGB PNG decoding for 12 actual perturbation images only. Retain fixed source-identity and PNG format validation.",
+  "fixed": [
+    "four original/reference decodes and saved weight arrays",
+    "renderer and actual probe PNGs",
+    "solver mask and SVD/radial mathematics",
+    "all proposal inputs",
+    "actual saved native/three-view rendering and independent gate"
+  ],
+  "validation": [
+    "12 full decoded probe RGB arrays byte by byte against V1 decoder",
+    "all solver output arrays dtype/shape/bytes",
+    "rank, singular values, directions, residual, zero control and displacement exact",
+    "same frozen final payload and complete existing native readback reconstructed bitwise, same cameras and actual final RGB/RGBA artifact identities",
+    "cold solve time and warm final identity reuse independently measured"
+  ],
+  "cost_scope": "Cold solve runs io, hash, 12 decodes, linear fit, output serialization anew on the same saved probe evidence. Filesystem cache not controlled. Other stages held fixed; no new Blender from decoder validation. Full-path comparison distinguishes measurements and estimates.",
+  "model_calls": 0,
+  "training": 0,
+  "new_paid_API": 0
+}

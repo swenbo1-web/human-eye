@@ -1,0 +1,1619 @@
+{
+  "cycle_id": "M6-RENDER-RESPONSE-008",
+  "snapshot_UTC": "2026-11-20T07:59:34.110157+00:00",
+  "start_epoch": 1795160433.7312522,
+  "snapshot_epoch": 1795161574.1101575,
+  "task_elapsed_through_snapshot_s": 1140.3789052963257,
+  "new_model_consumers": 0,
+  "training": 0,
+  "new_paid_API": 0,
+  "formal_deployment": 0,
+  "new_Google_API": 0,
+  "first_version_cold_path": {
+    "phase_labels": [
+      "bind_001",
+      "execution_freeze_001",
+      "weights_001",
+      "probes_001",
+      "solve_001",
+      "proposal_freeze_001",
+      "bind_holdout_001",
+      "final_001",
+      "eval_001"
+    ],
+    "summary": {
+      "launches": 9,
+      "statuses": {
+        "completed": 9
+      },
+      "wall_s_sum_nonexclusive": 22.607634300002246,
+      "parent_process_CPU_s_sum": 0.109375,
+      "tree_CPU_s_sum": 18.8125,
+      "maximum_process_peak_RSS_bytes": 5308416,
+      "maximum_sampled_tree_peak_RSS_bytes": 481619968,
+      "tree_CPU_measurements": 9,
+      "tree_RSS_measurements": 9
+    },
+    "scope": "Sum of serial measured roots before the optimization. No OS-cache flush. Independent evaluation and one-time registration included."
+  },
+  "reuse": {
+    "new_Blender_processes": 0,
+    "measured": [
+      {
+        "identity": {
+          "path": "private/measured/weights_reuse_001.json",
+          "bytes": 1979,
+          "sha256": "e112f80db40a9331b7fe3e0121a0645b72d95cc55b8282a9003ec5d105a88338"
+        },
+        "label": "weights_reuse_001",
+        "pid": 23328,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\weights.py",
+          "weights"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\weights_reuse_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\weights_reuse_001.stderr.log",
+        "full_process_wall_s": 0.44624689999909606,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5292032,
+        "tree_cpu_s": 0.28125,
+        "tree_sampled_peak_working_set_bytes": 72175616,
+        "memory_samples": 8,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 23328,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5292032,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5292032
+          },
+          {
+            "pid": 12320,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8531968,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8404992
+          },
+          {
+            "pid": 24316,
+            "cpu_s": 0.265625,
+            "peak_working_set_bytes": 66609152,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 66609152
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768
+        }
+      },
+      {
+        "identity": {
+          "path": "private/measured/final_reuse_001.json",
+          "bytes": 1968,
+          "sha256": "a1a82fb6506a0a9f0710d03439f91f8954d7c8a5f868258d63571c4e0e35bd57"
+        },
+        "label": "final_reuse_001",
+        "pid": 24368,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\engine.py",
+          "final"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\final_reuse_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\final_reuse_001.stderr.log",
+        "full_process_wall_s": 0.23379189999832306,
+        "full_process_cpu_s": 0.03125,
+        "peak_working_set_bytes": 5287936,
+        "tree_cpu_s": 0.171875,
+        "tree_sampled_peak_working_set_bytes": 45834240,
+        "memory_samples": 4,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 24368,
+            "cpu_s": 0.03125,
+            "peak_working_set_bytes": 5287936,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5148672
+          },
+          {
+            "pid": 17872,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8531968,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8101888
+          },
+          {
+            "pid": 17684,
+            "cpu_s": 0.140625,
+            "peak_working_set_bytes": 33173504,
+            "working_set_bytes": 28672,
+            "observed_lifetime_peak_bytes": 33173504
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.03125,
+          "peak_working_set_bytes": 5287936,
+          "working_set_bytes": 32768
+        }
+      }
+    ],
+    "scope": "Cached weight and exact final entrypoint calls individually measured, using immutable source and output identities."
+  },
+  "Blender": {
+    "process_count": 2,
+    "rendered_images": 15,
+    "logical_steps": 21,
+    "per_step": {
+      "probes": {
+        "edit": {
+          "operations": 6,
+          "wall_s": 1.2220280000001367,
+          "CPU_s": 0.9375,
+          "disk_reopen_wall_s": 0.36896189999606577,
+          "disk_reopen_CPU_s": 0.140625
+        },
+        "read": {
+          "operations": 6,
+          "wall_s": 0.85487650000141,
+          "CPU_s": 0.84375,
+          "disk_reopen_wall_s": 0.12501020000127028,
+          "disk_reopen_CPU_s": 0.109375
+        },
+        "render": {
+          "operations": 6,
+          "wall_s": 1.4387378999999783,
+          "CPU_s": 1.28125,
+          "disk_reopen_wall_s": 0.12553459999980987,
+          "disk_reopen_CPU_s": 0.109375
+        }
+      },
+      "final": {
+        "edit": {
+          "operations": 1,
+          "wall_s": 0.1669700999991619,
+          "CPU_s": 0.15625,
+          "disk_reopen_wall_s": 0.007903099998657126,
+          "disk_reopen_CPU_s": 0.0
+        },
+        "read": {
+          "operations": 1,
+          "wall_s": 0.12564750000092317,
+          "CPU_s": 0.125,
+          "disk_reopen_wall_s": 0.007603099998959806,
+          "disk_reopen_CPU_s": 0.015625
+        },
+        "render": {
+          "operations": 1,
+          "wall_s": 0.44378239999787183,
+          "CPU_s": 0.4375,
+          "disk_reopen_wall_s": 0.007712899998296052,
+          "disk_reopen_CPU_s": 0.0
+        }
+      }
+    },
+    "process_totals": {
+      "launches": 2,
+      "statuses": {
+        "completed": 2
+      },
+      "wall_s_sum_nonexclusive": 6.582972399999562,
+      "parent_process_CPU_s_sum": 4.96875,
+      "tree_CPU_s_sum": 5.0,
+      "maximum_process_peak_RSS_bytes": 428625920,
+      "maximum_sampled_tree_peak_RSS_bytes": 432996352,
+      "tree_CPU_measurements": 2,
+      "tree_RSS_measurements": 2
+    },
+    "processes": [
+      {
+        "identity": {
+          "path": "private/processes/b_rr_final_00.json",
+          "bytes": 2115,
+          "sha256": "f17c688035bcc6268cb2819ddbcced6ee1fe6b9eabab23eb10d8bebf5ac7e1d8"
+        },
+        "label": "b_rr_final_00",
+        "pid": 23884,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "D:\\Tools\\blender5.2\\blender.exe",
+          "--factory-startup",
+          "--disable-autoexec",
+          "--background",
+          "--threads",
+          "1",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\input\\initial.blend",
+          "--python-exit-code",
+          "23",
+          "--python",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\response_worker.py",
+          "--",
+          "--job",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\jobs\\rr_final_00\\job.json"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_final_00.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_final_00.stderr.log",
+        "full_process_wall_s": 1.5126001999997243,
+        "full_process_cpu_s": 1.21875,
+        "peak_working_set_bytes": 405291008,
+        "tree_cpu_s": 1.234375,
+        "tree_sampled_peak_working_set_bytes": 413376512,
+        "memory_samples": 26,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 23884,
+            "cpu_s": 1.21875,
+            "peak_working_set_bytes": 405291008,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 405291008
+          },
+          {
+            "pid": 23512,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 8519680,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8519680
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 1.21875,
+          "peak_working_set_bytes": 405291008,
+          "working_set_bytes": 36864
+        }
+      },
+      {
+        "identity": {
+          "path": "private/processes/b_rr_probes_00.json",
+          "bytes": 2107,
+          "sha256": "2cfe620ce7af1a225b3104cac316b1776fd4e7f9df22b3d1d1c7fda81fe51b13"
+        },
+        "label": "b_rr_probes_00",
+        "pid": 9996,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "D:\\Tools\\blender5.2\\blender.exe",
+          "--factory-startup",
+          "--disable-autoexec",
+          "--background",
+          "--threads",
+          "1",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\input\\initial.blend",
+          "--python-exit-code",
+          "23",
+          "--python",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\response_worker.py",
+          "--",
+          "--job",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\jobs\\rr_probes_00\\job.json"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_probes_00.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_probes_00.stderr.log",
+        "full_process_wall_s": 5.070372199999838,
+        "full_process_cpu_s": 3.75,
+        "peak_working_set_bytes": 428625920,
+        "tree_cpu_s": 3.765625,
+        "tree_sampled_peak_working_set_bytes": 432996352,
+        "memory_samples": 90,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 9996,
+            "cpu_s": 3.75,
+            "peak_working_set_bytes": 428625920,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 428625920
+          },
+          {
+            "pid": 21140,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 28672,
+            "observed_lifetime_peak_bytes": 8527872
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 3.75,
+          "peak_working_set_bytes": 428625920,
+          "working_set_bytes": 36864
+        }
+      }
+    ],
+    "jobs": [
+      {
+        "identity": {
+          "path": "private/jobs/rr_final_00/run.json",
+          "bytes": 3930,
+          "sha256": "eb039578f3bf664d9be4dfb993588e59cd09b0afde192daead85a1128d4d07e2"
+        },
+        "job": {
+          "label": "rr_final_00",
+          "script": {
+            "path": "response_worker.py",
+            "bytes": 13185,
+            "sha256": "67bd895009966c80f80f9ad11a6fae45e451f4c5c19fbe6572e36fac4864f9f9"
+          },
+          "job": {
+            "path": "private/jobs/rr_final_00/job.json",
+            "bytes": 4943,
+            "sha256": "1150409ad1954bcc293d5408446f3a1f7c06f7675dc1334aa00980894fb345e8"
+          },
+          "wall_s": 1.514277399997809,
+          "process": {
+            "label": "b_rr_final_00",
+            "command": [
+              "D:\\Tools\\blender5.2\\blender.exe",
+              "--factory-startup",
+              "--disable-autoexec",
+              "--background",
+              "--threads",
+              "1",
+              "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\input\\initial.blend",
+              "--python-exit-code",
+              "23",
+              "--python",
+              "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\response_worker.py",
+              "--",
+              "--job",
+              "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\jobs\\rr_final_00\\job.json"
+            ],
+            "status": "completed",
+            "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_final_00.stdout.log",
+            "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_final_00.stderr.log",
+            "pid": 23884,
+            "returncode": 0,
+            "full_process_cpu_s": 1.21875,
+            "full_process_wall_s": 1.5126001999997243,
+            "peak_working_set_bytes": 405291008,
+            "memory_samples": 26,
+            "final_memory_query": {
+              "cpu_s": 1.21875,
+              "peak_working_set_bytes": 405291008,
+              "working_set_bytes": 36864
+            },
+            "process_tree": [
+              {
+                "pid": 23884,
+                "cpu_s": 1.21875,
+                "peak_working_set_bytes": 405291008,
+                "working_set_bytes": 36864,
+                "observed_lifetime_peak_bytes": 405291008
+              },
+              {
+                "pid": 23512,
+                "cpu_s": 0.015625,
+                "peak_working_set_bytes": 8519680,
+                "working_set_bytes": 32768,
+                "observed_lifetime_peak_bytes": 8519680
+              }
+            ],
+            "tree_cpu_s": 1.234375,
+            "tree_sampled_peak_working_set_bytes": 413376512,
+            "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+            "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured"
+          },
+          "receipt_path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\jobs\\rr_final_00\\receipt.json",
+          "category": "Blender background execution, nested under numerical/consumer caller when applicable",
+          "receipt": {
+            "status": "complete",
+            "binding_sha256": "60d822232ed79f14cf988d0f9683c308f5e766b34fc37fffb9101273a78f0ab8",
+            "state": {
+              "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\f\\state.json",
+              "bytes": 8886,
+              "sha256": "bec634ec704c68e6d89b9afa1f95f4aa99dd0e141b63eb21e4b9f3ef0423fd47"
+            },
+            "PID": 23884,
+            "operation_counts": {
+              "worker_invocations": {
+                "edit": 1,
+                "read": 1,
+                "render": 1
+              },
+              "reused_steps": 0,
+              "recovered_saved_outputs": 0
+            },
+            "wall_s": 0.7966591000003973,
+            "CPU_s": 0.734375,
+            "resources": {
+              "CPU_s": 1.140625,
+              "peak_working_set_bytes": 405090304,
+              "working_set_bytes": 405090304
+            },
+            "fresh_read_mode": "Owned batch process, explicit disk reopen per read",
+            "process_accounting": "One Blender process. Worker resource observations are cumulative snapshots, while operation CPU and wall values are per-step deltas."
+          }
+        }
+      },
+      {
+        "identity": {
+          "path": "private/jobs/rr_probes_00/run.json",
+          "bytes": 3923,
+          "sha256": "2f6b25cfbef268eea28bdaafd18af7f681758d51b2b7a9f9b9895285fbd54197"
+        },
+        "job": {
+          "label": "rr_probes_00",
+          "script": {
+            "path": "response_worker.py",
+            "bytes": 13185,
+            "sha256": "67bd895009966c80f80f9ad11a6fae45e451f4c5c19fbe6572e36fac4864f9f9"
+          },
+          "job": {
+            "path": "private/jobs/rr_probes_00/job.json",
+            "bytes": 16697,
+            "sha256": "9e0e6875d0add551bc808a41ac30f85ced664b77801ee54addc9eda9d9741606"
+          },
+          "wall_s": 5.071802399997978,
+          "process": {
+            "label": "b_rr_probes_00",
+            "command": [
+              "D:\\Tools\\blender5.2\\blender.exe",
+              "--factory-startup",
+              "--disable-autoexec",
+              "--background",
+              "--threads",
+              "1",
+              "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\input\\initial.blend",
+              "--python-exit-code",
+              "23",
+              "--python",
+              "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\response_worker.py",
+              "--",
+              "--job",
+              "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\jobs\\rr_probes_00\\job.json"
+            ],
+            "status": "completed",
+            "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_probes_00.stdout.log",
+            "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\b_rr_probes_00.stderr.log",
+            "pid": 9996,
+            "returncode": 0,
+            "full_process_cpu_s": 3.75,
+            "full_process_wall_s": 5.070372199999838,
+            "peak_working_set_bytes": 428625920,
+            "memory_samples": 90,
+            "final_memory_query": {
+              "cpu_s": 3.75,
+              "peak_working_set_bytes": 428625920,
+              "working_set_bytes": 36864
+            },
+            "process_tree": [
+              {
+                "pid": 9996,
+                "cpu_s": 3.75,
+                "peak_working_set_bytes": 428625920,
+                "working_set_bytes": 36864,
+                "observed_lifetime_peak_bytes": 428625920
+              },
+              {
+                "pid": 21140,
+                "cpu_s": 0.015625,
+                "peak_working_set_bytes": 8527872,
+                "working_set_bytes": 28672,
+                "observed_lifetime_peak_bytes": 8527872
+              }
+            ],
+            "tree_cpu_s": 3.765625,
+            "tree_sampled_peak_working_set_bytes": 432996352,
+            "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+            "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured"
+          },
+          "receipt_path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\jobs\\rr_probes_00\\receipt.json",
+          "category": "Blender background execution, nested under numerical/consumer caller when applicable",
+          "receipt": {
+            "status": "complete",
+            "binding_sha256": "261b2d2be9b2fefcb3ee58b8e67924d86d87ffa558b0f82d1636669c69ac028b",
+            "state": {
+              "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\p\\state.json",
+              "bytes": 50301,
+              "sha256": "8825f021871ca4ccc51fa1b45de7ff2d0638df0e28d7c18850e3f275b0a8774f"
+            },
+            "PID": 9996,
+            "operation_counts": {
+              "worker_invocations": {
+                "edit": 6,
+                "read": 6,
+                "render": 6
+              },
+              "reused_steps": 0,
+              "recovered_saved_outputs": 0
+            },
+            "wall_s": 3.860641499999474,
+            "CPU_s": 3.28125,
+            "resources": {
+              "CPU_s": 3.65625,
+              "peak_working_set_bytes": 428625920,
+              "working_set_bytes": 418734080
+            },
+            "fresh_read_mode": "Owned batch process, explicit disk reopen per read",
+            "process_accounting": "One Blender process. Worker resource observations are cumulative snapshots, while operation CPU and wall values are per-step deltas."
+          }
+        }
+      }
+    ],
+    "scope": "Two owned Blender processes with 21 logical steps. One physical process per batch. Operation CPU/wall deltas nest inside its process. Do not add cumulative resource snapshots to step deltas."
+  },
+  "optimization": {
+    "only_change": "Compiled PNG decoder for 12 probe images",
+    "exact_equivalence": {
+      "path": "OPTIMIZATION_EQUIVALENCE.json",
+      "bytes": 7869,
+      "sha256": "7a0efb09b144e103c3e16c50276a8da668e3762cff251fe2af3d75627a4492b4"
+    },
+    "first_solve": {
+      "identity": {
+        "path": "private/measured/solve_001.json",
+        "bytes": 1937,
+        "sha256": "1cd33ce6f0e41b25f6ad6c329305d12abf81585fc33c8676a7d13d7cbd54971c"
+      },
+      "label": "solve_001",
+      "pid": 23996,
+      "status": "completed",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "-X",
+        "utf8",
+        "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\solver.py"
+      ],
+      "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\solve_001.stdout.log",
+      "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\solve_001.stderr.log",
+      "full_process_wall_s": 7.799233300000196,
+      "full_process_cpu_s": 0.015625,
+      "peak_working_set_bytes": 5292032,
+      "tree_cpu_s": 7.625,
+      "tree_sampled_peak_working_set_bytes": 65830912,
+      "memory_samples": 142,
+      "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+      "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+      "process_tree": [
+        {
+          "pid": 23996,
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768,
+          "observed_lifetime_peak_bytes": 5152768
+        },
+        {
+          "pid": 23404,
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 8527872,
+          "working_set_bytes": 32768,
+          "observed_lifetime_peak_bytes": 8097792
+        },
+        {
+          "pid": 21944,
+          "cpu_s": 7.609375,
+          "peak_working_set_bytes": 63086592,
+          "working_set_bytes": 32768,
+          "observed_lifetime_peak_bytes": 63086592
+        }
+      ],
+      "final_memory_query": {
+        "cpu_s": 0.015625,
+        "peak_working_set_bytes": 5292032,
+        "working_set_bytes": 32768
+      }
+    },
+    "optimized_solve": {
+      "identity": {
+        "path": "private/measured/optimized_solver_001.json",
+        "bytes": 1977,
+        "sha256": "06392f7b2bf14b068a14fc4d8ea7067bdafb7a55b48753c0cd6184a852ef9a78"
+      },
+      "label": "optimized_solver_001",
+      "pid": 4212,
+      "status": "completed",
+      "returncode": 0,
+      "command": [
+        "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+        "-I",
+        "-B",
+        "-X",
+        "utf8",
+        "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\optimized_solver.py"
+      ],
+      "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\optimized_solver_001.stdout.log",
+      "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\optimized_solver_001.stderr.log",
+      "full_process_wall_s": 0.4642065999978513,
+      "full_process_cpu_s": 0.015625,
+      "peak_working_set_bytes": 5292032,
+      "tree_cpu_s": 0.375,
+      "tree_sampled_peak_working_set_bytes": 66691072,
+      "memory_samples": 8,
+      "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+      "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+      "process_tree": [
+        {
+          "pid": 4212,
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768,
+          "observed_lifetime_peak_bytes": 5152768
+        },
+        {
+          "pid": 20696,
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 8531968,
+          "working_set_bytes": 32768,
+          "observed_lifetime_peak_bytes": 8101888
+        },
+        {
+          "pid": 19868,
+          "cpu_s": 0.359375,
+          "peak_working_set_bytes": 64462848,
+          "working_set_bytes": 32768,
+          "observed_lifetime_peak_bytes": 64462848
+        }
+      ],
+      "final_memory_query": {
+        "cpu_s": 0.015625,
+        "peak_working_set_bytes": 5292032,
+        "working_set_bytes": 32768
+      }
+    },
+    "solve_wall_reduction_fraction": 0.9404804828703047,
+    "first_decode": {
+      "wall_s": 7.503627200010669,
+      "cpu_s": 7.484375,
+      "calls": 12
+    },
+    "optimized_decode": {
+      "wall_s": 0.11450980000881827,
+      "cpu_s": 0.125,
+      "calls": 12
+    },
+    "cold_path_substitution_estimate_s": 15.272607599999901,
+    "cold_path_substitution_CPU_estimate_s": 11.5625,
+    "scope": "Isolated full solve process measurements on identical actual probes. The cold path estimate substitutes this measurement in the sum of measured sequential first-version phases. Optimized cold end-to-end path was not rerun."
+  },
+  "monitored_roots": {
+    "by_label": {
+      "bind_001": {
+        "identity": {
+          "path": "private/measured/bind_001.json",
+          "bytes": 1934,
+          "sha256": "ea984af2373cd7d4385909732ba4bd9be96a4a2391e336aea48465468d9a813b"
+        },
+        "label": "bind_001",
+        "pid": 15984,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\weights.py",
+          "bind"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\bind_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\bind_001.stderr.log",
+        "full_process_wall_s": 2.3310006000028807,
+        "full_process_cpu_s": 0.0,
+        "peak_working_set_bytes": 5292032,
+        "tree_cpu_s": 0.421875,
+        "tree_sampled_peak_working_set_bytes": 79200256,
+        "memory_samples": 42,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 15984,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 5292032,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5152768
+          },
+          {
+            "pid": 7980,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8097792
+          },
+          {
+            "pid": 18484,
+            "cpu_s": 0.421875,
+            "peak_working_set_bytes": 66830336,
+            "working_set_bytes": 28672,
+            "observed_lifetime_peak_bytes": 66830336
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768
+        }
+      },
+      "bind_holdout_001": {
+        "identity": {
+          "path": "private/measured/bind_holdout_001.json",
+          "bytes": 1970,
+          "sha256": "e0821c64b9d259cf9ab2d84e77ca8991bc1b42a6ee05f4ee8f15c0f0c1ada5a5"
+        },
+        "label": "bind_holdout_001",
+        "pid": 22436,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\freeze_response.py",
+          "holdout"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\bind_holdout_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\bind_holdout_001.stderr.log",
+        "full_process_wall_s": 0.17401189999873168,
+        "full_process_cpu_s": 0.0,
+        "peak_working_set_bytes": 5296128,
+        "tree_cpu_s": 0.109375,
+        "tree_sampled_peak_working_set_bytes": 43085824,
+        "memory_samples": 3,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 22436,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 5296128,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5156864
+          },
+          {
+            "pid": 23920,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8531968,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8097792
+          },
+          {
+            "pid": 18872,
+            "cpu_s": 0.109375,
+            "peak_working_set_bytes": 32190464,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 29925376
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 5296128,
+          "working_set_bytes": 32768
+        }
+      },
+      "compare_optimization_001": {
+        "identity": {
+          "path": "private/measured/compare_optimization_001.json",
+          "bytes": 1995,
+          "sha256": "f0f9676e0a86f6647a5cfaa147a2f30aa4e9ad5ee505721908a0e8c010977ce5"
+        },
+        "label": "compare_optimization_001",
+        "pid": 13552,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\verify_optimization.py"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\compare_optimization_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\compare_optimization_001.stderr.log",
+        "full_process_wall_s": 7.966056799999933,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5296128,
+        "tree_cpu_s": 7.875,
+        "tree_sampled_peak_working_set_bytes": 53772288,
+        "memory_samples": 146,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 13552,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5296128,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5156864
+          },
+          {
+            "pid": 15792,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8536064,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8101888
+          },
+          {
+            "pid": 19668,
+            "cpu_s": 7.859375,
+            "peak_working_set_bytes": 43212800,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 43212800
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5296128,
+          "working_set_bytes": 32768
+        }
+      },
+      "delivery_verify_001": {
+        "identity": {
+          "path": "private/measured/delivery_verify_001.json",
+          "bytes": 1980,
+          "sha256": "7d70556e6e278a643540d025e4a2f0fc999d6326bf194caeb60b6cffb33f6e85"
+        },
+        "label": "delivery_verify_001",
+        "pid": 10952,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\verify_delivery.py",
+          "verify"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\delivery_verify_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\delivery_verify_001.stderr.log",
+        "full_process_wall_s": 0.2248662999991211,
+        "full_process_cpu_s": 0.0,
+        "peak_working_set_bytes": 5296128,
+        "tree_cpu_s": 0.15625,
+        "tree_sampled_peak_working_set_bytes": 47656960,
+        "memory_samples": 4,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 10952,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 5296128,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5156864
+          },
+          {
+            "pid": 11608,
+            "cpu_s": 0.046875,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8097792
+          },
+          {
+            "pid": 3196,
+            "cpu_s": 0.109375,
+            "peak_working_set_bytes": 34803712,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 34795520
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 5296128,
+          "working_set_bytes": 32768
+        }
+      },
+      "eval_001": {
+        "identity": {
+          "path": "private/measured/eval_001.json",
+          "bytes": 2435,
+          "sha256": "3f4bc333619a12714aaf1fbb96238ff023f4ea1b9fe6383a4d7cba60ed2e92d0"
+        },
+        "label": "eval_001",
+        "pid": 17012,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\evaluate_response.py",
+          "--freeze",
+          "PROPOSAL_FREEZE.json",
+          "--reader",
+          "private/f/final/batch_attempts/read00/receipt.json",
+          "--render",
+          "private/f/final/batch_attempts/render00/receipt.json",
+          "--writer",
+          "private/f/final/batch_attempts/edit00/receipt.json",
+          "--output",
+          "EVALUATION.json"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\eval_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\eval_001.stderr.log",
+        "full_process_wall_s": 1.2141330000013113,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5300224,
+        "tree_cpu_s": 1.0625,
+        "tree_sampled_peak_working_set_bytes": 144846848,
+        "memory_samples": 22,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 17012,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5300224,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5160960
+          },
+          {
+            "pid": 18396,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8097792
+          },
+          {
+            "pid": 3824,
+            "cpu_s": 0.96875,
+            "peak_working_set_bytes": 117215232,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 117215232
+          },
+          {
+            "pid": 23516,
+            "cpu_s": 0.078125,
+            "peak_working_set_bytes": 29990912,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 29990912
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5300224,
+          "working_set_bytes": 32768
+        }
+      },
+      "execution_freeze_001": {
+        "identity": {
+          "path": "private/measured/execution_freeze_001.json",
+          "bytes": 1987,
+          "sha256": "9806543675fe7fa0ff88008b9798e30e4f3663179c1a332e834345a28cc10953"
+        },
+        "label": "execution_freeze_001",
+        "pid": 18684,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\freeze_response.py",
+          "execution"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\execution_freeze_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\execution_freeze_001.stderr.log",
+        "full_process_wall_s": 0.39413599999897997,
+        "full_process_cpu_s": 0.0,
+        "peak_working_set_bytes": 5308416,
+        "tree_cpu_s": 0.203125,
+        "tree_sampled_peak_working_set_bytes": 160038912,
+        "memory_samples": 7,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 18684,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 5308416,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5308416
+          },
+          {
+            "pid": 18464,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8523776,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8523776
+          },
+          {
+            "pid": 22704,
+            "cpu_s": 0.203125,
+            "peak_working_set_bytes": 146874368,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 146874368
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 5308416,
+          "working_set_bytes": 32768
+        }
+      },
+      "final_001": {
+        "identity": {
+          "path": "private/measured/final_001.json",
+          "bytes": 2305,
+          "sha256": "d15c31cdd67e18e0ec766bb0f7bf6dcaea4553ba58b75050312942e189aea546"
+        },
+        "label": "final_001",
+        "pid": 12648,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\engine.py",
+          "final"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\final_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\final_001.stderr.log",
+        "full_process_wall_s": 1.7205599999979313,
+        "full_process_cpu_s": 0.03125,
+        "peak_working_set_bytes": 5296128,
+        "tree_cpu_s": 1.5,
+        "tree_sampled_peak_working_set_bytes": 459886592,
+        "memory_samples": 31,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 12648,
+            "cpu_s": 0.03125,
+            "peak_working_set_bytes": 5296128,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5156864
+          },
+          {
+            "pid": 3000,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8523776,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8093696
+          },
+          {
+            "pid": 2188,
+            "cpu_s": 0.234375,
+            "peak_working_set_bytes": 34283520,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 34283520
+          },
+          {
+            "pid": 23884,
+            "cpu_s": 1.21875,
+            "peak_working_set_bytes": 405291008,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 405291008
+          },
+          {
+            "pid": 23512,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 8519680,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8519680
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.03125,
+          "peak_working_set_bytes": 5296128,
+          "working_set_bytes": 32768
+        }
+      },
+      "final_reuse_001": {
+        "identity": {
+          "path": "private/measured/final_reuse_001.json",
+          "bytes": 1968,
+          "sha256": "a1a82fb6506a0a9f0710d03439f91f8954d7c8a5f868258d63571c4e0e35bd57"
+        },
+        "label": "final_reuse_001",
+        "pid": 24368,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\engine.py",
+          "final"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\final_reuse_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\final_reuse_001.stderr.log",
+        "full_process_wall_s": 0.23379189999832306,
+        "full_process_cpu_s": 0.03125,
+        "peak_working_set_bytes": 5287936,
+        "tree_cpu_s": 0.171875,
+        "tree_sampled_peak_working_set_bytes": 45834240,
+        "memory_samples": 4,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 24368,
+            "cpu_s": 0.03125,
+            "peak_working_set_bytes": 5287936,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5148672
+          },
+          {
+            "pid": 17872,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8531968,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8101888
+          },
+          {
+            "pid": 17684,
+            "cpu_s": 0.140625,
+            "peak_working_set_bytes": 33173504,
+            "working_set_bytes": 28672,
+            "observed_lifetime_peak_bytes": 33173504
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.03125,
+          "peak_working_set_bytes": 5287936,
+          "working_set_bytes": 32768
+        }
+      },
+      "optimized_solver_001": {
+        "identity": {
+          "path": "private/measured/optimized_solver_001.json",
+          "bytes": 1977,
+          "sha256": "06392f7b2bf14b068a14fc4d8ea7067bdafb7a55b48753c0cd6184a852ef9a78"
+        },
+        "label": "optimized_solver_001",
+        "pid": 4212,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\optimized_solver.py"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\optimized_solver_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\optimized_solver_001.stderr.log",
+        "full_process_wall_s": 0.4642065999978513,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5292032,
+        "tree_cpu_s": 0.375,
+        "tree_sampled_peak_working_set_bytes": 66691072,
+        "memory_samples": 8,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 4212,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5292032,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5152768
+          },
+          {
+            "pid": 20696,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8531968,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8101888
+          },
+          {
+            "pid": 19868,
+            "cpu_s": 0.359375,
+            "peak_working_set_bytes": 64462848,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 64462848
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768
+        }
+      },
+      "probes_001": {
+        "identity": {
+          "path": "private/measured/probes_001.json",
+          "bytes": 2308,
+          "sha256": "a324dd62b60a0a9d50c9ca7b92894d566a2d1d1bd122e5d75e480ec718c04160"
+        },
+        "label": "probes_001",
+        "pid": 18968,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\engine.py",
+          "probes"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\probes_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\probes_001.stderr.log",
+        "full_process_wall_s": 5.390292500000214,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5287936,
+        "tree_cpu_s": 4.5,
+        "tree_sampled_peak_working_set_bytes": 481619968,
+        "memory_samples": 97,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 18968,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5287936,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5287936
+          },
+          {
+            "pid": 12432,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8527872
+          },
+          {
+            "pid": 24488,
+            "cpu_s": 0.71875,
+            "peak_working_set_bytes": 37269504,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 37269504
+          },
+          {
+            "pid": 9996,
+            "cpu_s": 3.75,
+            "peak_working_set_bytes": 428625920,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 428625920
+          },
+          {
+            "pid": 21140,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 28672,
+            "observed_lifetime_peak_bytes": 8527872
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5287936,
+          "working_set_bytes": 32768
+        }
+      },
+      "proposal_freeze_001": {
+        "identity": {
+          "path": "private/measured/proposal_freeze_001.json",
+          "bytes": 1971,
+          "sha256": "0376395c29d3d777ef18ad45bbc0dd853b18eb9488791af4e9a9b2ca51064809"
+        },
+        "label": "proposal_freeze_001",
+        "pid": 2928,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\freeze_response.py",
+          "proposal"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\proposal_freeze_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\proposal_freeze_001.stderr.log",
+        "full_process_wall_s": 0.1721292000001995,
+        "full_process_cpu_s": 0.0,
+        "peak_working_set_bytes": 5296128,
+        "tree_cpu_s": 0.125,
+        "tree_sampled_peak_working_set_bytes": 43159552,
+        "memory_samples": 3,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 2928,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 5296128,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5156864
+          },
+          {
+            "pid": 22524,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8097792
+          },
+          {
+            "pid": 15908,
+            "cpu_s": 0.125,
+            "peak_working_set_bytes": 32833536,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 30003200
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.0,
+          "peak_working_set_bytes": 5296128,
+          "working_set_bytes": 32768
+        }
+      },
+      "solve_001": {
+        "identity": {
+          "path": "private/measured/solve_001.json",
+          "bytes": 1937,
+          "sha256": "1cd33ce6f0e41b25f6ad6c329305d12abf81585fc33c8676a7d13d7cbd54971c"
+        },
+        "label": "solve_001",
+        "pid": 23996,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\solver.py"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\solve_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\solve_001.stderr.log",
+        "full_process_wall_s": 7.799233300000196,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5292032,
+        "tree_cpu_s": 7.625,
+        "tree_sampled_peak_working_set_bytes": 65830912,
+        "memory_samples": 142,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 23996,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5292032,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5152768
+          },
+          {
+            "pid": 23404,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8097792
+          },
+          {
+            "pid": 21944,
+            "cpu_s": 7.609375,
+            "peak_working_set_bytes": 63086592,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 63086592
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768
+        }
+      },
+      "weights_001": {
+        "identity": {
+          "path": "private/measured/weights_001.json",
+          "bytes": 1962,
+          "sha256": "5eec3b850061c9b367b0399cb02f7944b9be09dfc3a552ee9a416ef7ca9c3b4e"
+        },
+        "label": "weights_001",
+        "pid": 14816,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\weights.py",
+          "weights"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\weights_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\weights_001.stderr.log",
+        "full_process_wall_s": 3.4121378000018012,
+        "full_process_cpu_s": 0.03125,
+        "peak_working_set_bytes": 5292032,
+        "tree_cpu_s": 3.265625,
+        "tree_sampled_peak_working_set_bytes": 124116992,
+        "memory_samples": 62,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 14816,
+            "cpu_s": 0.03125,
+            "peak_working_set_bytes": 5292032,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5292032
+          },
+          {
+            "pid": 21996,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8527872
+          },
+          {
+            "pid": 19112,
+            "cpu_s": 3.234375,
+            "peak_working_set_bytes": 110964736,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 110964736
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.03125,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768
+        }
+      },
+      "weights_reuse_001": {
+        "identity": {
+          "path": "private/measured/weights_reuse_001.json",
+          "bytes": 1979,
+          "sha256": "e112f80db40a9331b7fe3e0121a0645b72d95cc55b8282a9003ec5d105a88338"
+        },
+        "label": "weights_reuse_001",
+        "pid": 23328,
+        "status": "completed",
+        "returncode": 0,
+        "command": [
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "-I",
+          "-B",
+          "-X",
+          "utf8",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\weights.py",
+          "weights"
+        ],
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\weights_reuse_001.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\processes\\weights_reuse_001.stderr.log",
+        "full_process_wall_s": 0.44624689999909606,
+        "full_process_cpu_s": 0.015625,
+        "peak_working_set_bytes": 5292032,
+        "tree_cpu_s": 0.28125,
+        "tree_sampled_peak_working_set_bytes": 72175616,
+        "memory_samples": 8,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured",
+        "process_tree": [
+          {
+            "pid": 23328,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 5292032,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 5292032
+          },
+          {
+            "pid": 12320,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8531968,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8404992
+          },
+          {
+            "pid": 24316,
+            "cpu_s": 0.265625,
+            "peak_working_set_bytes": 66609152,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 66609152
+          }
+        ],
+        "final_memory_query": {
+          "cpu_s": 0.015625,
+          "peak_working_set_bytes": 5292032,
+          "working_set_bytes": 32768
+        }
+      }
+    },
+    "summary": {
+      "launches": 14,
+      "statuses": {
+        "completed": 14
+      },
+      "wall_s_sum_nonexclusive": 31.94280279999657,
+      "parent_process_CPU_s_sum": 0.1875,
+      "tree_CPU_s_sum": 27.671875,
+      "maximum_process_peak_RSS_bytes": 5308416,
+      "maximum_sampled_tree_peak_RSS_bytes": 481619968,
+      "tree_CPU_measurements": 14,
+      "tree_RSS_measurements": 14
+    }
+  },
+  "evidence": {
+    "WEIGHTS.json": {
+      "path": "WEIGHTS.json",
+      "bytes": 16224,
+      "sha256": "56398eac1f11e72a32c3249653cc1763b490b3f5f49e38be8efa83996caca858"
+    },
+    "PROBES.json": {
+      "path": "PROBES.json",
+      "bytes": 90114,
+      "sha256": "603bd377f7ae287c551b078025dced64ed5d7f59892f0c9a17a530c3977b90b3"
+    },
+    "SOLUTION.json": {
+      "path": "SOLUTION.json",
+      "bytes": 46097,
+      "sha256": "ba4836801d404a72a7eb80a79ab378a0fe32799af9f9b849d3e7272b22385fab"
+    },
+    "FINAL.json": {
+      "path": "FINAL.json",
+      "bytes": 34232,
+      "sha256": "45c4523a0ab47b3cc782828b2998957875b45ee842bb15d0cae4b09b0fc947e5"
+    },
+    "EVALUATION.json": {
+      "path": "EVALUATION.json",
+      "bytes": 38125,
+      "sha256": "5a09f7de7fbf466bff5f668c6168de7fb56d53d1e1064c17e22c77d405b4f856"
+    },
+    "OPTIMIZED_SOLUTION.json": {
+      "path": "OPTIMIZED_SOLUTION.json",
+      "bytes": 46110,
+      "sha256": "e9e229a07224b67bd6ae58759301cc284a28f6ddb43631356746686d84fd5b6b"
+    },
+    "OPTIMIZATION_EQUIVALENCE.json": {
+      "path": "OPTIMIZATION_EQUIVALENCE.json",
+      "bytes": 7869,
+      "sha256": "7a0efb09b144e103c3e16c50276a8da668e3762cff251fe2af3d75627a4492b4"
+    },
+    "IMPLEMENTATION_NOTES.json": {
+      "path": "IMPLEMENTATION_NOTES.json",
+      "bytes": 3312,
+      "sha256": "bc9e4887c627ea7776b2a6f2b5afc84ef27757950ad523660ba14e649bbe7280"
+    }
+  },
+  "unknown": {
+    "whole_task_CPU_s": null,
+    "whole_task_peak_RSS_bytes": null,
+    "root_model_usage": null,
+    "collaboration_model_usage": null,
+    "model_provider_fees": null,
+    "cross_asset_speedup": null
+  },
+  "accounting_source": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_image_correspondence_005\\collect_costs.py",
+    "bytes": 33854,
+    "sha256": "54b5fa216f1fb13b886075432f47ebc216a8e4d0efc872c1e84771d351f25ea8"
+  },
+  "collector_wall_s": 0.02039169999989099,
+  "collector_CPU_s": 0.015625
+}
