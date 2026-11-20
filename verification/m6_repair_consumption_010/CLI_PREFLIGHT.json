@@ -1,0 +1,1010 @@
+{
+  "cycle_id": "M6-REPAIR-CONSUMPTION-010",
+  "status": "pass",
+  "checks": {
+    "CLI_exists": true,
+    "CLI_version_exit_zero": true,
+    "CLI_existing_ChatGPT_auth": true,
+    "CLI_required_exec_flags": true,
+    "same_common_tools_and_only_P_suggestion": true,
+    "same_model_budget_effort": true,
+    "only_bound_MCP_server": true,
+    "shell_view_browser_apps_disabled": true,
+    "all_cells_prompt_is_same": true,
+    "no_model_or_shell_tools_registered_by_preflight": true,
+    "same_previously_observed_model_medium_transport": true
+  },
+  "CLI": {
+    "path": "C:\\Users\\Administrator\\.codex\\packages\\standalone\\releases\\0.152.1-x86_64-pc-windows-msvc\\bin\\codex.exe",
+    "bytes": 293056816,
+    "sha256": "01b0fd4167393e004b9174c77ae5f8570486118e19dc4216cfc62a62a74b6ee6"
+  },
+  "version": "codex-cli 0.152.1",
+  "existing_authentication": "ChatGPT",
+  "requested_model": "gpt-6.1-sol",
+  "requested_effort": "medium",
+  "configured_tools": {
+    "c01": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c01",
+            "--route",
+            "N",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c02": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback",
+        "suggestion"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c02",
+            "--route",
+            "P",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback",
+            "suggestion"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            },
+            "suggestion": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c03": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback",
+        "suggestion"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c03",
+            "--route",
+            "P",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback",
+            "suggestion"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            },
+            "suggestion": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c04": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c04",
+            "--route",
+            "N",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c05": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback",
+        "suggestion"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c05",
+            "--route",
+            "P",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback",
+            "suggestion"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            },
+            "suggestion": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c06": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c06",
+            "--route",
+            "N",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c07": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c07",
+            "--route",
+            "N",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    },
+    "c08": {
+      "tools": [
+        "images",
+        "execute_python",
+        "render_candidate",
+        "submit_edit",
+        "state",
+        "save_readback",
+        "suggestion"
+      ],
+      "settings": {
+        "model": "gpt-6.1-sol",
+        "model_reasoning_effort": "medium",
+        "model_provider": "openai_http",
+        "service_tier": "default",
+        "model_providers.openai_http": {
+          "name": "OpenAI",
+          "wire_api": "responses",
+          "requires_openai_auth": true,
+          "supports_websockets": false,
+          "supports_standalone_web_search": true,
+          "base_url": "https://chatgpt.com/backend-api/codex"
+        },
+        "forced_login_method": "chatgpt",
+        "hide_agent_reasoning": true,
+        "show_raw_agent_reasoning": false,
+        "web_search": "disabled",
+        "features.hooks": false,
+        "features.apps": false,
+        "features.memories": false,
+        "memories.use_memories": false,
+        "features.multi_agent": false,
+        "features.multi_agent_v2": false,
+        "features.goals": false,
+        "features.remote_plugin": false,
+        "features.plugins": false,
+        "features.skip_host_skill_discovery": true,
+        "skills.bundled.enabled": false,
+        "skills.include_instructions": false,
+        "project_doc_max_bytes": 0,
+        "features.shell_tool": false,
+        "features.view_image": false,
+        "sandbox_mode": "read-only",
+        "approval_policy": "never",
+        "plugins.\"codex-app-tools@openai-bundled\".enabled": false,
+        "plugins.\"visualize@openai-bundled\".enabled": false,
+        "plugins.\"documents@openai-primary-runtime\".enabled": false,
+        "plugins.\"pdf@openai-primary-runtime\".enabled": false,
+        "plugins.\"spreadsheets@openai-primary-runtime\".enabled": false,
+        "plugins.\"presentations@openai-primary-runtime\".enabled": false,
+        "plugins.\"template-creator@openai-primary-runtime\".enabled": false,
+        "plugins.\"agent-learning@agent-learning-local\".enabled": false,
+        "features.browser_use": false,
+        "features.browser_use_external": false,
+        "features.browser_use_full_cdp_access": false,
+        "features.computer_use": false,
+        "features.in_app_browser": false,
+        "features.image_generation": false,
+        "features.code_mode_host": false,
+        "features.skill_search": false,
+        "features.tool_suggest": false,
+        "features.workspace_dependencies": false,
+        "features.standalone_web_search": false,
+        "mcp_servers.task_geometry": {
+          "command": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+          "args": [
+            "-I",
+            "-B",
+            "-X",
+            "utf8",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\consumer_bridge.py",
+            "--cell",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\consumer_cases\\c08",
+            "--route",
+            "P",
+            "--audit",
+            "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\bridge",
+            "--max-tool-calls",
+            "12",
+            "--python-timeout-s",
+            "45",
+            "--python-output-chars",
+            "5000"
+          ],
+          "cwd": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\runner_preflight\\work",
+          "required": true,
+          "startup_timeout_sec": 90,
+          "tool_timeout_sec": 360,
+          "enabled_tools": [
+            "images",
+            "execute_python",
+            "render_candidate",
+            "submit_edit",
+            "state",
+            "save_readback",
+            "suggestion"
+          ],
+          "tools": {
+            "images": {
+              "approval_mode": "approve"
+            },
+            "execute_python": {
+              "approval_mode": "approve"
+            },
+            "render_candidate": {
+              "approval_mode": "approve"
+            },
+            "submit_edit": {
+              "approval_mode": "approve"
+            },
+            "state": {
+              "approval_mode": "approve"
+            },
+            "save_readback": {
+              "approval_mode": "approve"
+            },
+            "suggestion": {
+              "approval_mode": "approve"
+            }
+          }
+        }
+      }
+    }
+  },
+  "bundled_catalog_requested_model_advertised": false,
+  "prior_actual_session": {
+    "observed_model": "gpt-6.1-sol",
+    "observed_effort": "medium",
+    "evidence": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_calibration_transfer_007\\private\\consumers\\raw\\sample_07\\facts\\CONSUMER.json",
+      "bytes": 2295304,
+      "sha256": "6e0f736cdd016f2611360d4c5084f8e81ad6da772ed26c02cd685783ee4f5260"
+    }
+  },
+  "model_availability_scope": "Bundled local catalog and previous actual login-backed execution. Current provider acceptance is established by the actual first cell.",
+  "prompt_sha256": "c09bf9d4176c14e2cadacc4a7cfdc910da6528ba82004eb47a9e59005a47d5f0",
+  "prompt_bytes": 1868,
+  "max_tool_calls": 12,
+  "max_session_seconds": 600,
+  "claimed_model_sessions": 0,
+  "Bpy": 0,
+  "wall_s": 0.33348579999801586
+}

@@ -1,0 +1,522 @@
+{
+  "cycle_id": "M6-REPAIR-CONSUMPTION-010",
+  "status": "pass",
+  "passed": 24,
+  "total": 24,
+  "checks": {
+    "actual_fixture_matrix_is_nonidentity": true,
+    "fixture_old_zero_roundtrip_would_change_native_float32": true,
+    "neutral_mcp_native_common_schema": true,
+    "initial_4_fit_image_blocks": true,
+    "actual_case_truth_holdout_foreign_read_denials": true,
+    "read_own_current_geometry_and_pixels": true,
+    "actual_blender_scratch_two_fit_images": true,
+    "scratch_preview_did_not_commit": true,
+    "native_has_no_suggestion_availability": true,
+    "actual_nonunit_exact_zero_write_and_reopen": true,
+    "full_zero_native_and_matrix_bytes_unchanged": true,
+    "idempotent_zero_receipt_no_second_save": true,
+    "actual_nonzero_path_one_assignment_and_skip_zero_row": true,
+    "native_actual_nonzero_reconstructs_exact_full_packet": true,
+    "independent_readback_common_route": true,
+    "same_tools_plus_one_optional_suggestion": true,
+    "cold_suggestion_actually_ran_owned_009_pipeline": true,
+    "cold_suggestion_zero_without_model_mutation": true,
+    "same_cell_suggestion_reuse_correct": true,
+    "same_shared_submit_consumes_suggestion_opaquely": true,
+    "x50_bridge_reaped_cleanly_and_inputs_unchanged": true,
+    "x51_bridge_reaped_cleanly_and_inputs_unchanged": true,
+    "no_case_labels_or_absolute_tool_paths_in_public_outputs": true,
+    "no_private_fixture_bytes_in_responses": true
+  },
+  "attempt": 5,
+  "scope": "Synthetic normalized same-mesh fit-view fixtures; no real case, holdout, truth or model session used.",
+  "wall_s": 24.631566200001544,
+  "CPU_s": 0.40625,
+  "preparation_jobs": [
+    {
+      "label": "attempt05_build",
+      "script": {
+        "path": "blender_fixture.py",
+        "bytes": 2150,
+        "sha256": "c802db881fc50a2a4cf7d159ca0d0d56b342952e204b619df3de0b2137a59e9b"
+      },
+      "job": {
+        "path": "private/jobs/attempt05_build/job.json",
+        "bytes": 400,
+        "sha256": "fc8823fe63571ff0c07bf6c320ddbf1664c0206ed2ba7b9a5ec21e501f321c59"
+      },
+      "wall_s": 0.7904404000000795,
+      "process": {
+        "label": "b_attempt05_build",
+        "command": [
+          "D:\\Tools\\blender5.2\\blender.exe",
+          "--factory-startup",
+          "--disable-autoexec",
+          "--background",
+          "--threads",
+          "1",
+          "--python-exit-code",
+          "23",
+          "--python",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_fixture.py",
+          "--",
+          "--job",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\jobs\\attempt05_build\\job.json"
+        ],
+        "status": "completed",
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\processes\\b_attempt05_build.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\processes\\b_attempt05_build.stderr.log",
+        "pid": 14504,
+        "returncode": 0,
+        "full_process_cpu_s": 0.515625,
+        "full_process_wall_s": 0.7891151000003447,
+        "peak_working_set_bytes": 189874176,
+        "memory_samples": 12,
+        "final_memory_query": {
+          "cpu_s": 0.515625,
+          "peak_working_set_bytes": 189874176,
+          "working_set_bytes": 32768
+        },
+        "process_tree": [
+          {
+            "pid": 14504,
+            "cpu_s": 0.515625,
+            "peak_working_set_bytes": 189874176,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 189874176
+          },
+          {
+            "pid": 19040,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8519680,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8519680
+          }
+        ],
+        "tree_cpu_s": 0.515625,
+        "tree_sampled_peak_working_set_bytes": 197423104,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured"
+      },
+      "receipt_path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\jobs\\attempt05_build\\receipt.json",
+      "category": "Blender background execution, nested under numerical/consumer caller when applicable",
+      "receipt": {
+        "status": "saved",
+        "output_blend": {
+          "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\surface.blend",
+          "bytes": 91549,
+          "sha256": "b449c9260ffd7f1b2ea831477e6c10597a3972ed0fed46c4e003751a67e981a2"
+        },
+        "execution": {
+          "script": {
+            "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_fixture.py",
+            "bytes": 2150,
+            "sha256": "c802db881fc50a2a4cf7d159ca0d0d56b342952e204b619df3de0b2137a59e9b"
+          },
+          "shared_helper": {
+            "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_common.py",
+            "bytes": 10851,
+            "sha256": "98aa9699127911214efe52ee8c6a67645b6c591a3d95ac90fb88b58fbf42c096"
+          },
+          "Blender_version": "5.2.1 LTS",
+          "Blender_binary": "D:\\Tools\\blender5.2\\blender.exe",
+          "wall_s_before_write": 0.07980490000045393,
+          "CPU_s_before_write": 0.078125,
+          "resources": {
+            "CPU_s": 0.46875,
+            "peak_working_set_bytes": 189820928,
+            "working_set_bytes": 189820928
+          },
+          "thread_limit": 1
+        }
+      }
+    },
+    {
+      "label": "attempt05_read",
+      "script": {
+        "path": "blender_read.py",
+        "bytes": 4395,
+        "sha256": "7581a2fe3ffbfe209a37ca7f29843770ad49e469d44bd66e5b6f32a586348aae"
+      },
+      "job": {
+        "path": "private/jobs/attempt05_read/job.json",
+        "bytes": 956,
+        "sha256": "8aea9553630c5d10bfc4843d2b63ae16cb0f61832976d45630877ff62c0fec21"
+      },
+      "wall_s": 1.623879599999782,
+      "process": {
+        "label": "b_attempt05_read",
+        "command": [
+          "D:\\Tools\\blender5.2\\blender.exe",
+          "--factory-startup",
+          "--disable-autoexec",
+          "--background",
+          "--threads",
+          "1",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\surface.blend",
+          "--python-exit-code",
+          "23",
+          "--python",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_read.py",
+          "--",
+          "--job",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\jobs\\attempt05_read\\job.json"
+        ],
+        "status": "completed",
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\processes\\b_attempt05_read.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\processes\\b_attempt05_read.stderr.log",
+        "pid": 12208,
+        "returncode": 0,
+        "full_process_cpu_s": 0.484375,
+        "full_process_wall_s": 1.6224604999988514,
+        "peak_working_set_bytes": 182022144,
+        "memory_samples": 10,
+        "final_memory_query": {
+          "cpu_s": 0.484375,
+          "peak_working_set_bytes": 182022144,
+          "working_set_bytes": 32768
+        },
+        "process_tree": [
+          {
+            "pid": 12208,
+            "cpu_s": 0.484375,
+            "peak_working_set_bytes": 182022144,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 182022144
+          },
+          {
+            "pid": 19996,
+            "cpu_s": 0.0,
+            "peak_working_set_bytes": 8515584,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 8085504
+          }
+        ],
+        "tree_cpu_s": 0.484375,
+        "tree_sampled_peak_working_set_bytes": 188203008,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured"
+      },
+      "receipt_path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\jobs\\attempt05_read\\receipt.json",
+      "category": "Blender background execution, nested under numerical/consumer caller when applicable",
+      "receipt": {
+        "status": "read_actual_saved_blend",
+        "input_blend": {
+          "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\surface.blend",
+          "bytes": 91549,
+          "sha256": "b449c9260ffd7f1b2ea831477e6c10597a3972ed0fed46c4e003751a67e981a2"
+        },
+        "input_unchanged": true,
+        "readback_npz": {
+          "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\reopened.npz",
+          "bytes": 8736,
+          "sha256": "b3c422935b1d5b95da53f4f958a36508d6713e0a2cb0bffac4c350d83ee43322"
+        },
+        "scene_signature_json": {
+          "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\scene.json",
+          "bytes": 9915,
+          "sha256": "618314a796fda13c2b7218ff880dec73c5715663d9601938ad2b85721c4374a0"
+        },
+        "object_name": "surface",
+        "mesh_name": "mesh",
+        "vertices": 100,
+        "native_polygons": 162,
+        "loop_triangles": 162,
+        "coordinate_contract": "local float32 values from Blender vertex.co, world computed in float64 from saved matrix and native values",
+        "scene_fingerprints": {
+          "other_objects_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+          "target_materials_sha256": "358b274fa433b793b3c71a2f5c70f34419bcd53dedf6833d8dfbe86fb3ffc200",
+          "scene_structure_sha256": "f96c31ed67cd924e9d77acc5a3ed01180411abc30c203d1e9df83c205b6908f4",
+          "target_topology_sha256": "67df7102f401835f81094fd4016d49118d4034c0f9065f94d3f7d0b394f213d2"
+        },
+        "writer_arrays_or_receipts_read": false,
+        "execution": {
+          "script": {
+            "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_read.py",
+            "bytes": 4395,
+            "sha256": "7581a2fe3ffbfe209a37ca7f29843770ad49e469d44bd66e5b6f32a586348aae"
+          },
+          "shared_helper": {
+            "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_common.py",
+            "bytes": 10851,
+            "sha256": "98aa9699127911214efe52ee8c6a67645b6c591a3d95ac90fb88b58fbf42c096"
+          },
+          "Blender_version": "5.2.1 LTS",
+          "Blender_binary": "D:\\Tools\\blender5.2\\blender.exe",
+          "wall_s_before_write": 0.016194899999391055,
+          "CPU_s_before_write": 0.015625,
+          "resources": {
+            "CPU_s": 0.421875,
+            "peak_working_set_bytes": 181944320,
+            "working_set_bytes": 181944320
+          },
+          "thread_limit": 1
+        }
+      }
+    },
+    {
+      "label": "attempt05_render",
+      "script": {
+        "path": "blender_render.py",
+        "bytes": 5002,
+        "sha256": "e65b0add65f0ffa287b97c23fe5406c57271d3e96bc94ac2bf5fa106ce98eecb"
+      },
+      "job": {
+        "path": "private/jobs/attempt05_render/job.json",
+        "bytes": 1482,
+        "sha256": "60e966fab1155ea44ba79bd32b95eda84d32abcd782450cbeffceb7b5a9dcb07"
+      },
+      "wall_s": 1.2227069000000483,
+      "process": {
+        "label": "b_attempt05_render",
+        "command": [
+          "D:\\Tools\\blender5.2\\blender.exe",
+          "--factory-startup",
+          "--disable-autoexec",
+          "--background",
+          "--threads",
+          "1",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\surface.blend",
+          "--python-exit-code",
+          "23",
+          "--python",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_render.py",
+          "--",
+          "--job",
+          "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\jobs\\attempt05_render\\job.json"
+        ],
+        "status": "completed",
+        "stdout": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\processes\\b_attempt05_render.stdout.log",
+        "stderr": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\processes\\b_attempt05_render.stderr.log",
+        "pid": 20532,
+        "returncode": 0,
+        "full_process_cpu_s": 1.0,
+        "full_process_wall_s": 1.2211139999999432,
+        "peak_working_set_bytes": 382590976,
+        "memory_samples": 20,
+        "final_memory_query": {
+          "cpu_s": 1.0,
+          "peak_working_set_bytes": 382590976,
+          "working_set_bytes": 32768
+        },
+        "process_tree": [
+          {
+            "pid": 20532,
+            "cpu_s": 1.0,
+            "peak_working_set_bytes": 382590976,
+            "working_set_bytes": 32768,
+            "observed_lifetime_peak_bytes": 382590976
+          },
+          {
+            "pid": 3864,
+            "cpu_s": 0.015625,
+            "peak_working_set_bytes": 8527872,
+            "working_set_bytes": 36864,
+            "observed_lifetime_peak_bytes": 8527872
+          }
+        ],
+        "tree_cpu_s": 1.015625,
+        "tree_sampled_peak_working_set_bytes": 390684672,
+        "memory_scope": "max Windows process-lifetime PeakWorkingSetSize sampled every50ms and after exit; child process only",
+        "tree_scope": "Windows venv launcher descendants discovered by Toolhelp every50ms, handles retained for final CPU; brief undiscovered descendants remain unmeasured"
+      },
+      "receipt_path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\jobs\\attempt05_render\\receipt.json",
+      "category": "Blender background execution, nested under numerical/consumer caller when applicable",
+      "receipt": {
+        "status": "rendered_actual_saved_full_character",
+        "current_blend": {
+          "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\surface.blend",
+          "bytes": 91549,
+          "sha256": "b449c9260ffd7f1b2ea831477e6c10597a3972ed0fed46c4e003751a67e981a2"
+        },
+        "source_original": {
+          "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\surface.blend",
+          "bytes": 91549,
+          "sha256": "b449c9260ffd7f1b2ea831477e6c10597a3972ed0fed46c4e003751a67e981a2"
+        },
+        "views": [
+          {
+            "specification": {
+              "name": "view1",
+              "location": [
+                1.174206393676918,
+                -0.9159432845358947,
+                1.7738913232714415
+              ],
+              "target": [
+                0.6119999885559082,
+                -0.5329999923706055,
+                0.4370000064373016
+              ],
+              "ortho_scale": 0.452388113028778,
+              "resolution": [
+                640,
+                640
+              ]
+            },
+            "image": {
+              "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\raw\\view1.png",
+              "bytes": 265868,
+              "sha256": "9f9adc2c2992f8a8996bb35c8562669f44374eb0f059026d13ccc609db7bf709"
+            },
+            "render_wall_s": 0.38070819999848027,
+            "camera_matrix_world": [
+              [
+                0.5629559755325317,
+                -0.7366154193878174,
+                0.3748043477535248,
+                1.1742063760757446
+              ],
+              [
+                0.8264868855476379,
+                0.501740574836731,
+                -0.2552955150604248,
+                -0.9159432649612427
+              ],
+              [
+                7.332471341214841e-08,
+                0.4534910023212433,
+                0.8912608623504639,
+                1.7738913297653198
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "world_to_image_affine_2_by_3": [
+              [
+                796.422004699707,
+                1169.2428970336914,
+                0.00011444091796875
+              ],
+              [
+                1042.1005260944366,
+                -709.8196411132812,
+                -641.5602111816406
+              ]
+            ],
+            "world_to_image_offset": [
+              455.7963180541992,
+              -415.7374572753906
+            ],
+            "pixel_convention": "continuous top-left pixel-edge coordinates; x in[0,width],y in[0,height]",
+            "geometry": "complete current target mesh, scene camera/material/shading changes never saved"
+          },
+          {
+            "specification": {
+              "name": "view2",
+              "location": [
+                -0.2384631626362459,
+                -1.3684601798914988,
+                1.34733988995986
+              ],
+              "target": [
+                0.6119999885559082,
+                -0.5329999923706055,
+                0.4370000064373016
+              ],
+              "ortho_scale": 0.452388113028778,
+              "resolution": [
+                640,
+                640
+              ]
+            },
+            "image": {
+              "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\raw\\view2.png",
+              "bytes": 266790,
+              "sha256": "3726d96622f47791b0ece3a2b5db1cf6a979b3ffc6d46cec4a0bda00a587a2ae"
+            },
+            "render_wall_s": 0.039104700001189485,
+            "camera_matrix_world": [
+              [
+                0.7007864713668823,
+                0.4329400360584259,
+                -0.5669755339622498,
+                -0.2384631633758545
+              ],
+              [
+                -0.7133710980415344,
+                0.4253024756908417,
+                -0.5569734573364258,
+                -1.3684601783752441
+              ],
+              [
+                -1.5833824917876882e-08,
+                0.7947834730148315,
+                0.6068931221961975,
+                1.3473398685455322
+              ],
+              [
+                0.0,
+                0.0,
+                0.0,
+                1.0
+              ]
+            ],
+            "world_to_image_affine_2_by_3": [
+              [
+                991.4127349853516,
+                -1009.2164611816406,
+                0.0
+              ],
+              [
+                -612.4864959716797,
+                -601.6815567016602,
+                -1124.3915557861328
+              ]
+            ],
+            "world_to_image_offset": [
+              -824.6571350097656,
+              865.5049133300781
+            ],
+            "pixel_convention": "continuous top-left pixel-edge coordinates; x in[0,width],y in[0,height]",
+            "geometry": "complete current target mesh, scene camera/material/shading changes never saved"
+          }
+        ],
+        "vertices_world_sha256": "1ceeefb4765a3e40c295535dc7582aff49ae3434c9843858040fc2fdf9a1305c",
+        "native_coordinates_sha256": "36a03f38e4dc8a74b564eebfa100f71d7cea4e13af7b5e67f24b2882f85192fa",
+        "actual_loop_triangles_sha256": "2ca4cd2d0ff10e36c837292c3386b01e07637d7da9b56d898ad7e358a8406637",
+        "geometry_scale": 1.0,
+        "displacement_scale": 1.0,
+        "scene_changes_saved": false,
+        "execution": {
+          "script": {
+            "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_render.py",
+            "bytes": 5002,
+            "sha256": "e65b0add65f0ffa287b97c23fe5406c57271d3e96bc94ac2bf5fa106ce98eecb"
+          },
+          "shared_helper": {
+            "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\blender_common.py",
+            "bytes": 10851,
+            "sha256": "98aa9699127911214efe52ee8c6a67645b6c591a3d95ac90fb88b58fbf42c096"
+          },
+          "Blender_version": "5.2.1 LTS",
+          "Blender_binary": "D:\\Tools\\blender5.2\\blender.exe",
+          "wall_s_before_write": 0.43528579999838257,
+          "CPU_s_before_write": 0.484375,
+          "resources": {
+            "CPU_s": 0.90625,
+            "peak_working_set_bytes": 382590976,
+            "working_set_bytes": 373026816
+          },
+          "thread_limit": 1
+        }
+      }
+    }
+  ],
+  "native_bridge": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\x50_bridge\\BRIDGE_RESULT.json",
+    "bytes": 32387,
+    "sha256": "e118b7bc4e35cc4a25c561fdc2ba1503560c292127ab334b8db8ca30db4beb98"
+  },
+  "suggestion_bridge": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_repair_consumption_010\\private\\bridge_preflight\\attempt05\\x51_bridge\\BRIDGE_RESULT.json",
+    "bytes": 22289,
+    "sha256": "4467fd6ca9f8022716607be07c189bc0231e7b0d3aec07a98aa32dd5304bfe21"
+  },
+  "new_models": 0
+}

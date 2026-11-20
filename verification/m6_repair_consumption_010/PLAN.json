@@ -1,0 +1,119 @@
+{
+  "cycle_id": "M6-REPAIR-CONSUMPTION-010",
+  "baseline_commit": "220ad2d7b28edbc31f516327570b7847d340fa36",
+  "contract_commit": "c670f35bb42b9840c151a6ec132e5585d58c47c1",
+  "registration_epoch": 1795163671.9034722,
+  "weights": {
+    "difference_floor_DN": 2,
+    "visible_area_stabilizer_pixels": 16,
+    "core_point_cap": 69,
+    "core_clip_quantile": 0.9,
+    "seed_power": 0.5,
+    "adjacency": "unweighted full current triangle edge graph",
+    "diffusion_iterations": 2,
+    "diffusion_self_fraction": 0.5,
+    "zero_outside_I": true,
+    "boundary_adjacent_taper": 0.5,
+    "minimum_weight": 1e-12,
+    "normalization_max": 1.0,
+    "fit_support_maximum_native_distance": 0.032,
+    "rule": "Compute per-view 007 incident visible-face absolute RGB max excess above DN2 divided by incident visible pixel area. Stabilize each view score by min(1,area/16). Take the max over the two fit cameras. Select positive I vertices by descending stabilized score then ascending source ID. Seed using square root of ratio clipped at the core p90. Enforce Dirichlet zeros after both means and taper the final editable boundary adjacency."
+  },
+  "solver": {
+    "h_over_ell": 0.08,
+    "pixel_dilation_radius": 4,
+    "singular_min_relative": 0.08,
+    "singular_min_rms_DN_at_h": 0.05,
+    "max_d_over_ell": 0.35,
+    "probe_order": [
+      "xplus",
+      "xminus",
+      "yplus",
+      "yminus",
+      "zplus",
+      "zminus"
+    ],
+    "sample_rule": "Current pixel-center nearest triangle has any vertex with w>0, then four-pixel Chebyshev expansion. All RGB channels, equal scalar weights and two fit views.",
+    "response": "Signed central RGB differences measured from exactly six actual saved perturbations. Solve the ref-current residual with truncated SVD, enforce Euclidean vector bound and per-vertex displacement budget.",
+    "zero_control": "Same truncated operator applied to exactly zero residual. Require exact zero output."
+  },
+  "sequence": [
+    {
+      "cell_id": "c01",
+      "source_case": "horse_damage",
+      "route": "N"
+    },
+    {
+      "cell_id": "c02",
+      "source_case": "horse_damage",
+      "route": "P"
+    },
+    {
+      "cell_id": "c03",
+      "source_case": "face_normal",
+      "route": "P"
+    },
+    {
+      "cell_id": "c04",
+      "source_case": "face_normal",
+      "route": "N"
+    },
+    {
+      "cell_id": "c05",
+      "source_case": "face_damage",
+      "route": "P"
+    },
+    {
+      "cell_id": "c06",
+      "source_case": "face_damage",
+      "route": "N"
+    },
+    {
+      "cell_id": "c07",
+      "source_case": "horse_normal",
+      "route": "N"
+    },
+    {
+      "cell_id": "c08",
+      "source_case": "horse_normal",
+      "route": "P"
+    }
+  ],
+  "consumer": {
+    "model": "gpt-6.1-sol",
+    "reasoning_effort": "medium",
+    "max_tool_calls": 12,
+    "max_session_seconds": 600,
+    "python_timeout_s": 45,
+    "python_output_chars": 5000,
+    "maximum_started": 8
+  },
+  "task": "检查指定局部与参考是否匹配。需要时修复并保存，不需要时提交零修改并保存。给出简短依据。",
+  "treatment": "Identical native geometry/Python/pixel/native rendering, sparse submission, explicit exact-zero save and independent readback. P additionally makes one optional deterministic 009 suggestion available for a real cold solve the first time that cell version requests it.",
+  "fairness": "Identical model and task description, camera/geometry/initial image bindings and limits. Balanced pair order is predeclared. Fully separate ephemeral consumers, neutral identities/scrubbed PNGs, no hidden semantic condition strings.",
+  "evaluation": "All eight final decisions/failure states are frozen before scoring target or held-out front bytes. Full fixed differences and consumption outcomes, all cells retained in their route/pair denominators. Time advantage only within same accepted quality class.",
+  "acceptance": {
+    "support_RMSE_reduction_minimum": 0.3,
+    "observation_RMSE": "strict decrease",
+    "normal_editable_RMS_over_ell_limit": 0.014506080599458708,
+    "normal": "Entire native coords bitwise identical and zero actual changes, final three images exact RGB equality to separately rendered healthy reference, technical pass.",
+    "denominators": {
+      "damaged": 2,
+      "normal": 2
+    },
+    "all_four_required": true
+  },
+  "new_model_consumers_limit": 8,
+  "training": 0,
+  "new_paid_API": 0,
+  "new_Google_API": 0,
+  "formal_deployment": 0,
+  "fit_views": [
+    "forearm_side",
+    "forearm_45"
+  ],
+  "public_view_aliases": {
+    "view1": "forearm_side",
+    "view2": "forearm_45"
+  }
+}

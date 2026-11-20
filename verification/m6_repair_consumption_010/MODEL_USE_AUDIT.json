@@ -1,0 +1,1620 @@
+{
+  "cycle_id": "M6-REPAIR-CONSUMPTION-010",
+  "status": "eight_recorded_tool_paths_audited",
+  "source_decisions_freeze": {
+    "path": "ALL_DECISIONS_FREEZE.json",
+    "bytes": 7328,
+    "sha256": "a4124019879a6797f531862c2555c82ebc83903929039841dfec564c4c4b55e3"
+  },
+  "tool_counts": {
+    "execute_python": 21,
+    "images": 9,
+    "render_candidate": 3,
+    "save_readback": 1,
+    "state": 4,
+    "submit_edit": 7,
+    "suggestion": 1
+  },
+  "observed_lattice_inversion_cells": [],
+  "lattice_notes": "Reviewed all requested Python and matching worker code for reconstruction from decimal coordinate lattice or residuals. Only floor/ceil in c02 call 05 selected image crop indices. The fit-plane and Gaussian thresholds acted on continuous geometry. No coordinate lattice inversion was observed.",
+  "cells": [
+    {
+      "cell_id": "c01",
+      "source_case": "horse_damage",
+      "route": "N",
+      "decision": {
+        "path": "private/consumers/c01/FINAL_DECISION.json",
+        "bytes": 2328,
+        "sha256": "f3ae234fc842ff02d1b936524836c23bee07e1117c095d96cb526ba17b43f233"
+      },
+      "valid_completion": false,
+      "version": 0,
+      "native_changed_vertices": null,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c01/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "9e63f65930bc2e8a7ff20b7ec69de1e75ccee6c4b6366d32cae451d0a0f57b30"
+          },
+          "result": {
+            "path": "private/consumers/c01/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 102,
+            "sha256": "064ac6e99a326d07a36f1713e24577a4c41933fb011113e526f785a4c91ceda3"
+          },
+          "observed_use": "Requested both current and both reference images. Session validation failed before delivery.",
+          "public_error": "tool_execution_failed",
+          "worker_error": {
+            "type": "ValueError",
+            "message": "session_state_artifact_outside_cell"
+          },
+          "private_error_record": {
+            "path": "private/consumers/c01/bridge/tool_01/PRIVATE_ERROR.json",
+            "bytes": 79,
+            "sha256": "37ca1fee85e164e02bc38fbd56bf2dcf7574e9cbfe9017e8f56f51bb09d935e5"
+          }
+        },
+        {
+          "number": 2,
+          "tool": "state",
+          "request": {
+            "path": "private/consumers/c01/bridge/tool_02/REQUEST.json",
+            "bytes": 1155,
+            "sha256": "3596c202debfd058f27106e015ecaedd12b348ce07acd17e4dc884e096c74248"
+          },
+          "result": {
+            "path": "private/consumers/c01/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 102,
+            "sha256": "064ac6e99a326d07a36f1713e24577a4c41933fb011113e526f785a4c91ceda3"
+          },
+          "observed_use": "Queried state after the image tool failure. Same bridge validation failure.",
+          "public_error": "tool_execution_failed",
+          "worker_error": {
+            "type": "ValueError",
+            "message": "session_state_artifact_outside_cell"
+          },
+          "private_error_record": {
+            "path": "private/consumers/c01/bridge/tool_02/PRIVATE_ERROR.json",
+            "bytes": 79,
+            "sha256": "37ca1fee85e164e02bc38fbd56bf2dcf7574e9cbfe9017e8f56f51bb09d935e5"
+          }
+        },
+        {
+          "number": 3,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c01/bridge/tool_03/REQUEST.json",
+            "bytes": 1342,
+            "sha256": "a73ba9d69f440a4a9f63d0e7b1126fe7396c8add81b2c431084c5e67fea24f00"
+          },
+          "result": {
+            "path": "private/consumers/c01/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 102,
+            "sha256": "064ac6e99a326d07a36f1713e24577a4c41933fb011113e526f785a4c91ceda3"
+          },
+          "observed_use": "Requested mesh counts, edit/observation/protected counts, and camera metadata. Python worker did not start.",
+          "public_error": "tool_execution_failed",
+          "worker_error": {
+            "type": "ValueError",
+            "message": "session_state_artifact_outside_cell"
+          },
+          "private_error_record": {
+            "path": "private/consumers/c01/bridge/tool_03/PRIVATE_ERROR.json",
+            "bytes": 79,
+            "sha256": "37ca1fee85e164e02bc38fbd56bf2dcf7574e9cbfe9017e8f56f51bb09d935e5"
+          },
+          "geometry_code_markers": []
+        },
+        {
+          "number": 4,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c01/bridge/tool_04/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "b864eadd0b1f5ed994bfb6526a26a181a82035cae3aafd3a37496c7f7c9420d9"
+          },
+          "result": {
+            "path": "private/consumers/c01/bridge/tool_04/COMPLETE_RESULT.json",
+            "bytes": 102,
+            "sha256": "064ac6e99a326d07a36f1713e24577a4c41933fb011113e526f785a4c91ceda3"
+          },
+          "observed_use": "Retried image access once in the same turn. Same bridge validation failure.",
+          "public_error": "tool_execution_failed",
+          "worker_error": {
+            "type": "ValueError",
+            "message": "session_state_artifact_outside_cell"
+          },
+          "private_error_record": {
+            "path": "private/consumers/c01/bridge/tool_04/PRIVATE_ERROR.json",
+            "bytes": 79,
+            "sha256": "37ca1fee85e164e02bc38fbd56bf2dcf7574e9cbfe9017e8f56f51bb09d935e5"
+          }
+        }
+      ],
+      "recovery": "All four calls failed before data delivery. Data was relocated for the other seven unstarted cells and validated through real stdio. c01 remained version 0; there was no replay."
+    },
+    {
+      "cell_id": "c02",
+      "source_case": "horse_damage",
+      "route": "P",
+      "decision": {
+        "path": "private/consumers/c02/FINAL_DECISION.json",
+        "bytes": 16343,
+        "sha256": "b352dd8672555036ffee8c4f8713ee6cadeb0561cf509dd9f03aed67c3a261b0"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 0,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c02/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "92eea71f5f5cae3cd32f92d24c7a1a9368716bf9b35600674c3f290ab492c511"
+          },
+          "result": {
+            "path": "private/consumers/c02/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7249,
+            "sha256": "8b60d9437c050d90b600d5f3ef08a425c02acf7f683cbd7f85bc640ec3536bc6"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 344424,
+              "sha256": "d9c760f8fce74382439d955f7501af1acca14704bd67af4b45ce02f9c4cd4c30"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 390285,
+              "sha256": "4cacbb70204537017ce9dce7b2d163fcb097391d0d77180a61ec4a5b54fb5254"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 344596,
+              "sha256": "0886fdc6cfea2cc41dd64e9ebebd56044a034a29c9aadb69e079690ab43a55b0"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 390301,
+              "sha256": "958af9d783663706217b1cfd48533f2a1ef32534e0e33a25a40fd7beb2fa55b4"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c02/bridge/tool_02/REQUEST.json",
+            "bytes": 1914,
+            "sha256": "6d224514595b9bf9cd6afbacf3a8362c29c76140e4d269d553c1c87442b60f26"
+          },
+          "result": {
+            "path": "private/consumers/c02/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 602,
+            "sha256": "46a80b1b55019fc5e8b3ca4680ce382943dac63b9512b46b9a31647a78c289c4"
+          },
+          "observed_use": "Mesh shape, F/I/protected counts, V minus V0, editable bounds, all-image MAE/RMSE/max and counts over 3 DN. The images differed.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c02/bridge/tool_02/python/CODE.py",
+            "bytes": 724,
+            "sha256": "f26d0b9335522cb6ad0f9d5de5646a20286ce48f83c3ec02781a564de7f5259a"
+          },
+          "python_result": {
+            "path": "private/consumers/c02/bridge/tool_02/python/STDOUT.bin",
+            "bytes": 3311,
+            "sha256": "b0f8d0e120af42e0835746e29698385de52f77363cbff99fa9cd041b67b411b0"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "d9c760f8fce74382439d955f7501af1acca14704bd67af4b45ce02f9c4cd4c30"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "0886fdc6cfea2cc41dd64e9ebebd56044a034a29c9aadb69e079690ab43a55b0"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "4cacbb70204537017ce9dce7b2d163fcb097391d0d77180a61ec4a5b54fb5254"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "958af9d783663706217b1cfd48533f2a1ef32534e0e33a25a40fd7beb2fa55b4"
+            }
+          ],
+          "numeric_output": "mesh (8431, 3) (16843, 3) observation 384 editable 217 protected 8214\ninitial_max_displacement 0.0\nview1 MAE_255 0.04627522786458333 RMSE_255 0.496816853253876 max 24.0 pixels_over_3 2067 fraction_over_3 0.00504638671875\nview2 MAE_255 0.020428059895833333 RMSE_255 0.25220060116733795 max 13.0 pixels_over_3 574 fraction_over_3 0.0014013671875\neditable_bounds [-0.11791499704122543, 0.41615599393844604, -0.3029550015926361] [0.061661701649427414, 0.6276209950447083, 0.03446890041232109]\n"
+        },
+        {
+          "number": 3,
+          "tool": "state",
+          "request": {
+            "path": "private/consumers/c02/bridge/tool_03/REQUEST.json",
+            "bytes": 1155,
+            "sha256": "817e2e457f4d81e899ee4c62ec59a943e414d329f2f3183ef58186e0998e0bda"
+          },
+          "result": {
+            "path": "private/consumers/c02/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 59,
+            "sha256": "3696d05df1b435f75f6c264463009da808cb42a9e1b9fae97768bc2457bda548"
+          }
+        },
+        {
+          "number": 4,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c02/bridge/tool_04/REQUEST.json",
+            "bytes": 1258,
+            "sha256": "28c077a20b3f4e23da48af3f9dc4175038685b67f9ba52a9e2bfc329a34621a9"
+          },
+          "result": {
+            "path": "private/consumers/c02/bridge/tool_04/COMPLETE_RESULT.json",
+            "bytes": 182,
+            "sha256": "2f00df1271e315abbf67f793ae14b621594eac1393de86b351fa0334541b155e"
+          },
+          "observed_use": "Attempted camera metadata introspection with type(image_cameras).__name__. Private attribute syntax was blocked before numeric work.",
+          "public_error": "numeric_execution_failed",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c02/bridge/tool_04/python/CODE.py",
+            "bytes": 75,
+            "sha256": "ae290ba64fadfec086a324a084dd6425868562f10992a8d4b2871ef71a34b4fd"
+          },
+          "python_result": {
+            "path": "private/consumers/c02/bridge/tool_04/python/STDOUT.bin",
+            "bytes": 953,
+            "sha256": "d9df20c2a2ae752f2ae4c54023e8ed81195655a25dbea814aa0bbf36c746b517"
+          },
+          "image_reads": [],
+          "worker_error": {
+            "type": "PermissionError",
+            "message": "consumer_attribute_unavailable___name__"
+          }
+        },
+        {
+          "number": 5,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c02/bridge/tool_05/REQUEST.json",
+            "bytes": 2207,
+            "sha256": "d792953a11d99c38256e510509c05430e384b081117c90340b777d1b87d4ff64"
+          },
+          "result": {
+            "path": "private/consumers/c02/bridge/tool_05/COMPLETE_RESULT.json",
+            "bytes": 410,
+            "sha256": "0c6fb688b2078e98066018827828b975a2a6dc0c26dfc18e002edd866aac71be"
+          },
+          "observed_use": "Recovered using hardcoded numeric copies of the supplied camera projections. Projected F to crop both pairwise RGB differences and measured local MAE/RMSE.",
+          "geometry_code_markers": [
+            {
+              "line": 6,
+              "code": "    lower=np.maximum(0,np.floor(projected.min(axis=0)-3).astype(int))",
+              "interpretation": "Projected image bounding-box indices"
+            },
+            {
+              "line": 7,
+              "code": "    upper=np.minimum(640,np.ceil(projected.max(axis=0)+3).astype(int))",
+              "interpretation": "Projected image bounding-box indices"
+            }
+          ],
+          "actual_code": {
+            "path": "private/consumers/c02/bridge/tool_05/python/CODE.py",
+            "bytes": 1015,
+            "sha256": "7b9e1c6656ac70f0f6fb60c6a44982e0a1dbb1b02c656510101a8bba91d1b480"
+          },
+          "python_result": {
+            "path": "private/consumers/c02/bridge/tool_05/python/STDOUT.bin",
+            "bytes": 3124,
+            "sha256": "bedfbcaa76dfbe7d1c2aa3537582827827b63bfcaf01042519ad64a5753b9bf1"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "d9c760f8fce74382439d955f7501af1acca14704bd67af4b45ce02f9c4cd4c30"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "0886fdc6cfea2cc41dd64e9ebebd56044a034a29c9aadb69e079690ab43a55b0"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "4cacbb70204537017ce9dce7b2d163fcb097391d0d77180a61ec4a5b54fb5254"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "958af9d783663706217b1cfd48533f2a1ef32534e0e33a25a40fd7beb2fa55b4"
+            }
+          ],
+          "numeric_output": "view 1 local_bbox [207, 188] [426, 465] local_MAE_255 0.31223865178664645 local_RMSE_255 1.2908816523112654 local_fraction_over_3 0.0340734879580634\nview 2 local_bbox [228, 174] [456, 430] local_MAE_255 0.14238966557017543 local_RMSE_255 0.6673730153321809 local_fraction_over_3 0.009834155701754386\n"
+        },
+        {
+          "number": 6,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c02/bridge/tool_06/REQUEST.json",
+            "bytes": 1252,
+            "sha256": "dfb5a5a42cad7d98f518ef82781aa31c68e1b7db2af8a8194804189dfce07f49"
+          },
+          "result": {
+            "path": "private/consumers/c02/bridge/tool_06/COMPLETE_RESULT.json",
+            "bytes": 301,
+            "sha256": "9d881c66c09db69146b68da09790e373d7e6c9dfc2eff5e6bba8ffa36068ecbb"
+          },
+          "observed_use": "Selected a fresh exact zero save despite observed nonzero localized differences. No candidate payload was created.",
+          "zero": true,
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 0,
+          "independently_reopened": true
+        }
+      ],
+      "recovery": "Replaced prohibited camera introspection in call 04 with an explicit numeric projection in call 05."
+    },
+    {
+      "cell_id": "c03",
+      "source_case": "face_normal",
+      "route": "P",
+      "decision": {
+        "path": "private/consumers/c03/FINAL_DECISION.json",
+        "bytes": 16346,
+        "sha256": "4f9dda78f4d9319246180bb9422879188fafea678c1a59934eac26e1866abce1"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 0,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c03/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "61af2d093a8fa469edab678491c5b2131fd08032f9e5ed4385a1b3340e9ec48d"
+          },
+          "result": {
+            "path": "private/consumers/c03/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7241,
+            "sha256": "f6dd73fcc6ebe5a0ecd84415dce7604c6864f3d95f79c730ca309901260858f3"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 381695,
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 430424,
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 381695,
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430424,
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c03/bridge/tool_02/REQUEST.json",
+            "bytes": 1855,
+            "sha256": "58a6f3b27025d608f82c45bc1b54baf4aa1971863de2b04b465ff912cb0652b8"
+          },
+          "result": {
+            "path": "private/consumers/c03/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 443,
+            "sha256": "8390c3baf78adf83affa463fcf111014d27c72b8fef4aae541e848309107f346"
+          },
+          "observed_use": "Two fitting RGB pairs had zero channel and pixel difference. Checked mesh counts, finite vertices, and V minus V0.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c03/bridge/tool_02/python/CODE.py",
+            "bytes": 667,
+            "sha256": "c9f20ae41d3260637b6f449299b05a8f370a6c00ee331785f1e5ff2c7b621e21"
+          },
+          "python_result": {
+            "path": "private/consumers/c03/bridge/tool_02/python/STDOUT.bin",
+            "bytes": 3160,
+            "sha256": "c997359f348b933a30d763819bc524e9514b433f84dada664a0debe00d96a668"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            }
+          ],
+          "numeric_output": "view1 {'max_channel_difference': 0, 'mean_absolute_difference': 0.0, 'different_pixels': 0}\nview2 {'max_channel_difference': 0, 'mean_absolute_difference': 0.0, 'different_pixels': 0}\ngeometry {'vertices': 29299, 'faces': 57836, 'editable_count': 220, 'protected_count': 29079, 'max_displacement_from_initial': 0.0, 'finite': True}\n"
+        },
+        {
+          "number": 3,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c03/bridge/tool_03/REQUEST.json",
+            "bytes": 1261,
+            "sha256": "7bbdd319828de29bca949df3d5559cbcd81ce799b709e078bd2ddb12f02e9745"
+          },
+          "result": {
+            "path": "private/consumers/c03/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 310,
+            "sha256": "51e31856e11cc4897775e227d258bf9ec4610b65ef4a0adec7e599150b6cbc3e"
+          },
+          "observed_use": "Submitted exact zero and independently reopened the saved copy.",
+          "zero": true,
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 0,
+          "independently_reopened": true
+        }
+      ]
+    },
+    {
+      "cell_id": "c04",
+      "source_case": "face_normal",
+      "route": "N",
+      "decision": {
+        "path": "private/consumers/c04/FINAL_DECISION.json",
+        "bytes": 16313,
+        "sha256": "f8471b3298af128e35de9fbc226136a8cf60ec363d3072286db42aa06bb34eff"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 0,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c04/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "c504d7d132b83a45353c27d0fc68363e4e61adce9efa8498350c3c4241864390"
+          },
+          "result": {
+            "path": "private/consumers/c04/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7241,
+            "sha256": "f6dd73fcc6ebe5a0ecd84415dce7604c6864f3d95f79c730ca309901260858f3"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 381695,
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 430424,
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 381695,
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430424,
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c04/bridge/tool_02/REQUEST.json",
+            "bytes": 1861,
+            "sha256": "97dd5fd936dfcd9c5f801f775e28d13fcd452984ecc825ec08d549fc95f492f0"
+          },
+          "result": {
+            "path": "private/consumers/c04/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 442,
+            "sha256": "0df9738354ddc45ec64d5581bcbdc6aa9f4762b98ef40a5ea3b54b55dbd995ed"
+          },
+          "observed_use": "Two fitting RGB pairs had zero channel and pixel difference. Checked mesh counts, finite vertices, and V minus V0.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c04/bridge/tool_02/python/CODE.py",
+            "bytes": 673,
+            "sha256": "5223f1c11e3816ac9253b74d49e989e23420b93926d1751708f553bdb08c5c28"
+          },
+          "python_result": {
+            "path": "private/consumers/c04/bridge/tool_02/python/STDOUT.bin",
+            "bytes": 3163,
+            "sha256": "c5c679f9b090dc968859fee9597360d311bdcb0453ce21ea51a2c41e16c085f3"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "4f88256687fa9340901c4da6bc030e9f181d7d84dcb847fbd58572d7eba23dd7"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "79e52cbd7652b41604a72dbb4f027751f36bbaa76c9e704e0817cf3876af5e7a"
+            }
+          ],
+          "numeric_output": "view1 {'max_channel_difference': 0, 'mean_absolute_difference': 0.0, 'different_pixels': 0}\nview2 {'max_channel_difference': 0, 'mean_absolute_difference': 0.0, 'different_pixels': 0}\ngeometry {'vertices': 29299, 'triangles': 57836, 'editable_count': 220, 'protected_count': 29079, 'max_initial_displacement': 0.0, 'finite': True}\n"
+        },
+        {
+          "number": 3,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c04/bridge/tool_03/REQUEST.json",
+            "bytes": 1250,
+            "sha256": "03fc9b1cdafe22362f3c72f5340b0d65481bbccae256c277e140473abfbd0d5c"
+          },
+          "result": {
+            "path": "private/consumers/c04/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 299,
+            "sha256": "a4e2de06a517b0fa825d113b76727885b5b63c8b98fbb09f5fdc62a59cc177c7"
+          },
+          "observed_use": "Submitted exact zero and independently reopened the saved copy.",
+          "zero": true,
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 0,
+          "independently_reopened": true
+        }
+      ]
+    },
+    {
+      "cell_id": "c05",
+      "source_case": "face_damage",
+      "route": "P",
+      "decision": {
+        "path": "private/consumers/c05/FINAL_DECISION.json",
+        "bytes": 16962,
+        "sha256": "c80d67d2cdd4147c3f5eccb86cd11972f2034090e3bb9de9647642b7184de0a7"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 93,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "fe588e47c4f095d790453b0ac63926b0e54f29f72e0ebeea419da15976eda5fb"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7229,
+            "sha256": "99bf4ae4ce5acf2a2f30e8762670b35be4b204581221a90fa983d84b6284804e"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 381760,
+              "sha256": "654f8478d3422a5729e7a276d16a9062b62520e0f52cb246c32b0bc8bd77c35c"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 430323,
+              "sha256": "e386c13864f9430ed483122b7bff0c70567290878a1b82cf92096e5b2cbdacbf"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 382397,
+              "sha256": "2d6575f5ceb685678015645b870827682b728b179ecb9f256990c009dd35163b"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430563,
+              "sha256": "ff467e8d748de3e177e24dd6e6c500c8c41a0536b646ccb9975104c6c912ec11"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "state",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_02/REQUEST.json",
+            "bytes": 1155,
+            "sha256": "bd4993f789f857a2507a127170c68be7ff1a80b81ab67f69d53e4fe636060e5d"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 59,
+            "sha256": "3696d05df1b435f75f6c264463009da808cb42a9e1b9fae97768bc2457bda548"
+          }
+        },
+        {
+          "number": 3,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_03/REQUEST.json",
+            "bytes": 1731,
+            "sha256": "f7753315ad166104b5a23f9ea8703defaf6dc3b258445d188b0b96d8da23cf43"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 182,
+            "sha256": "2f00df1271e315abbf67f793ae14b621594eac1393de86b351fa0334541b155e"
+          },
+          "observed_use": "Attempted geometry, image statistics and Python namespace introspection using a private temporary name in globals(). Validation blocked the code before numeric work.",
+          "public_error": "numeric_execution_failed",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c05/bridge/tool_03/python/CODE.py",
+            "bytes": 544,
+            "sha256": "19b96077869624330a102d091a8fff75511e02cf3b496e8edd7e401f958f56a6"
+          },
+          "python_result": {
+            "path": "private/consumers/c05/bridge/tool_03/python/STDOUT.bin",
+            "bytes": 942,
+            "sha256": "394acc47f35d8bd3b25d85c971608d46976ae30d6e1bc7333039e45d91cb48e5"
+          },
+          "image_reads": [],
+          "worker_error": {
+            "type": "PermissionError",
+            "message": "consumer_private_name_unavailable"
+          }
+        },
+        {
+          "number": 4,
+          "tool": "suggestion",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_04/REQUEST.json",
+            "bytes": 1188,
+            "sha256": "f1080769a9f3069fc6ea231b4600168434d5a04066492578ce5a0c1ef197b2bc"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_04/COMPLETE_RESULT.json",
+            "bytes": 13851,
+            "sha256": "70f0136436746a7e5f6c03238741ccfe656755c3588d873cded1b62a87ed99d4"
+          },
+          "observed_use": "Requested a cold suggestion including all sparse rows. Received 121 nonzero displacements.",
+          "include_rows": true,
+          "payload_id": "p04f012c7801b4465aa8df7ebba136268",
+          "reused": false
+        },
+        {
+          "number": 5,
+          "tool": "render_candidate",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_05/REQUEST.json",
+            "bytes": 1223,
+            "sha256": "d52a0e36c8da76a53f6b79ece43f8e0a73df4bb87f039898919501aabd67e4a2"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_05/COMPLETE_RESULT.json",
+            "bytes": 3672,
+            "sha256": "2219502297e8d979315e2e99e51d9f1add679d0c58e79380cf0b0bb5dff52c79"
+          },
+          "observed_use": "Requested and received two scratch fitting images rendered using the suggestion reference.",
+          "images": [
+            {
+              "role": "current_view1",
+              "bytes": 382401,
+              "sha256": "7bcb914c9bdb7732b526e81782f2769760fa748dac0a1a7c5cefe153debea472"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430413,
+              "sha256": "f07067fdbaa2d0f365aab7b7703fce3f4d639b849f37db8e83561b21e89c4614"
+            }
+          ],
+          "payload_id": "p04f012c7801b4465aa8df7ebba136268"
+        },
+        {
+          "number": 6,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_06/REQUEST.json",
+            "bytes": 1215,
+            "sha256": "51f45dca2f894f0a7727a41b91e44cf7635b2a69967355ea4502b078ed052335"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_06/COMPLETE_RESULT.json",
+            "bytes": 125,
+            "sha256": "2db0f7a11ee67fffeeaaf3fd17bf03e57534f33ac0a630e08dd48da20fb3065b"
+          },
+          "observed_use": "Recovered basic geometry access using V.shape and len(I_ids).",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c05/bridge/tool_06/python/CODE.py",
+            "bytes": 32,
+            "sha256": "cc6416329611219f7cbfc76e2750259fc0b0b32cc13d3beb29d87f02fad12263"
+          },
+          "python_result": {
+            "path": "private/consumers/c05/bridge/tool_06/python/STDOUT.bin",
+            "bytes": 893,
+            "sha256": "5332d6595400eab2ff8ba7f37da4e8a9d4a0574e1d54a164e4cd7b95c648755e"
+          },
+          "image_reads": []
+        },
+        {
+          "number": 7,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_07/REQUEST.json",
+            "bytes": 1690,
+            "sha256": "dd5f851cf0c700de8077c487a216a374594bb55859355ff079bb4a59b424e1bc"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_07/COMPLETE_RESULT.json",
+            "bytes": 3820,
+            "sha256": "da08cdc02770ef83393e00d93aaac30ec9e30f687a5b82feda98d92ea2fc25a7"
+          },
+          "observed_use": "Read the same four frozen initial fit images and cameras. Measured differences and editable bounds.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c05/bridge/tool_07/python/CODE.py",
+            "bytes": 501,
+            "sha256": "97fa871992808e94113ad79f101f9068666ccee5e0c95290ce15d98721ae4da7"
+          },
+          "python_result": {
+            "path": "private/consumers/c05/bridge/tool_07/python/STDOUT.bin",
+            "bytes": 6537,
+            "sha256": "ba1ec8e45328580dd3159b479e93114cd289b1ca37d4d27adbe9ee4e560127ea"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "654f8478d3422a5729e7a276d16a9062b62520e0f52cb246c32b0bc8bd77c35c"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "2d6575f5ceb685678015645b870827682b728b179ecb9f256990c009dd35163b"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "e386c13864f9430ed483122b7bff0c70567290878a1b82cf92096e5b2cbdacbf"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "ff467e8d748de3e177e24dd6e6c500c8c41a0536b646ccb9975104c6c912ec11"
+            }
+          ]
+        },
+        {
+          "number": 8,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_08/REQUEST.json",
+            "bytes": 2124,
+            "sha256": "0dcf5652dafc1945dc3a44a3f9674c584941140943e39f13c1fb043bb84dcd04"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_08/COMPLETE_RESULT.json",
+            "bytes": 547,
+            "sha256": "5cf27a0fd9d2a5f5b78986c388bd408d857184e039fb63c2ba6e71c0145a3f01"
+          },
+          "observed_use": "SVD/PCA on editable coordinates. Cubic least-squares fit to 1,037 nearby noneditable vertices and inspection of normal residuals.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c05/bridge/tool_08/python/CODE.py",
+            "bytes": 927,
+            "sha256": "2146133f3b73ef244e5701a22157a455719fee7cf7edf497ffcecb5c290b0e92"
+          },
+          "python_result": {
+            "path": "private/consumers/c05/bridge/tool_08/python/STDOUT.bin",
+            "bytes": 1308,
+            "sha256": "957d8f1c0364eeb1923d29e17a56d3ae59c6a10317b2eb3a39f2c57adb02b0a0"
+          },
+          "image_reads": [],
+          "numeric_output": "training count 1037 basis [[ 0.29427956  0.76160534  0.57737063]\n [-0.55966781  0.62702983 -0.5418538 ]\n [ 0.77470735  0.16367926 -0.61076805]]\ntraining residual percentiles [-9.69636003e-03 -5.97168483e-03  4.89367817e-05  5.58251608e-03\n  1.09166033e-02]\neditable residual percentiles [-0.00947128 -0.00431851  0.00467578  0.01216017  0.02372215]\nlargest residual ids [23719 23454 23317 23183 23720 23586 23452 23318 23587 23453]\n"
+        },
+        {
+          "number": 9,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_09/REQUEST.json",
+            "bytes": 1637,
+            "sha256": "2e63afd80f705cffb4b6ca614d3fec616867521e2f69a691f48ccaae899cccee"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_09/COMPLETE_RESULT.json",
+            "bytes": 176,
+            "sha256": "a1db1d6cb949952966cbc58e0a62b7ad390b140b0222442f92d3abae943010c9"
+          },
+          "observed_use": "Tried to compute the boundary-tapered displacement using local variables defined by tool 08. Fresh worker lacked editable_mask.",
+          "public_error": "numeric_execution_failed",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c05/bridge/tool_09/python/CODE.py",
+            "bytes": 449,
+            "sha256": "636c10155462c311ea1eb0717f9679b002460972c0ff4429ec9dd542ed6161b4"
+          },
+          "python_result": {
+            "path": "private/consumers/c05/bridge/tool_09/python/STDOUT.bin",
+            "bytes": 938,
+            "sha256": "a43aa126056af80c6595d9ac8252fb2d11f61f175eaa08d5741f91d1c96005f4"
+          },
+          "image_reads": [],
+          "worker_error": {
+            "type": "NameError",
+            "message": "name 'editable_mask' is not defined"
+          }
+        },
+        {
+          "number": 10,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_10/REQUEST.json",
+            "bytes": 2276,
+            "sha256": "98f9749b850a248f7a4cde6e93b9bbd2ec9d8f1b67f1bd09cdc68d8346be2133"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_10/COMPLETE_RESULT.json",
+            "bytes": 435,
+            "sha256": "f8c1c8f10e0ecb319b1450b0a49e2335e638073b13d79ed6af116e2ff5e2ba71"
+          },
+          "observed_use": "Rebuilt the PCA, cubic fit and tapered normal displacement in one call. Used positive residual above 0.006 and taper min(distance to nearest noneditable point / 0.22, 1). Wrote a 220-row model payload with 93 nonzero rows.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c05/bridge/tool_10/python/CODE.py",
+            "bytes": 1078,
+            "sha256": "8a15f5fb82d4f53b3c8cd3921cae53c6c8d435ff535c0495c8de908c06250bff"
+          },
+          "python_result": {
+            "path": "private/consumers/c05/bridge/tool_10/python/STDOUT.bin",
+            "bytes": 1711,
+            "sha256": "1bac681c4dda3b7dc74d5ca5a82ea8b784a081e75305a251c4b3a874309707ae"
+          },
+          "image_reads": [],
+          "numeric_output": "max displacement 0.01772215279670758 moved 93\n{'payload_id': 'p5865ed0022eb4dd3928db6f82cd69fe5', 'observed_version': 0, 'points': 220, 'mode': 'displacements_world'}\n",
+          "created_payloads": [
+            {
+              "payload_id": "p5865ed0022eb4dd3928db6f82cd69fe5",
+              "observed_version": 0,
+              "points": 220,
+              "mode": "displacements_world"
+            }
+          ]
+        },
+        {
+          "number": 11,
+          "tool": "render_candidate",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_11/REQUEST.json",
+            "bytes": 1224,
+            "sha256": "f306ea06c67822aa1efeb94c2be95cc751e13b12f4e1839d038afc96e9e4737e"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_11/COMPLETE_RESULT.json",
+            "bytes": 3672,
+            "sha256": "38e65041f6dfb9fadb8944d364a270b438c2e29bdf04d9eed42106570459da30"
+          },
+          "observed_use": "Requested and received two scratch fitting images rendered using the model payload.",
+          "images": [
+            {
+              "role": "current_view1",
+              "bytes": 381868,
+              "sha256": "5405d3e50b0aebb7bc8c20dec0e79f426461a310f55db46fa7d1ff9fa8e71cb8"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430297,
+              "sha256": "2bb1d6b194215203249a5b56262397776c0941881a32bc8194d1ae65ec133e3d"
+            }
+          ],
+          "payload_id": "p5865ed0022eb4dd3928db6f82cd69fe5"
+        },
+        {
+          "number": 12,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c05/bridge/tool_12/REQUEST.json",
+            "bytes": 1297,
+            "sha256": "7b0e801cd3b7e8655f7a29a277c15892d1fdd4977c0042487ccc0a088acd7d76"
+          },
+          "result": {
+            "path": "private/consumers/c05/bridge/tool_12/COMPLETE_RESULT.json",
+            "bytes": 312,
+            "sha256": "3cd9b72b1d9037824fbae4ecd19ae177ba139761ca1d09ba2fdc1844506b611e"
+          },
+          "observed_use": "Submitted that model payload and independently reopened it.",
+          "payload_id": "p5865ed0022eb4dd3928db6f82cd69fe5",
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 93,
+          "independently_reopened": true
+        }
+      ],
+      "recovery": "Basic reads worked in calls 06 and 07 without namespace introspection. Call 10 rebuilt all locals after call 09 assumed persistence."
+    },
+    {
+      "cell_id": "c06",
+      "source_case": "face_damage",
+      "route": "N",
+      "decision": {
+        "path": "private/consumers/c06/FINAL_DECISION.json",
+        "bytes": 16847,
+        "sha256": "042331fa4c5ac272586bf92865b702a5f8d29d08f4f2e594555ed56204b48cbb"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 77,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "c27d1db0912628f4a78457b1fc604fbe69a743dcf09912b3bdd2527d5af7bb43"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7229,
+            "sha256": "99bf4ae4ce5acf2a2f30e8762670b35be4b204581221a90fa983d84b6284804e"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 381760,
+              "sha256": "654f8478d3422a5729e7a276d16a9062b62520e0f52cb246c32b0bc8bd77c35c"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 430323,
+              "sha256": "e386c13864f9430ed483122b7bff0c70567290878a1b82cf92096e5b2cbdacbf"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 382397,
+              "sha256": "2d6575f5ceb685678015645b870827682b728b179ecb9f256990c009dd35163b"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430563,
+              "sha256": "ff467e8d748de3e177e24dd6e6c500c8c41a0536b646ccb9975104c6c912ec11"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "state",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_02/REQUEST.json",
+            "bytes": 1155,
+            "sha256": "ae96a1128dcd1e5d9aabfd8c85fbae71b63f330960f727965e312d1c1baaa703"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 59,
+            "sha256": "3696d05df1b435f75f6c264463009da808cb42a9e1b9fae97768bc2457bda548"
+          }
+        },
+        {
+          "number": 3,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_03/REQUEST.json",
+            "bytes": 1822,
+            "sha256": "ecad569c3e64ecfe9c392d3c40cc00e448fccd2f9e9ec0c4fcbdfb5b4d8404af"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 182,
+            "sha256": "2f00df1271e315abbf67f793ae14b621594eac1393de86b351fa0334541b155e"
+          },
+          "observed_use": "Attempted namespace discovery with private syntax plus geometry and fit statistics. Validation blocked the code before numeric work.",
+          "public_error": "numeric_execution_failed",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_03/python/CODE.py",
+            "bytes": 630,
+            "sha256": "9e05306adcdabbd34979d2dafa01b5884008a66e6531d454b6806d6437e9347c"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_03/python/STDOUT.bin",
+            "bytes": 945,
+            "sha256": "6ebd203f514d3d036bdc47cfa41b961659fb2a0c49d76527f859bcc6bb8ea911"
+          },
+          "image_reads": [],
+          "worker_error": {
+            "type": "PermissionError",
+            "message": "consumer_private_name_unavailable"
+          }
+        },
+        {
+          "number": 4,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_04/REQUEST.json",
+            "bytes": 1764,
+            "sha256": "9e880d87e7643fa4981c1632411e616b5c155a08e742165b536f9e3e384ef2f8"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_04/COMPLETE_RESULT.json",
+            "bytes": 3955,
+            "sha256": "7ff916d9ccc16b3cefc2c7155cd3c126ed62b0e1b7ccc53c85709ff11f9cabb1"
+          },
+          "observed_use": "Recovered without introspection. Read four frozen initial fit PNGs, both projections, geometry and residual pixel bounds.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_04/python/CODE.py",
+            "bytes": 573,
+            "sha256": "83aa04f6d1898e6acf786e4a4aaca28041dbf68f74601042861cdf04935ae141"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_04/python/STDOUT.bin",
+            "bytes": 6664,
+            "sha256": "48280af069bebf85abca9b99c6c26a7e3412f0a02efdda68a93c8df9ba5ec3bf"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "654f8478d3422a5729e7a276d16a9062b62520e0f52cb246c32b0bc8bd77c35c"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "2d6575f5ceb685678015645b870827682b728b179ecb9f256990c009dd35163b"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "e386c13864f9430ed483122b7bff0c70567290878a1b82cf92096e5b2cbdacbf"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "ff467e8d748de3e177e24dd6e6c500c8c41a0536b646ccb9975104c6c912ec11"
+            }
+          ]
+        },
+        {
+          "number": 5,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_05/REQUEST.json",
+            "bytes": 1638,
+            "sha256": "2ba46e039c5bdbf621db2948865523d949ac64690ace48eac5deeb61306357a9"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_05/COMPLETE_RESULT.json",
+            "bytes": 5206,
+            "sha256": "31d3ed749e9e3046b040b5adc072a03d013b5e6a1c2908d720d91e31d074e445"
+          },
+          "observed_use": "Projected mesh vertices with the first camera, selected 67 rows in a pixel box, and printed source IDs and coordinates.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_05/python/CODE.py",
+            "bytes": 449,
+            "sha256": "ac8e94c9aef867f4cce31cb4ad0607a799d87de3e750f58daafea8813b5dae0b"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_05/python/STDOUT.bin",
+            "bytes": 8049,
+            "sha256": "42cf23ec5d80097962e91ebdf9ca8d7f9a9e70a2d129965f4ba75f0a26b2a116"
+          },
+          "image_reads": []
+        },
+        {
+          "number": 6,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_06/REQUEST.json",
+            "bytes": 2106,
+            "sha256": "a4426a2a3e4040c554aa2494fb6e6a719145f1ae62fbae5cff8a363ff302b3a3"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_06/COMPLETE_RESULT.json",
+            "bytes": 176,
+            "sha256": "a1db1d6cb949952966cbc58e0a62b7ad390b140b0222442f92d3abae943010c9"
+          },
+          "observed_use": "Tried to use the previous call local pixels variable. Fresh worker lacked pixels.",
+          "public_error": "numeric_execution_failed",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_06/python/CODE.py",
+            "bytes": 910,
+            "sha256": "5e7ac0995f40cecafe9505b933416d414d2be3de11e11ebd1f41a4a9c7f7607a"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_06/python/STDOUT.bin",
+            "bytes": 935,
+            "sha256": "b68114ef4c5b06c908675ef42a793f1e34436af2b7f80d24e1f975de5e33d642"
+          },
+          "image_reads": [],
+          "worker_error": {
+            "type": "NameError",
+            "message": "name 'pixels' is not defined"
+          }
+        },
+        {
+          "number": 7,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_07/REQUEST.json",
+            "bytes": 2304,
+            "sha256": "36405c9e14ce1b329383392f56f55e661404667ca2f47dde1121d830a2481d5b"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_07/COMPLETE_RESULT.json",
+            "bytes": 2549,
+            "sha256": "330c9982768b0295d97b3e5bdc44fce357bfc4419a0f564d45bc97026dd7ed6a"
+          },
+          "observed_use": "Recomputed projection, chose the nearest vertex to pixel (317, 319), and fit an annular cubic surface after local PCA. Evaluated editable residuals.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_07/python/CODE.py",
+            "bytes": 1110,
+            "sha256": "81a6c21fec45305f19b88cb2975f2024acbb6a5a7a5630eadeb80f01dd519dbc"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_07/python/STDOUT.bin",
+            "bytes": 3317,
+            "sha256": "ea5c220e1cd9f3909d2cc02d86893faedc553a5f1b49e4eeb6e8b5e3fc8888c5"
+          },
+          "image_reads": []
+        },
+        {
+          "number": 8,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_08/REQUEST.json",
+            "bytes": 2868,
+            "sha256": "779d151df00c982d2f80aaaf44be84cd41c373df0ccd7daab28f3d0c0735e1a7"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_08/COMPLETE_RESULT.json",
+            "bytes": 561,
+            "sha256": "179e93aff3aa00846823b1e1567e2a42a578f1e4e495bd3be900145bce3f1152"
+          },
+          "observed_use": "Joint cubic-surface and bounded anisotropic Gaussian bump least squares. Applied negative fitted bump along the local normal and zeroed magnitudes below 0.0001. Wrote a 220-row payload with 77 nonzero rows.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_08/python/CODE.py",
+            "bytes": 1666,
+            "sha256": "7ef451eaf017a60b06953c7080b9708f2c3629e1774d5087207a9992fc0f101c"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_08/python/STDOUT.bin",
+            "bytes": 1847,
+            "sha256": "fb06b734559ce67080126ef5302499c94274a0a8fb2f13daee4e76aa68d91682"
+          },
+          "image_reads": [],
+          "numeric_output": "gaussian center widths amplitude [-0.00507008 -0.00127018  0.1271272   0.11694933  0.01923906] fit rms 0.0010071537124818305\nmax displacement 0.01922263201658451 moved 77\n{'payload_id': 'p848f336f76734c9fa7f5fe2b80e5fc3f', 'observed_version': 0, 'points': 220, 'mode': 'displacements_world'}\n",
+          "created_payloads": [
+            {
+              "payload_id": "p848f336f76734c9fa7f5fe2b80e5fc3f",
+              "observed_version": 0,
+              "points": 220,
+              "mode": "displacements_world"
+            }
+          ]
+        },
+        {
+          "number": 9,
+          "tool": "render_candidate",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_09/REQUEST.json",
+            "bytes": 1223,
+            "sha256": "811e5e0714ae939ca4ec14348ccdaac4cfc8630c42fc9244313e60771f930709"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_09/COMPLETE_RESULT.json",
+            "bytes": 3672,
+            "sha256": "ea44b04848c6117060c09eff258e5498974898b9e42e8e8103ab47e631e5df1b"
+          },
+          "observed_use": "Received a two-view scratch preview of the native model payload.",
+          "images": [
+            {
+              "role": "current_view1",
+              "bytes": 382172,
+              "sha256": "d92ebf710b85a43e7e0541fb68cdd818f8731d6073f2028680d3e0c17a0f36d4"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 430352,
+              "sha256": "a71a753b8fb1a15a33542f7cbf474b181f82de3aa4f95d50c38d198ea8c62506"
+            }
+          ],
+          "payload_id": "p848f336f76734c9fa7f5fe2b80e5fc3f"
+        },
+        {
+          "number": 10,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_10/REQUEST.json",
+            "bytes": 1499,
+            "sha256": "dfe2214d281b7164dd12b276c58958ba95fc458de44301ed138c3c83b744cd70"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_10/COMPLETE_RESULT.json",
+            "bytes": 209,
+            "sha256": "74f3182a269e4e224dbba8fcfb3f314e846f7db83aa35184afb86fe6708b64e0"
+          },
+          "observed_use": "Numerical comparison read the same initial four fitting PNGs, with matching digests to call 04. This yielded baseline statistics, with scratch PNGs used only through their image delivery.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c06/bridge/tool_10/python/CODE.py",
+            "bytes": 312,
+            "sha256": "e17169e697a131a3204cf1a0c08e0af3fdfaf51734ebb6b4e330a238b917f4ab"
+          },
+          "python_result": {
+            "path": "private/consumers/c06/bridge/tool_10/python/STDOUT.bin",
+            "bytes": 2928,
+            "sha256": "ab491651bac54aaccf6a985aaa1cceb48fe13abcc1e11a137708328ee48f4ba7"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "654f8478d3422a5729e7a276d16a9062b62520e0f52cb246c32b0bc8bd77c35c"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "2d6575f5ceb685678015645b870827682b728b179ecb9f256990c009dd35163b"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "e386c13864f9430ed483122b7bff0c70567290878a1b82cf92096e5b2cbdacbf"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "ff467e8d748de3e177e24dd6e6c500c8c41a0536b646ccb9975104c6c912ec11"
+            }
+          ],
+          "numeric_output": "view 1 MAE 0.03649576822916667 max 8.0 pixels>3 2103\nview 2 MAE 0.011767578125 max 4.0 pixels>3 16\n"
+        },
+        {
+          "number": 11,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_11/REQUEST.json",
+            "bytes": 1294,
+            "sha256": "1f4a1002ba17ab43f89cd1263d296eac10e6b609b0169c82e07b85cc1dadd10a"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_11/COMPLETE_RESULT.json",
+            "bytes": 309,
+            "sha256": "c6c728d6c41c3c6be6c99c421366c6895eb4fe8575ade9d7e598a9dc0529041b"
+          },
+          "observed_use": "Submitted its native payload and independently reopened it.",
+          "payload_id": "p848f336f76734c9fa7f5fe2b80e5fc3f",
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 77,
+          "independently_reopened": true
+        },
+        {
+          "number": 12,
+          "tool": "save_readback",
+          "request": {
+            "path": "private/consumers/c06/bridge/tool_12/REQUEST.json",
+            "bytes": 1164,
+            "sha256": "f672f7a9bd9bb1a03122f58ed9dc7a011ee574cdc0693bdc8ffdd06165d806e1"
+          },
+          "result": {
+            "path": "private/consumers/c06/bridge/tool_12/COMPLETE_RESULT.json",
+            "bytes": 156,
+            "sha256": "5f2e567db46c8e88ad8a7c7f3c8e6e7b80039af74e638ff3b8b3405b05dfa74e"
+          },
+          "observed_use": "Requested an additional fresh save readback."
+        }
+      ],
+      "recovery": "Call 04 removed namespace introspection. Call 07 rebuilt the projection after call 06 assumed persistence."
+    },
+    {
+      "cell_id": "c07",
+      "source_case": "horse_normal",
+      "route": "N",
+      "decision": {
+        "path": "private/consumers/c07/FINAL_DECISION.json",
+        "bytes": 16340,
+        "sha256": "b19669a5a1aa3581f93eaa0ea92e4b1ffb78afbf1047f40615a6a72b2c3d3022"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 0,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c07/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "d798a7e5caa756c3eaf879bd41989a9e38d6066310e21063339408d6870e961f"
+          },
+          "result": {
+            "path": "private/consumers/c07/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7269,
+            "sha256": "4b915e3ef5e9dcb813214c789565e9c54529cac21d3a51f24f4b0becbfff5d40"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 344866,
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 390622,
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 344866,
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 390622,
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c07/bridge/tool_02/REQUEST.json",
+            "bytes": 1799,
+            "sha256": "d46c0165962f14a150e5f8e7fac4d4d5723ce95723b7ecd94e669ddba1747bfc"
+          },
+          "result": {
+            "path": "private/consumers/c07/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 407,
+            "sha256": "f2851aa3517a70bfcffad92202f866454feccf9395134534bdb69bad8b5ccb81"
+          },
+          "observed_use": "Two fitting RGB pairs had zero channel and pixel difference. Checked mesh counts, finite vertices, and V minus V0.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c07/bridge/tool_02/python/CODE.py",
+            "bytes": 611,
+            "sha256": "b6bfa894d73169c360345a7e8034b5b9417a81b972d82793c0b6d89a1ea441df"
+          },
+          "python_result": {
+            "path": "private/consumers/c07/bridge/tool_02/python/STDOUT.bin",
+            "bytes": 3116,
+            "sha256": "b3c4f2e858dde69cc1454369126f782d34bd3b8d917af517a8429b5e675b7052"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            }
+          ],
+          "numeric_output": "{'view': 1, 'max_pixel_channel_difference': 0, 'different_pixels': 0}\n{'view': 2, 'max_pixel_channel_difference': 0, 'different_pixels': 0}\n{'vertices': 8431, 'editable_count': 217, 'observation_count': 384, 'protected_count': 8214, 'geometry_finite': True, 'max_displacement_from_initial': 0.0}\n"
+        },
+        {
+          "number": 3,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c07/bridge/tool_03/REQUEST.json",
+            "bytes": 1258,
+            "sha256": "5b4880043183f319c5cf5258587c3eaecf61bdc53aa188d25794016e24f02a43"
+          },
+          "result": {
+            "path": "private/consumers/c07/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 307,
+            "sha256": "93fc31e720cefc9911e32f6ce2ac3116d284097a76f196bc126e4ea535d6f507"
+          },
+          "observed_use": "Submitted exact zero and independently reopened the saved copy.",
+          "zero": true,
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 0,
+          "independently_reopened": true
+        }
+      ]
+    },
+    {
+      "cell_id": "c08",
+      "source_case": "horse_normal",
+      "route": "P",
+      "decision": {
+        "path": "private/consumers/c08/FINAL_DECISION.json",
+        "bytes": 16315,
+        "sha256": "0de61bf781a9f0a085483551bd9e2ebc76b4a6f9170e8fe0830a1bd1a474ca4d"
+      },
+      "valid_completion": true,
+      "version": 1,
+      "native_changed_vertices": 0,
+      "lattice_inversion_observed": false,
+      "calls": [
+        {
+          "number": 1,
+          "tool": "images",
+          "request": {
+            "path": "private/consumers/c08/bridge/tool_01/REQUEST.json",
+            "bytes": 1156,
+            "sha256": "05b396ed90f9a28b09e7431b2d62f1bfe6909a735c8d566ae3e95e2673ae539c"
+          },
+          "result": {
+            "path": "private/consumers/c08/bridge/tool_01/COMPLETE_RESULT.json",
+            "bytes": 7269,
+            "sha256": "4b915e3ef5e9dcb813214c789565e9c54529cac21d3a51f24f4b0becbfff5d40"
+          },
+          "images": [
+            {
+              "role": "reference_view1",
+              "bytes": 344866,
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "reference_view2",
+              "bytes": 390622,
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            },
+            {
+              "role": "current_view1",
+              "bytes": 344866,
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "current_view2",
+              "bytes": 390622,
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            }
+          ]
+        },
+        {
+          "number": 2,
+          "tool": "execute_python",
+          "request": {
+            "path": "private/consumers/c08/bridge/tool_02/REQUEST.json",
+            "bytes": 1851,
+            "sha256": "15fc0099c33151c435125594658411314ef62b984c5af7d2841f7ad16924e6b1"
+          },
+          "result": {
+            "path": "private/consumers/c08/bridge/tool_02/COMPLETE_RESULT.json",
+            "bytes": 432,
+            "sha256": "bc7deb0435b4e01d5f4d14567050d5f16ff0dac0aa357a5fd504150cfc856402"
+          },
+          "observed_use": "Two fitting RGB pairs had zero channel and pixel difference. Checked mesh counts, finite vertices, and V minus V0.",
+          "geometry_code_markers": [],
+          "actual_code": {
+            "path": "private/consumers/c08/bridge/tool_02/python/CODE.py",
+            "bytes": 663,
+            "sha256": "e9ad11830c382a1f1395672f2d30fe066b641e43bf254bd65f18a9454348386b"
+          },
+          "python_result": {
+            "path": "private/consumers/c08/bridge/tool_02/python/STDOUT.bin",
+            "bytes": 3148,
+            "sha256": "d5f67bd3cf47e0a0a64889748ff78f7bbb7de82dae0c4bacd09a838a9d8eb2b2"
+          },
+          "image_reads": [
+            {
+              "role": "reference_view1",
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "current_view1",
+              "sha256": "360b264589117ebabd423717e9dd2e5d0308e55b01a1750470af10d709937d5f"
+            },
+            {
+              "role": "reference_view2",
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            },
+            {
+              "role": "current_view2",
+              "sha256": "7eedf726174faa4c01141ce4e2bc8b9aa25913b6c77b41086f713e8da883695a"
+            }
+          ],
+          "numeric_output": "view1 {'different_pixels': 0, 'max_channel_difference': 0, 'mean_absolute_difference': 0.0}\nview2 {'different_pixels': 0, 'max_channel_difference': 0, 'mean_absolute_difference': 0.0}\n{'vertex_count': 8431, 'editable_count': 217, 'protected_count': 8214, 'max_displacement_from_initial': 0.0, 'finite_coordinates': True}\n"
+        },
+        {
+          "number": 3,
+          "tool": "submit_edit",
+          "request": {
+            "path": "private/consumers/c08/bridge/tool_03/REQUEST.json",
+            "bytes": 1250,
+            "sha256": "53c22c9a46e3c7f83ef10aa1b0b41a2cb81b46f2fc034b831b1511e9996ab9fe"
+          },
+          "result": {
+            "path": "private/consumers/c08/bridge/tool_03/COMPLETE_RESULT.json",
+            "bytes": 299,
+            "sha256": "287bd015f717b3761a93419fc9792b674c3c312b07868491267cc464fffea5ba"
+          },
+          "observed_use": "Submitted exact zero and independently reopened the saved copy.",
+          "zero": true,
+          "submission_status": "saved_and_independently_read",
+          "native_vertex_assignments": 0,
+          "independently_reopened": true
+        }
+      ]
+    }
+  ],
+  "c05_suggestion_comparison": {
+    "observed_use": "Cold request with payload rows and two-view preview. No final commit used that payload.",
+    "numerical_derivation": "Final native payload computed from bound current V and editable IDs via geometry-only PCA/cubic fit, nearest fixed point distance and residual threshold. The generating code has no proposal row, displacement, weight, reference, image, or stored file read. The stage was executed after the proposal preview, so influence on the model decision is unknown.",
+    "independent_cold_run": {
+      "path": "private/cases/c05_v0/SUGGESTION.json",
+      "bytes": 3106,
+      "sha256": "98379982fd942adb0899958d37d3e80ecbbf413e98b0d427f113fb3a58fceeb2"
+    },
+    "six_probe_run": {
+      "path": "private/cases/c05_v0/PROBES.json",
+      "bytes": 93436,
+      "sha256": "c41318055ce6fee9566b67c9a16e665168a06d3c76add3a3f81fa38bb498f08f"
+    },
+    "six_probe_signed_order": [
+      "xplus",
+      "xminus",
+      "yplus",
+      "yminus",
+      "zplus",
+      "zminus"
+    ],
+    "actual_worker_invocations": {
+      "edit": 6,
+      "read": 6,
+      "render": 6
+    },
+    "historic_proposal_freeze": {
+      "path": "../m6_render_transfer_009/private/cases/face_damage/PROPOSAL_FREEZE.json",
+      "bytes": 2438,
+      "sha256": "5eb33d933c5341160d8f5a4c491e2a5c89fba740f1e31078eea362b083c7da7c"
+    },
+    "historic_proposal": {
+      "path": "../m6_render_transfer_009/private/cases/face_damage/solution/weighted_delta.npz",
+      "bytes": 3526,
+      "sha256": "20e3d66fe3eb0af9780e15a34438f142295081b8cd88a40dfcdec88ac78e8d47"
+    },
+    "fresh_010_proposal": {
+      "path": "private/cases/c05_v0/solution/weighted_delta.npz",
+      "bytes": 3526,
+      "sha256": "20e3d66fe3eb0af9780e15a34438f142295081b8cd88a40dfcdec88ac78e8d47"
+    },
+    "exposed_registered_010_proposal": {
+      "path": "private/sessions/c05/payloads/p04f012c7801b4465aa8df7ebba136268.npz",
+      "bytes": 3526,
+      "sha256": "20e3d66fe3eb0af9780e15a34438f142295081b8cd88a40dfcdec88ac78e8d47"
+    },
+    "archive_vs_fresh_vs_exposed_npz_bytes_equal": true,
+    "archive_vs_fresh_npz_ids_and_float64_values_bitwise_equal": true,
+    "public_complete_result_sparse_ids_and_float64_values_bitwise_equal": true,
+    "submitted_010_payload": {
+      "path": "private/sessions/c05/payloads/p5865ed0022eb4dd3928db6f82cd69fe5.npz",
+      "bytes": 3116,
+      "sha256": "fb58303ece1fde2f7c3ce69b06ce57ab34b1d90f47c69b41c408f915ec1174bb"
+    },
+    "submitted_010_origin": "model_calculation",
+    "displacement_comparison": {
+      "proposal_rows": 121,
+      "proposal_nonzero_rows": 121,
+      "submitted_rows": 220,
+      "submitted_nonzero_rows": 93,
+      "shared_nonzero_source_ids": 66,
+      "shared_rows_with_exact_displacement": 0,
+      "proposal_max_displacement_world": 0.007666994139307043,
+      "submitted_max_displacement_world": 0.01772215279670758
+    }
+  }
+}
