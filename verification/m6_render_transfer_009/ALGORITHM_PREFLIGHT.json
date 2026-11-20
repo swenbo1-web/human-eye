@@ -1,0 +1,156 @@
+{
+  "cycle_id": "M6-RENDER-TRANSFER-009",
+  "status": "pass",
+  "checks": {
+    "weight_fields": true,
+    "fit_arrays": true,
+    "payload": true,
+    "rank": true,
+    "scalar_samples": true,
+    "singular_values_DN_at_h": true,
+    "singular_values_DN_per_source_unit": true,
+    "singular_rms_DN_at_h": true,
+    "retained": true,
+    "right_singular_directions_world": true,
+    "retained_condition": true,
+    "fitted_unbounded_displacement_world": true,
+    "displacement_world": true,
+    "clip_factor": true,
+    "residual_before_RMS_DN": true,
+    "residual_after_linear_prediction_RMS_DN": true,
+    "residual_before_MAE_DN": true,
+    "residual_after_linear_prediction_MAE_DN": true,
+    "zero_control": true,
+    "views": true,
+    "ell_source_unit": true,
+    "step_source_unit": true,
+    "positive_weight_points": true,
+    "submitted_points": true,
+    "compiled_decoder_bytes_inherited": true,
+    "archived_actual_reader_receipt_binds_model_and_readback": true,
+    "complete_actual_native_readback_reproduced": true,
+    "native_topology_and_source_index_retained": true,
+    "zero_signal_no_nonzero_vector": true,
+    "zero_signal_no_fake_residual_or_prediction": true
+  },
+  "passed": 30,
+  "total": 30,
+  "scope": "Nonzero numerical replay and native reconstruction only; private geometry scoring equivalence is separate.",
+  "prior_frozen_manifest": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\MANIFEST.json",
+    "bytes": 45767,
+    "sha256": "459e9b2e533985f8e6e5079d87b1cf846b7068ad011725076b059975f0b65f4b"
+  },
+  "input_binding": {
+    "path": "private/cases/cat_regression_008/INPUTS.json",
+    "bytes": 11748,
+    "sha256": "4346e98a77790311487e9dca7af939da6d696b04bbf488a43dc5315c123bad3c"
+  },
+  "weight_replay": {
+    "path": "private/cases/cat_regression_008/WEIGHTS.json",
+    "bytes": 16470,
+    "sha256": "6390c887e404690088eed70a9b16bb1fd93485621197d13bbf7e1ddb273ce7a1"
+  },
+  "solve_replay": {
+    "path": "private/cases/cat_regression_008/SOLUTION.json",
+    "bytes": 47881,
+    "sha256": "12d0fa402f78fb31358f34840d7ce67d7d70be0f9f46deb41a739ab5a3e35f3b"
+  },
+  "exact_saved_model": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\f\\final\\model.blend",
+    "bytes": 408436,
+    "sha256": "6b05f8b3a855004d2ed8b32b114614d209f616910ff8fecd8359f1b56f963363"
+  },
+  "exact_saved_readback": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\f\\final\\batch_attempts\\read00\\readback.npz",
+    "bytes": 428684,
+    "sha256": "218f101205e24c3ee3bb8d9c147e80aa511e49bc2f7ababee12e3b9f95ba41a7"
+  },
+  "comparisons": {
+    "weight_fields": {
+      "expected": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\weights\\fields.npz",
+        "bytes": 1135265,
+        "sha256": "a4a66ec82d29a2007cb49dccbe3270767c4f4646afb2f8c15419c5085d93fa13"
+      },
+      "actual": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_transfer_009\\private\\cases\\cat_regression_008\\weights\\fields.npz",
+        "bytes": 1135265,
+        "sha256": "a4a66ec82d29a2007cb49dccbe3270767c4f4646afb2f8c15419c5085d93fa13"
+      },
+      "per_array_bitwise_equal": {
+        "attention": true,
+        "core_source_ids": true,
+        "current_rgb": true,
+        "fit_support_source_ids": true,
+        "incident_pixel_area": true,
+        "incident_visible": true,
+        "per_view_attention": true,
+        "per_view_incident_signal": true,
+        "pixel_center_RGBmax_difference": true,
+        "pixel_center_energy": true,
+        "pixel_center_face_ids": true,
+        "positive_attention": true,
+        "ranked_positive_candidate_source_ids": true,
+        "reference_rgb": true,
+        "robust_attention": true,
+        "seed_weights": true,
+        "source_ids": true,
+        "transition_source_ids": true,
+        "triangle_source_ids": true,
+        "unobserved_source_ids": true,
+        "view_names": true,
+        "weights": true
+      },
+      "archive_bytes_equal": true
+    },
+    "fit_arrays": {
+      "expected": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\optimized_solution\\fit_arrays.npz",
+        "bytes": 243329,
+        "sha256": "2ab4a4966357c979819634528f34235313c3deae97017a087e7815d5af63d2bf"
+      },
+      "actual": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_transfer_009\\private\\cases\\cat_regression_008\\solution\\fit_arrays.npz",
+        "bytes": 243329,
+        "sha256": "2ab4a4966357c979819634528f34235313c3deae97017a087e7815d5af63d2bf"
+      },
+      "per_array_bitwise_equal": {
+        "bounded_linear_prediction_RGB_DN": true,
+        "displacement_world": true,
+        "ell_source_unit": true,
+        "fitting_view_names": true,
+        "sampled_pixel_mask": true,
+        "signed_plus_minus_RGB_DN": true,
+        "signed_reference_minus_current_RGB_DN": true,
+        "step_source_unit": true
+      },
+      "archive_bytes_equal": true
+    },
+    "payload": {
+      "expected": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_response_008\\private\\optimized_solution\\weighted_delta.npz",
+        "bytes": 3750,
+        "sha256": "f2f084f2514748cb6dac819f8f32e97850e06d3a72113463fac14060591c48bd"
+      },
+      "actual": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_render_transfer_009\\private\\cases\\cat_regression_008\\solution\\weighted_delta.npz",
+        "bytes": 3750,
+        "sha256": "f2f084f2514748cb6dac819f8f32e97850e06d3a72113463fac14060591c48bd"
+      },
+      "per_array_bitwise_equal": {
+        "displacements_world": true,
+        "source_ids": true
+      },
+      "archive_bytes_equal": true
+    }
+  },
+  "weights_wall_s": 2.9236005999991903,
+  "weights_CPU_s": 2.921875,
+  "solve_wall_s": 0.19443929999761167,
+  "solve_CPU_s": 0.171875,
+  "wall_s": 3.227222099998471,
+  "CPU_s": 3.203125,
+  "new_Blender_processes": 0,
+  "new_model_consumers": 0
+}

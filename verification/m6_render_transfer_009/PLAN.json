@@ -1,0 +1,115 @@
+{
+  "cycle_id": "M6-RENDER-TRANSFER-009",
+  "baseline_commit": "f2fdaeebf459a13796de73f24878bb858a363c4a",
+  "contract_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
+  "registration_epoch": 1795162156.206621,
+  "DATA001_index_SHA256": "42850c463ff69c2c6b546c6334b0fabc6d42a846d4fed7904e359bedb964b89e",
+  "cases": [
+    {
+      "case_id": "horse_damage",
+      "asset": "horse",
+      "condition": "damaged",
+      "pair_index": 0,
+      "pair_id": "horse_reference_roi0_c0_r0_a0_pair",
+      "current_observation": "horse_reference_roi0_c0_r0_a0",
+      "reference_observation": "horse_reference_roi0_normal"
+    },
+    {
+      "case_id": "horse_normal",
+      "asset": "horse",
+      "condition": "normal",
+      "pair_index": 0,
+      "pair_id": "horse_reference_roi0_c0_r0_a0_pair",
+      "current_observation": "horse_reference_roi0_normal",
+      "reference_observation": "horse_reference_roi0_normal"
+    },
+    {
+      "case_id": "face_damage",
+      "asset": "face",
+      "condition": "damaged",
+      "pair_index": 192,
+      "pair_id": "face_reference_roi0_c0_r0_a0_pair",
+      "current_observation": "face_reference_roi0_c0_r0_a0",
+      "reference_observation": "face_reference_roi0_normal"
+    },
+    {
+      "case_id": "face_normal",
+      "asset": "face",
+      "condition": "normal",
+      "pair_index": 192,
+      "pair_id": "face_reference_roi0_c0_r0_a0_pair",
+      "current_observation": "face_reference_roi0_normal",
+      "reference_observation": "face_reference_roi0_normal"
+    }
+  ],
+  "weights": {
+    "difference_floor_DN": 2,
+    "visible_area_stabilizer_pixels": 16,
+    "core_point_cap": 69,
+    "core_clip_quantile": 0.9,
+    "seed_power": 0.5,
+    "adjacency": "unweighted full current triangle edge graph",
+    "diffusion_iterations": 2,
+    "diffusion_self_fraction": 0.5,
+    "zero_outside_I": true,
+    "boundary_adjacent_taper": 0.5,
+    "minimum_weight": 1e-12,
+    "normalization_max": 1.0,
+    "fit_support_maximum_native_distance": 0.032,
+    "rule": "Compute per-view 007 incident visible-face absolute RGB max excess above DN2 divided by incident visible pixel area. Stabilize each view score by min(1,area/16). Take the max over the two fit cameras. Select positive I vertices by descending stabilized score then ascending source ID. Seed using square root of ratio clipped at the core p90. Enforce Dirichlet zeros after both means and taper the final editable boundary adjacency."
+  },
+  "solver": {
+    "h_over_ell": 0.08,
+    "pixel_dilation_radius": 4,
+    "singular_min_relative": 0.08,
+    "singular_min_rms_DN_at_h": 0.05,
+    "max_d_over_ell": 0.35,
+    "probe_order": [
+      "xplus",
+      "xminus",
+      "yplus",
+      "yminus",
+      "zplus",
+      "zminus"
+    ],
+    "sample_rule": "Current pixel-center nearest triangle has any vertex with w>0, then four-pixel Chebyshev expansion. All RGB channels, equal scalar weights and two fit views.",
+    "response": "Signed central RGB differences measured from exactly six actual saved perturbations. Solve the ref-current residual with truncated SVD, enforce Euclidean vector bound and per-vertex displacement budget.",
+    "zero_control": "Same truncated operator applied to exactly zero residual. Require exact zero output."
+  },
+  "fit_views": [
+    "forearm_side",
+    "forearm_45"
+  ],
+  "holdout_view": "forearm_front",
+  "data_measurement": {
+    "unit": "source_native_physical_length_unlabelled",
+    "ell": "Actual saved current mean over unique F-internal mesh edge lengths for each case.",
+    "I": "F minus F-internal patch boundary endpoints B0 and their one-ring B1",
+    "operation_and_cumulative_limit_over_ell": 1,
+    "camera": "007 method applied to each actual saved current F geometry, actual matched frozen camera pair plus held-out front"
+  },
+  "acceptance": {
+    "support_RMSE_reduction_minimum": 0.3,
+    "observation_RMSE": "strict decrease",
+    "normal_editable_RMS_over_ell_limit": 0.014506080599458708,
+    "normal": "Entire native coords bitwise identical and zero actual changes, final three images exact RGB equality to separately rendered healthy reference, technical pass.",
+    "denominators": {
+      "damaged": 2,
+      "normal": 2
+    },
+    "all_four_required": true
+  },
+  "deployment": {
+    "model": 0,
+    "training": 0,
+    "paid_API": 0,
+    "formal": 0
+  },
+  "controls": [
+    "Archived 008 nonzero reproduction and scoring equality before new four-case prep",
+    "Valid min-I zero placeholder; reject wrong ID and nonzero payload",
+    "Four input/algorithm bindings and all-case seal, then held-out and private truth open"
+  ],
+  "generation_scope": "Prepared INPUTS only: current mesh and domains plus two oblique current/reference pairs. Full scores and front camera/image bindings on separate preparation/assessment paths.",
+  "scope": "Two specified previously used DATA001 development lineages, one damaged and one independently rendered normal trial each. No project-level unseen-asset claim. No new tuning or model comparisons."
+}
