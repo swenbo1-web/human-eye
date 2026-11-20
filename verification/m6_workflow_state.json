@@ -23,23 +23,20 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-RENDER-RESPONSE-008",
+    "id": "M6-RENDER-TRANSFER-009",
     "status": "dispatched",
-    "dispatch_base": "9047f179c01de3f699a61a6ffda5a9aab45645bf",
-    "contract": "docs/M6_RENDER_RESPONSE_008_TASK.md",
-    "contract_commit": "b5655706975f1f1469e9f274fc9b8e9105973bb8",
-    "solve_views": [
-      "forearm_side",
-      "forearm_45"
-    ],
-    "held_out": "forearm_front",
+    "dispatch_base": "f2fdaeebf459a13796de73f24878bb858a363c4a",
+    "contract_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
+    "contract": "docs/M6_RENDER_TRANSFER_009_TASK.md",
+    "damaged_cases": 2,
+    "normal_controls": 2,
     "training": 0,
     "maximum_consumers": 0
   },
-  "reviewed_plan_commit": "b5655706975f1f1469e9f274fc9b8e9105973bb8",
+  "reviewed_plan_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:1",
-  "last_observed_status": "008 dispatch accepted; implementing chat active",
+  "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:2",
+  "last_observed_status": "009 dispatch accepted following 008 review",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -243,6 +240,14 @@
       "review_doc": "docs/M6_CALIBRATION_TRANSFER_007_REVIEW.md",
       "evidence": "verification/m6_calibration_transfer_007_review/RESULTS.json",
       "review_commit": "e34f3dbb1d09b0e7a68d9c1ad3ec8a711a289ab4"
+    },
+    {
+      "cycle_id": "M6-RENDER-RESPONSE-008",
+      "commit": "f2fdaeebf459a13796de73f24878bb858a363c4a",
+      "review_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
+      "decision": "accept_single_case_and_decoder_equivalence; zero_signal_evaluator_defect_reproduced",
+      "review_doc": "docs/M6_RENDER_RESPONSE_008_REVIEW.md",
+      "evidence": "verification/m6_render_response_008_review/RESULTS.json"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -269,8 +274,8 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
-    "cycle_id": "M6-RENDER-RESPONSE-008",
-    "contract_commit": "b5655706975f1f1469e9f274fc9b8e9105973bb8",
+    "cycle_id": "M6-RENDER-TRANSFER-009",
+    "contract_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215",
     "accepted": true,
     "attempts": 1,
     "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -312,8 +317,8 @@
     "contract": "docs/M6_SHAPE_PAIRS_001_TASK.md"
   },
   "author_progress": {
-    "cycle": "M6-RENDER-RESPONSE-008",
-    "status": "active_after_dispatch"
+    "cycle": "M6-RENDER-TRANSFER-009",
+    "status": "dispatched"
   },
   "specialization_policy": {
     "status": "user_approved",
@@ -498,7 +503,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "await_008_completion_callback_and_review",
+    "status": "await_009_completion_callback_and_review",
     "M6_overall_complete": false,
     "new_task_dispatched": true,
     "timer_or_polling": false
@@ -717,20 +722,20 @@
     "next_training_dispatched": false
   },
   "previous_completed_cycle": {
-    "id": "M6-CALIBRATION-TRANSFER-007",
-    "status": "independently_reviewed_stage_closed",
-    "dispatch_base": "d7cbbac89389ee6f7bfbac8fb45de3ff348abbe0",
-    "contract": "docs/M6_CALIBRATION_TRANSFER_007_TASK.md",
-    "purpose": "One existing external-lineage cat case, one fresh Pro proposal, frozen006V2 before/after transfer evaluation",
-    "maximum_consumers": 1,
+    "id": "M6-RENDER-RESPONSE-008",
+    "status": "independently_reviewed",
+    "dispatch_base": "9047f179c01de3f699a61a6ffda5a9aab45645bf",
+    "contract": "docs/M6_RENDER_RESPONSE_008_TASK.md",
+    "contract_commit": "b5655706975f1f1469e9f274fc9b8e9105973bb8",
+    "solve_views": [
+      "forearm_side",
+      "forearm_45"
+    ],
+    "held_out": "forearm_front",
     "training": 0,
-    "component_frozen_after_prior_optimization": true,
-    "original_file_edits": false,
-    "contract_commit": "b4694efa2805ce43751d3ae5a65f01110208f46c",
-    "author_commit": "9047f179c01de3f699a61a6ffda5a9aab45645bf",
-    "review_doc": "docs/M6_CALIBRATION_TRANSFER_007_REVIEW.md",
-    "next_implementation_dispatched": false,
-    "review_commit": "e34f3dbb1d09b0e7a68d9c1ad3ec8a711a289ab4"
+    "maximum_consumers": 0,
+    "author_commit": "f2fdaeebf459a13796de73f24878bb858a363c4a",
+    "review_commit": "33556dceb2f4969b4d3b1bcc316de2a4b4f06215"
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
