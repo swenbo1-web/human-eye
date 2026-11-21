@@ -1,0 +1,417 @@
+{
+  "cycle_id": "M6-LOCAL-REFERENCE-016",
+  "base_commit": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
+  "planning_commit": "8c8c14a5b1da7caa04c9694078b3226f8b7710a8",
+  "locked_unix": 1795270772.0680978,
+  "source_from_015": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_constrained_repair_015\\MANIFEST.json",
+    "bytes": 58132,
+    "sha256": "3c522067880e142b4ed4abc2a1674d326f01a390b00b4062d3d563d5f58c1501"
+  },
+  "public_sources": {
+    "input": {
+      "path": "private/public/damage/INPUT.json",
+      "bytes": 8866,
+      "sha256": "86b9e3f9966e33cf326b10b9dfa82097b17eaf455443e945b48e93c4245ef405"
+    },
+    "public_packet": {
+      "path": "private/public/damage/geometry.npz",
+      "bytes": 22197,
+      "sha256": "ed9b22334a365e4ce359421ab882c13ae43acf41b3b2dcfe37cab44dd26c1733"
+    },
+    "spec": {
+      "path": "private/public/damage/geometry_spec.json",
+      "bytes": 318,
+      "sha256": "0b9d4c33f188686948b8696d073e6b1f3c6f28dbe993f66c64b9bd09c29e8700"
+    },
+    "initial": {
+      "path": "private/initial/damage/saved/model.blend",
+      "bytes": 101108,
+      "sha256": "2cc2ae8ae1077e2ad8f00f03cd412ee02a89addbe4a5776e64fd225fceaabd73"
+    },
+    "initial_mesh": {
+      "path": "private/initial/damage/reopened/readback.npz",
+      "bytes": 19392,
+      "sha256": "29d8a2e89b1e2dd26c464b4ea6e7b28425ab792db3209d9cd71fc7b5202d0087"
+    },
+    "initial_scene": {
+      "path": "private/initial/damage/reopened/scene.json",
+      "bytes": 9765,
+      "sha256": "62a529daee4c279d7cf0cb39fdd8f36608033de78e1b8f3f6df957afea6a27e4"
+    },
+    "initial_receipt": {
+      "path": "private/jobs/damaged_reopen/receipt.json",
+      "bytes": 2608,
+      "sha256": "cfb02571ea0c8c59f39ff50bdd2710dccef1caa461bae00a48eec6a225392ad5"
+    },
+    "current/near_normal": {
+      "path": "private/public/damage/current/near_normal.png",
+      "bytes": 377572,
+      "sha256": "68d18a67552d308c8c8797b7f928729ac3f294e5b03e972726295f0b3a32cfd9"
+    },
+    "current/oblique": {
+      "path": "private/public/damage/current/oblique.png",
+      "bytes": 401854,
+      "sha256": "2d1a6509ba82e276a460c10ee2542daaadb5522d21911085339013e89f2853bf"
+    },
+    "reference/near_normal": {
+      "path": "private/public/damage/reference/near_normal.png",
+      "bytes": 377524,
+      "sha256": "4dfd0c1af0ecf1f08ea48f83512d5c5a98c961482ae2e22e9dcb9d150a8d8f56"
+    },
+    "reference/oblique": {
+      "path": "private/public/damage/reference/oblique.png",
+      "bytes": 401846,
+      "sha256": "e5ce478950e0f125663b4ca6b097219bfc474839848b2b9398518a4aee705113"
+    }
+  },
+  "authoring_note": "015 public source, damage, cameras and reference views are previously developed hot assets.",
+  "study_code": [
+    {
+      "path": "background.py",
+      "bytes": 2984,
+      "sha256": "fd783a33b77124a5262a70c31bea707240c7699b50b9dc2c902aa3f3cacb69a4"
+    },
+    {
+      "path": "blender_common.py",
+      "bytes": 10851,
+      "sha256": "98aa9699127911214efe52ee8c6a67645b6c591a3d95ac90fb88b58fbf42c096"
+    },
+    {
+      "path": "blender_edit.py",
+      "bytes": 7676,
+      "sha256": "d0bd9aa4f7b01ead6d7dac657ea8a9cc401a45a1af017ed902a630c1e947a77e"
+    },
+    {
+      "path": "blender_read.py",
+      "bytes": 4395,
+      "sha256": "7581a2fe3ffbfe209a37ca7f29843770ad49e469d44bd66e5b6f32a586348aae"
+    },
+    {
+      "path": "blender_render.py",
+      "bytes": 5002,
+      "sha256": "e65b0add65f0ffa287b97c23fe5406c57271d3e96bc94ac2bf5fa106ce98eecb"
+    },
+    {
+      "path": "common.py",
+      "bytes": 1506,
+      "sha256": "304389e5d65a0a5923e9939e6edf57e80527e60a3914e99f7cc0293aa0a76b15"
+    },
+    {
+      "path": "correspondence.py",
+      "bytes": 17452,
+      "sha256": "a2a70c2d35eb22dd4304fc0e5c735c33897562a2377d03957feeabf7016b3597"
+    },
+    {
+      "path": "engine.py",
+      "bytes": 8114,
+      "sha256": "c77171324e31420953b06d841fb4177857c13a5c1a66db66462354992c4ba7e5"
+    },
+    {
+      "path": "fast_png.py",
+      "bytes": 2656,
+      "sha256": "b3e3b43070ee040289ebca67dc10c132ce20725c69cf0d1789340bae51789b90"
+    },
+    {
+      "path": "fit.py",
+      "bytes": 21544,
+      "sha256": "44da4e8d6a8a50a7f3d634e92e57986364d75b882329b8ceac0091c39f3c4283"
+    },
+    {
+      "path": "image_inputs.py",
+      "bytes": 4922,
+      "sha256": "c45231891148bc26aedde88f454ae1b7c6fc241f025c69e5e73cc510dd010c8d"
+    },
+    {
+      "path": "localize.py",
+      "bytes": 2472,
+      "sha256": "c1429f38b4041f9d0c5710ac08c986483219f4ba3d79e3fd2820af3cbf3274b0"
+    },
+    {
+      "path": "pixel_band.py",
+      "bytes": 16990,
+      "sha256": "f8178b4b0f1a0e2b088914cc1089295989d67579fcf17c6f230e22d0341a22f7"
+    },
+    {
+      "path": "png_neutral.py",
+      "bytes": 1701,
+      "sha256": "2e62740cc5deaf82d4fdc66d7ccd3cba82c5cd287b473bfbf9cb5fad2fa2b10c"
+    },
+    {
+      "path": "presentation.py",
+      "bytes": 19044,
+      "sha256": "bdcfd2dc9a471dbc1b62d961f9446e8a5f994eaae49cd1cd3bdee245c1979500"
+    },
+    {
+      "path": "probe_worker.py",
+      "bytes": 2968,
+      "sha256": "e2207e3b086dbf037b7d6de8fedd87066e4fc54c9614764d37436692ab01bfd9"
+    },
+    {
+      "path": "quality.py",
+      "bytes": 13205,
+      "sha256": "5c1816885351b8710453b48aee171accf0ea236070d448ed6fb0fbee0b489aae"
+    },
+    {
+      "path": "run_route.py",
+      "bytes": 9639,
+      "sha256": "8c0fa4c7385466d4087ded17f4931da034b8e63b4065103c220bf124eb9df6c7"
+    },
+    {
+      "path": "study.py",
+      "bytes": 7373,
+      "sha256": "ade2da56e568d7b98cd1a2e18b3cff1e60c837df3525bf23561597363df8fe42"
+    },
+    {
+      "path": "study_io.py",
+      "bytes": 7770,
+      "sha256": "0c7be51081ab46cfd1190dbc3af9189e7c5c602c9b9fb85fbc53fd48b189ed79"
+    },
+    {
+      "path": "update_math.py",
+      "bytes": 23487,
+      "sha256": "4800e495990cb460855e18af8a72070bf772919988478e7d317c762a0aef6e57"
+    }
+  ],
+  "process_monitor": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\process_runner.py",
+    "bytes": 7524,
+    "sha256": "86a424c8a5a957e1e7f212b79ea2f71aa94acd1715b52566bd410958d70aab90"
+  },
+  "original_copies": [
+    "background.py",
+    "blender_common.py",
+    "blender_edit.py",
+    "blender_read.py",
+    "blender_render.py",
+    "common.py",
+    "correspondence.py",
+    "engine.py",
+    "fast_png.py",
+    "fit.py",
+    "image_inputs.py",
+    "png_neutral.py",
+    "quality.py"
+  ],
+  "public_locator": {
+    "difference_floor_max_channel_DN": 3,
+    "minimum_visible_incident_pixels": 8,
+    "face_domain": "front visible triangles with all three IDs in the released same-side context",
+    "aggregation": "per-view excess max-channel sum over incident visible triangles divided by their total visible area",
+    "selection": "largest max-over-two-views score within editable same-side context; smallest source ID breaks exact ties",
+    "normal_rule": "exact decoded RGB equality in both views uses shared zero branch"
+  },
+  "geometry": {
+    "model": "015_cubic_negative_elliptical_gaussian_v1",
+    "coordinates": "current-geometry PCA; centered at a public source anchor; divided by local_scale",
+    "pca_orientation": "area-weighted current context winding normal; leading tangent largest absolute component positive; second tangent=n cross tangent",
+    "polynomial_powers": [
+      [
+        0,
+        0
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        0,
+        3
+      ],
+      [
+        1,
+        0
+      ],
+      [
+        1,
+        1
+      ],
+      [
+        1,
+        2
+      ],
+      [
+        2,
+        0
+      ],
+      [
+        2,
+        1
+      ],
+      [
+        3,
+        0
+      ]
+    ],
+    "variables": 15,
+    "model_height": "cubic(x,y) - a*exp(-0.5*(((x-cx)/sx)^2+((y-cy)/sy)^2))",
+    "data_residual": "(model_height-current_z)/sqrt(number_of_fit_rows)",
+    "motion": "+local_scale*a*Gaussian*taper(radius)*PCA_normal on editable IDs only",
+    "taper": "1 for r<=3; 1-10t^3+15t^4-6t^5, t=(r-3)/3, for 3<r<6; zero for r>=6",
+    "hard_small_motion_threshold": null,
+    "hard_threshold_reason": "A continuous taper keeps the angle residual and returned candidate identical.",
+    "near_radius_over_scale": 6.5,
+    "fit_radius_over_scale": 6.0,
+    "fit_half_height_over_scale": 1.0,
+    "outer_radius_over_scale": 3.0,
+    "initial_center": [
+      0.0,
+      0.0
+    ],
+    "initial_widths": [
+      1.2,
+      1.2
+    ],
+    "initial_amplitude": 0.18,
+    "center_bounds": [
+      -1.0,
+      1.0
+    ],
+    "width_bounds": [
+      0.4,
+      2.5
+    ],
+    "amplitude_bounds": [
+      0.0,
+      0.4
+    ],
+    "initialization": "outer cubic least squares; if fewer than 10 rows or rank<10 use max(10,ceil(fit_count/2)) farthest radial fit rows; retain least-norm coefficients and report rank",
+    "minimum_fit_rows_exclusive": 15,
+    "angular_residual": "sqrt(lambda)*atan2(sin(theta_candidate-theta_current),cos(theta_candidate-theta_current))/(pi/6)",
+    "angle_scale_radians": 0.5235987755982988,
+    "registered_weights": {
+      "A": 0.0,
+      "B": 1.0
+    },
+    "dihedral": "edge directed from lower source ID to higher; atan2(t dot (n_left cross n_right), n_left dot n_right); left face contains the directed edge",
+    "solver": {
+      "method": "trf",
+      "jac": "2-point",
+      "ftol": 1e-10,
+      "xtol": 1e-10,
+      "gtol": 1e-10,
+      "max_nfev": 500,
+      "x_scale": "jac",
+      "loss": "linear"
+    },
+    "diagnostic": "Only caller-authorized after main seal: same model and lambda; Gaussian masked in data/output outside supplied support; anchor nearest support centroid on current geometry, tie lowest source ID."
+  },
+  "shared_geometry_angle_weight": 1.0,
+  "update": {
+    "model": "016_one_joint_local_reference_response_v1",
+    "parameters": [
+      "center_x",
+      "center_y",
+      "width_x",
+      "width_y",
+      "amplitude"
+    ],
+    "parameter_lower": [
+      -1.0,
+      -1.0,
+      0.4,
+      0.4,
+      0.0
+    ],
+    "parameter_upper": [
+      1.0,
+      1.0,
+      2.5,
+      2.5,
+      0.4
+    ],
+    "step_scales": [
+      0.05,
+      0.05,
+      0.05,
+      0.05,
+      0.01
+    ],
+    "maximum_update_step_units": 2.0,
+    "one_sided_rule": "try +h; otherwise -h; if neither full h fits, use the larger feasible remaining distance, positive on exact tie",
+    "geometry": "015 negative elliptical Gaussian and same PCA, editable domain and finite quintic radial taper; no diagnostic mask",
+    "polynomial": "At every q, c=lstsq(D,z+G(q),rcond=None); retain least-norm coefficients and report rank",
+    "data_residual": "(D*c-G(q)-z)/sqrt(N_fit)",
+    "angular_weight": 1.0,
+    "angle_scale_radians": 0.5235987755982988,
+    "angular_residual": "atan2(sin(theta(candidate)-theta(current)),cos(theta(candidate)-theta(current)))/(pi/6)",
+    "image_weight": 1.0,
+    "image_residual": "concatenate two fixed bands: RGB(candidate-reference)/(255*sqrt(2*N_view_scalar_RGB_samples)); preserve view, spatial and channel order",
+    "image_objective": "mean of the two band RGB mean-square errors after division by 255",
+    "response": "For scaled update s=dq/h, J[:,i]=(r(q_probe_i)-r(q0))/(actual_probe_delta_i/h_i); r=[r_geometry,sqrt(image_weight)*r_image]",
+    "objective": "minimize ||r(q0)+J*s||_2^2 once, in intersection of [-2,2]^5 and original q bounds",
+    "rank": "Joint stacked response SVD; tolerance=max(J.shape)*float64_epsilon*smax; rank<5 freezes zero update; report image-only and geometry-only ranks separately",
+    "linear_solver": {
+      "method": "trf",
+      "tol": 1e-10,
+      "lsq_solver": "exact",
+      "max_iter": 100
+    },
+    "outer_updates": 1,
+    "probes": 5,
+    "probe_views": 2,
+    "no_second_update": true
+  },
+  "local_pixel_band": {
+    "schema": "M6-LOCAL-REFERENCE-016.pixel_band.v1",
+    "roles": [
+      "near_normal",
+      "oblique"
+    ],
+    "difference_floor_DN": 3,
+    "seed": "max(abs(current_RGB-reference_RGB), RGB channel) > 3 on visible same-side ROI",
+    "visible_ROI": "015 pixel-center nearest-depth raster of the full current mesh; visible face has all three source IDs in context and touches F",
+    "dilation": "square Chebyshev dilation, radius 8 pixels, intersected again with initial visible same-side ROI",
+    "dilation_radius_pixels": 8,
+    "empty_seed": "use all initial visible same-side ROI pixels in that view; fail if that ROI is empty",
+    "ordering": "registered view order, then row-major (row,column), then RGB channel",
+    "residual": "(candidate_RGB-reference_RGB)/(255*sqrt(2*3*N_view))",
+    "objective": "one half of each view's mean squared signed RGB residual in [0,1] units; spatial rows never change for probes",
+    "crop": "common square side across views, max(192, each band bbox side plus 2*24), clipped to common frame size; per-view bbox center, floor top/left, translate inside frame",
+    "crop_padding_pixels": 24,
+    "minimum_crop_side_pixels": 192
+  },
+  "assignment_sha256": "3a777154f2464054fabe433c9940f018c3d21e26c8181ec3e9d57b7bd7240181",
+  "independent_random_display_and_order": true,
+  "committed_before_binding_study_input": true,
+  "public_render_program": "015 Blender Workbench, two fixed 640x640 RGB cameras",
+  "run_exactly_one_geometry_rerun_per_method": true,
+  "maximum_new_rendered_frames": 16,
+  "presentation": {
+    "order": [
+      "reference",
+      "before",
+      "1",
+      "2"
+    ],
+    "local_scale": 3
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "Python": "3.12.14 (main, Aug 25 2026, 14:01:42) [MSC v.1944 64 bit (AMD64)]",
+    "python_path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_shape_train_001\\private\\venv\\Scripts\\python.exe",
+    "blender": {
+      "path": "D:\\Tools\\blender5.2\\blender.exe",
+      "bytes": 113014232,
+      "sha256": "284f4041f98e113f3dc10654a7193ffaaa9bfdfec8b87fa116620a48b5f6d4cb"
+    },
+    "numerical_threads": 1,
+    "Blender_threads": 1,
+    "OS_page_cache": "warm asset and sequential shared host; OS cache not flushed or controlled"
+  },
+  "timing": {
+    "shared": "One source bind and preparation, record study registration separately",
+    "candidate": "before fresh Python process launch through both final neutral frames after actual save and independent reopen",
+    "packaging_and_technical_checks": "nonoverlapping separate measurements"
+  },
+  "resource_counts": {
+    "training": 0,
+    "new_model_sessions": 0,
+    "paid_API": 0,
+    "deployments": 0
+  }
+}
