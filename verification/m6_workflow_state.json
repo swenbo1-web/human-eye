@@ -24,18 +24,20 @@
   },
   "current_cycle": {
     "id": "M6-CONSTRAINED-REPAIR-015",
-    "status": "dispatched",
+    "status": "independently_reviewed_closed_damage_quality_failed",
     "dispatch_base": "d42bd2a8a5f30474236297fe4ec70854031eb5a7",
     "contract_commit": "f111ab8cbde9c7f6043d39c741b77ede7c5de3dd",
     "contract": "docs/M6_CONSTRAINED_REPAIR_015_TASK.md",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 1
+    "maximum_new_assets": 1,
+    "author_commit": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
+    "review_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a"
   },
-  "reviewed_plan_commit": "265fb8ec1bc7f9a93041b13f4ffff7a3d8c5cdc9",
+  "reviewed_plan_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:4",
-  "last_observed_status": "014 independently reviewed. Contract and accepted dispatch for 015 recorded. Await implementation callback.",
+  "last_observed_status": "015 independently reviewed. Normal 2/2; damage 0/2. In a truth-mask diagnostic, the registered start improved support RMSE 43.49% but the lower public fit objective at termination accompanied 46.50% degradation. Revisit the estimation objective.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -322,6 +324,21 @@
       "fixed_support_normal_RMS_floor_mm": 0.1260123670672713,
       "gate_mm": 0.1,
       "new_Blender": 0
+    },
+    {
+      "cycle_id": "M6-CONSTRAINED-REPAIR-015",
+      "commit": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
+      "review_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a",
+      "review_doc": "docs/M6_CONSTRAINED_REPAIR_015_REVIEW.md",
+      "evidence": "verification/m6_constrained_repair_015_review/RESULTS.json",
+      "decision": "close_crease_term_A_B; prioritize reference-conditioned displacement estimation; no model selection",
+      "main_damage_pass": 0,
+      "main_damage_total": 2,
+      "main_normal_pass": 2,
+      "main_normal_total": 2,
+      "unique_damaged_assets": 1,
+      "after_seal_true_support_pass": false,
+      "independent_new_Blender": 0
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -392,7 +409,7 @@
   },
   "author_progress": {
     "cycle": "M6-CONSTRAINED-REPAIR-015",
-    "status": "dispatch_accepted"
+    "status": "delivered_and_reviewed"
   },
   "specialization_policy": {
     "status": "user_approved",
@@ -577,9 +594,9 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "await_015_callback_then_independent_review",
+    "status": "015_closed_discuss_objective_before_learning",
     "M6_overall_complete": false,
-    "new_task_dispatched": true,
+    "new_task_dispatched": false,
     "timer_or_polling": false
   },
   "objective_closure_notice": {
@@ -796,17 +813,16 @@
     "next_training_dispatched": false
   },
   "previous_completed_cycle": {
-    "id": "M6-PROTECTED-CONTOUR-014",
-    "status": "independently_reviewed_numeric_gate_failed_closed",
-    "dispatch_base": "661b54938b36b043f6228bf8f795e5d8a0a1075c",
-    "contract_commit": "032d33ec203aa31dc5022772baab121672e8348c",
-    "contract": "docs/M6_PROTECTED_CONTOUR_014_TASK.md",
-    "independent_screen": "docs/M6_PROTECTED_CONTOUR_014_SCREEN.md",
+    "id": "M6-CONSTRAINED-REPAIR-015",
+    "status": "independently_reviewed_closed_damage_quality_failed",
+    "dispatch_base": "d42bd2a8a5f30474236297fe4ec70854031eb5a7",
+    "contract_commit": "f111ab8cbde9c7f6043d39c741b77ede7c5de3dd",
+    "contract": "docs/M6_CONSTRAINED_REPAIR_015_TASK.md",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 0,
-    "author_commit": "d42bd2a8a5f30474236297fe4ec70854031eb5a7",
-    "review_commit": "265fb8ec1bc7f9a93041b13f4ffff7a3d8c5cdc9"
+    "maximum_new_assets": 1,
+    "author_commit": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
+    "review_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a"
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
