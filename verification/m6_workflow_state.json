@@ -24,21 +24,26 @@
   },
   "current_cycle": {
     "id": "M6-LOCAL-REFERENCE-016",
-    "status": "dispatched",
+    "status": "blinded_delivery_verified_awaiting_user",
     "dispatch_base": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
     "contract_commit": "8c8c14a5b1da7caa04c9694078b3226f8b7710a8",
     "contract": "docs/M6_LOCAL_REFERENCE_016_TASK.md",
     "appearance_reviewer": "user",
-    "appearance_status": "pending_outputs",
+    "appearance_status": "pending_user_decision",
     "cost": "two_fresh_sequential_arms_with_shared_cost_once",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 0
+    "maximum_new_assets": 0,
+    "author_commit": "e6657be8cc1b5be5558baed0121f2de0c402b15d",
+    "review_index": "verification/m6_local_reference_016/INDEX.json",
+    "sealed_evidence_sha256": "c8c8c59d32daa3b8e165e91a8d0d9c43f74706e2a79d06b992e2c81dc1349ea5",
+    "public_blobs_verified": 30,
+    "blind_package_files_verified": 4
   },
   "reviewed_plan_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:4",
-  "last_observed_status": "016 accepted. Await callback with blind review assets and sealed efficiency ledger.",
+  "last_observed_status": "016 public blind package and sealed evidence digest verified. No artist choice received. Defer method/time mapping until user votes.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -410,7 +415,7 @@
   },
   "author_progress": {
     "cycle": "M6-LOCAL-REFERENCE-016",
-    "status": "dispatch_accepted"
+    "status": "delivered_for_blinded_review"
   },
   "specialization_policy": {
     "status": "user_approved",
@@ -595,9 +600,9 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "verify_delivery_present_blinded_outputs_then_await_user_judgment_before_reveal",
+    "status": "await_human_appearance_judgment_then_reveal_methods_and_audit_timings",
     "M6_overall_complete": false,
-    "new_task_dispatched": true,
+    "new_task_dispatched": false,
     "timer_or_polling": false
   },
   "objective_closure_notice": {
