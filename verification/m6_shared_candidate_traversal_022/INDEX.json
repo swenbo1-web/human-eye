@@ -1,0 +1,2633 @@
+{
+  "cycle_id": "M6-SHARED-CANDIDATE-TRAVERSAL-022",
+  "implementation_base": "f8197111a991da97b94e1275f42a344ca06f0222",
+  "contract": "7da1793d9bade35d14bcc6bb43ea757d3bc98f34",
+  "plan": {
+    "path": "private/PLAN.json",
+    "bytes": 4568,
+    "sha256": "a111f1c53c268d9feacc57ff91949c2cb5bf6b55e528a8b4e01c55477a7fec4e"
+  },
+  "frozen_inputs": {
+    "path": "private/inputs/INPUT_BINDING.json",
+    "bytes": 53059,
+    "sha256": "24a7cdf32b9ba7f603141ac1fd958679cfe62722a42fbbf3607e7f3b5a948da4"
+  },
+  "independent_named_witness_receipt": {
+    "path": "private/inputs/NAMED_WITNESS_RECHECK.json",
+    "bytes": 2394547,
+    "sha256": "1667e5c7cfc7fbb98d5e740f4e1e260b05dae060def8289470c941cb72a4ca3c"
+  },
+  "executable_freeze": {
+    "path": "private/EXECUTION_FREEZE.json",
+    "bytes": 7615,
+    "sha256": "ed71780f1f0d871e02d5f6a3b290b034d7a3e882f4eff4e360a74be8ed0982a1"
+  },
+  "correctness_gate": {
+    "path": "private/correctness/v1/GATE.json",
+    "bytes": 8346,
+    "sha256": "8a62d957fb7086fec738c534152cf485f59c7d762561c3e9cfed8811fb44ad89"
+  },
+  "timing_receipt": {
+    "path": "private/timings/v1/RECEIPT.json",
+    "bytes": 1974,
+    "sha256": "29111b89840c5acc25aa9db4dc83192d04b4adedf35d7e9032abb1054631f915"
+  },
+  "controls": {
+    "spot_nonzero_complete": true,
+    "zero_change_maps_unchanged": true,
+    "independently_verified_archived_witness_pairs": 1010,
+    "named_pairs_in_common_scope": 1003
+  },
+  "input_preparation": {
+    "binding": {
+      "wall_s": 3.6895492000039667,
+      "CPU_s": 3.359375
+    },
+    "witnesses": {
+      "named_pair_count": 1010,
+      "exact_pair_calls": 2020,
+      "wall_s": 1.0765291999996407,
+      "CPU_s": 1.03125
+    }
+  },
+  "cold_verification_and_input_read_s": {
+    "correctness": 0.08554200000071432,
+    "benchmark": 0.0776250000053551
+  },
+  "process_receipts": {
+    "benchmark_v1": {
+      "receipt": {
+        "path": "private/processes/benchmark_v1/PROCESS.json",
+        "bytes": 1551,
+        "sha256": "66190faf315f4a6f73bfc0f99b998d7fd121a841785006bfe5b8095baa058353"
+      },
+      "wall_s": 160.0949713000009,
+      "returncode": 0
+    },
+    "correct_v1": {
+      "receipt": {
+        "path": "private/processes/correct_v1/PROCESS.json",
+        "bytes": 1372,
+        "sha256": "e5f39a5358ca532fd449b5e3dc421e3c6b526e17245ba0373f002882e0e6fb22"
+      },
+      "wall_s": 132.706442900002,
+      "returncode": 0
+    },
+    "freeze_v1": {
+      "receipt": {
+        "path": "private/processes/freeze_v1/PROCESS.json",
+        "bytes": 1341,
+        "sha256": "59f5fb644a7b94aa5c6c2bfbbd02ab3afbb1a32e62b7b1cb90e17e7bdc2bfc96"
+      },
+      "wall_s": 0.23575790000904817,
+      "returncode": 0
+    },
+    "ram_A": {
+      "receipt": {
+        "path": "private/processes/ram_A/PROCESS.json",
+        "bytes": 1593,
+        "sha256": "4a041b3a1abed60ebe4abea706f85ca9240fad8a6c153af21b75ce9a50b2745b"
+      },
+      "wall_s": 8.973383700009435,
+      "returncode": 0
+    },
+    "ram_B": {
+      "receipt": {
+        "path": "private/processes/ram_B/PROCESS.json",
+        "bytes": 1593,
+        "sha256": "2e7b98d31da1173076c54e06b506ca44bcb8359870e302c5406959c67bd13626"
+      },
+      "wall_s": 7.899318299998413,
+      "returncode": 0
+    },
+    "ram_C": {
+      "receipt": {
+        "path": "private/processes/ram_C/PROCESS.json",
+        "bytes": 1593,
+        "sha256": "4c7b57ee9ee8bc3f088c2589c9af49e66441cd5d114c7cd0de8f2d3e81cbec8a"
+      },
+      "wall_s": 7.977014399992186,
+      "returncode": 0
+    },
+    "synthetic_semantics": {
+      "receipt": {
+        "path": "private/processes/synthetic_semantics/PROCESS.json",
+        "bytes": 1374,
+        "sha256": "f0010583450465b050022be8eb121a3f3a5c954b07c8b4b1a45487c6cfa4410a"
+      },
+      "wall_s": 0.16171910001139622,
+      "returncode": 0
+    }
+  },
+  "correctness": {
+    "neutral": {
+      "stable_pair_domain_size": 22879230,
+      "total_pair_domain_size": 22919835,
+      "outside_unknown_count": 40605,
+      "receipt": {
+        "path": "private/correctness/v1/neutral.json",
+        "bytes": 170636863,
+        "sha256": "9a140c6cd0cb1533125030efa2439281ac4df4495c75e45281e065264055a2fe"
+      },
+      "verdict": [
+        "fail",
+        "unknown"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 4,
+          "resolved_extra": 23,
+          "retained_extra": 689,
+          "new_transverse": 12,
+          "resolved_transverse": 0,
+          "retained_transverse": 584,
+          "boundary_before": 125,
+          "boundary_after": 94,
+          "relation_changes": 38,
+          "unknown": 0
+        },
+        {
+          "new_extra": 0,
+          "resolved_extra": 0,
+          "retained_extra": 712,
+          "new_transverse": 0,
+          "resolved_transverse": 0,
+          "retained_transverse": 584,
+          "boundary_before": 125,
+          "boundary_after": 125,
+          "relation_changes": 0,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true,
+        true
+      ],
+      "named_witness_matches": 1,
+      "native_dirty_face_counts": [
+        3424,
+        849
+      ],
+      "support_overlap": {
+        "intersection": 841,
+        "union": 3432,
+        "jaccard": 0.24504662004662003
+      },
+      "changed_vertices": [
+        1632,
+        210
+      ],
+      "preparation_s": {
+        "tree": 0.05472290000761859,
+        "baselines": 3.8565013999905204,
+        "dirty_mark_tables": 0.01625410000269767
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 2.837843699991936,
+          "cache_and_refit_wall_s": 0.015261499996995553,
+          "traversal_wall_s": 0.3181151000026148,
+          "classify_and_assemble_wall_s": 2.5044670999923255,
+          "updated_nodes": [
+            2047,
+            2047
+          ],
+          "counters": {
+            "node_pair_visits": 60030,
+            "node_pair_version_visits": 60030,
+            "node_box_tests": 55936,
+            "primitive_box_tests": 633642,
+            "broad_pairs": 117861,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 60028,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 117861,
+            "hits": 74578,
+            "misses": 43283,
+            "exact_predicate_calls": 43283,
+            "exact_coordinate_conversions": 779094,
+            "entries": 102258
+          },
+          "memory": {
+            "peak_working_set_bytes": 284471296,
+            "working_set_bytes": 284471296
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 2.5844318000017665,
+          "cache_and_refit_wall_s": 0.00743019999936223,
+          "traversal_wall_s": 0.18980910000391304,
+          "classify_and_assemble_wall_s": 2.3871924999984913,
+          "updated_nodes": [
+            1291,
+            594
+          ],
+          "counters": {
+            "node_pair_visits": 35619,
+            "node_pair_version_visits": 35619,
+            "node_box_tests": 33734,
+            "primitive_box_tests": 290610,
+            "broad_pairs": 48898,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 956,
+            "child_pairs_considered": 36573,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 48898,
+            "hits": 5615,
+            "misses": 43283,
+            "exact_predicate_calls": 43283,
+            "exact_coordinate_conversions": 779094,
+            "entries": 102258
+          },
+          "memory": {
+            "peak_working_set_bytes": 319815680,
+            "working_set_bytes": 319815680
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 2.8513514999940526,
+          "cache_and_refit_wall_s": 0.007448799995472655,
+          "traversal_wall_s": 0.4492239000101108,
+          "classify_and_assemble_wall_s": 2.394678799988469,
+          "updated_nodes": [
+            1291,
+            594
+          ],
+          "counters": {
+            "node_pair_visits": 23585,
+            "node_pair_version_visits": 35619,
+            "node_box_tests": 27038,
+            "primitive_box_tests": 290610,
+            "broad_pairs": 48898,
+            "envelope_tests": 11441,
+            "envelope_prunes": 3348,
+            "dirty_node_prunes": 323,
+            "child_pairs_considered": 23907,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 10495
+          },
+          "cache": {
+            "requests": 48898,
+            "hits": 5615,
+            "misses": 43283,
+            "exact_predicate_calls": 43283,
+            "exact_coordinate_conversions": 779094,
+            "entries": 102258
+          },
+          "memory": {
+            "peak_working_set_bytes": 358715392,
+            "working_set_bytes": 358715392
+          },
+          "scheduler": "shared_monotone_version_mask"
+        }
+      },
+      "archived_domains": [
+        {
+          "name": "outer_sleeve__outer_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "outer_sleeve",
+          "raw_declared_pair_count": 3622086,
+          "full_declared_pair_count": 3622086,
+          "stable_pair_count": 3622086,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__inner_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 5319392,
+          "full_declared_pair_count": 5319392,
+          "stable_pair_count": 5319392,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__collar",
+          "left_group": "outer_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 5661276,
+          "full_declared_pair_count": 5653200,
+          "stable_pair_count": 5645124,
+          "outside_stable_unknown_pair_count": 8076,
+          "excluded_rest_degenerate_pair_count": 8076
+        },
+        {
+          "name": "inner_sleeve__inner_sleeve",
+          "left_group": "inner_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 1951300,
+          "full_declared_pair_count": 1951300,
+          "stable_pair_count": 1951300,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "inner_sleeve__collar",
+          "left_group": "inner_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 4155528,
+          "full_declared_pair_count": 4149600,
+          "stable_pair_count": 4143672,
+          "outside_stable_unknown_pair_count": 5928,
+          "excluded_rest_degenerate_pair_count": 5928
+        },
+        {
+          "name": "collar__collar",
+          "left_group": "collar",
+          "right_group": "collar",
+          "raw_declared_pair_count": 2210253,
+          "full_declared_pair_count": 2203950,
+          "stable_pair_count": 2197656,
+          "outside_stable_unknown_pair_count": 6294,
+          "excluded_rest_degenerate_pair_count": 6303
+        }
+      ]
+    },
+    "arms_up": {
+      "stable_pair_domain_size": 22542255,
+      "total_pair_domain_size": 22919835,
+      "outside_unknown_count": 377580,
+      "receipt": {
+        "path": "private/correctness/v1/arms_up.json",
+        "bytes": 172309885,
+        "sha256": "1e23100a755a520510f851ce7ead6abe3ee65fe7c1ea4d1a08aa58aeb4bd4682"
+      },
+      "verdict": [
+        "fail",
+        "fail"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 159,
+          "resolved_extra": 285,
+          "retained_extra": 568,
+          "new_transverse": 167,
+          "resolved_transverse": 262,
+          "retained_transverse": 463,
+          "boundary_before": 125,
+          "boundary_after": 94,
+          "relation_changes": 455,
+          "unknown": 0
+        },
+        {
+          "new_extra": 116,
+          "resolved_extra": 187,
+          "retained_extra": 666,
+          "new_transverse": 116,
+          "resolved_transverse": 187,
+          "retained_transverse": 538,
+          "boundary_before": 125,
+          "boundary_after": 125,
+          "relation_changes": 303,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true,
+        true
+      ],
+      "named_witness_matches": 272,
+      "native_dirty_face_counts": [
+        4184,
+        1920
+      ],
+      "support_overlap": {
+        "intersection": 1849,
+        "union": 4255,
+        "jaccard": 0.4345475910693302
+      },
+      "changed_vertices": [
+        2228,
+        918
+      ],
+      "preparation_s": {
+        "tree": 0.05605430000287015,
+        "baselines": 5.241809099999955,
+        "dirty_mark_tables": 0.029966600006446242
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 5.182985099992948,
+          "cache_and_refit_wall_s": 0.02290260000154376,
+          "traversal_wall_s": 0.539430299992091,
+          "classify_and_assemble_wall_s": 4.620652199999313,
+          "updated_nodes": [
+            2047,
+            2047
+          ],
+          "counters": {
+            "node_pair_visits": 55844,
+            "node_pair_version_visits": 55844,
+            "node_box_tests": 51750,
+            "primitive_box_tests": 584067,
+            "broad_pairs": 116554,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 55842,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 116554,
+            "hits": 55193,
+            "misses": 61361,
+            "exact_predicate_calls": 61361,
+            "exact_coordinate_conversions": 1104498,
+            "entries": 120669
+          },
+          "memory": {
+            "peak_working_set_bytes": 541302784,
+            "working_set_bytes": 462675968
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 5.971318600000814,
+          "cache_and_refit_wall_s": 0.014946700001019053,
+          "traversal_wall_s": 0.35035949999291915,
+          "classify_and_assemble_wall_s": 5.606012400006875,
+          "updated_nodes": [
+            1382,
+            767
+          ],
+          "counters": {
+            "node_pair_visits": 35403,
+            "node_pair_version_visits": 35403,
+            "node_box_tests": 33254,
+            "primitive_box_tests": 327289,
+            "broad_pairs": 61412,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 568,
+            "child_pairs_considered": 35969,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 61412,
+            "hits": 51,
+            "misses": 61361,
+            "exact_predicate_calls": 61361,
+            "exact_coordinate_conversions": 1104498,
+            "entries": 120669
+          },
+          "memory": {
+            "peak_working_set_bytes": 541302784,
+            "working_set_bytes": 465965056
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 6.8557311999902595,
+          "cache_and_refit_wall_s": 0.018450799994752742,
+          "traversal_wall_s": 1.0678601999970851,
+          "classify_and_assemble_wall_s": 5.769420199998422,
+          "updated_nodes": [
+            1382,
+            767
+          ],
+          "counters": {
+            "node_pair_visits": 22311,
+            "node_pair_version_visits": 35403,
+            "node_box_tests": 26324,
+            "primitive_box_tests": 327289,
+            "broad_pairs": 61412,
+            "envelope_tests": 12331,
+            "envelope_prunes": 3465,
+            "dirty_node_prunes": 180,
+            "child_pairs_considered": 22490,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 9906
+          },
+          "cache": {
+            "requests": 61412,
+            "hits": 51,
+            "misses": 61361,
+            "exact_predicate_calls": 61361,
+            "exact_coordinate_conversions": 1104498,
+            "entries": 120669
+          },
+          "memory": {
+            "peak_working_set_bytes": 541302784,
+            "working_set_bytes": 504303616
+          },
+          "scheduler": "shared_monotone_version_mask"
+        }
+      },
+      "archived_domains": [
+        {
+          "name": "outer_sleeve__outer_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "outer_sleeve",
+          "raw_declared_pair_count": 3622086,
+          "full_declared_pair_count": 3622086,
+          "stable_pair_count": 3488761,
+          "outside_stable_unknown_pair_count": 133325,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__inner_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 5319392,
+          "full_declared_pair_count": 5319392,
+          "stable_pair_count": 5220592,
+          "outside_stable_unknown_pair_count": 98800,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__collar",
+          "left_group": "outer_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 5661276,
+          "full_declared_pair_count": 5653200,
+          "stable_pair_count": 5540274,
+          "outside_stable_unknown_pair_count": 112926,
+          "excluded_rest_degenerate_pair_count": 8076
+        },
+        {
+          "name": "inner_sleeve__inner_sleeve",
+          "left_group": "inner_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 1951300,
+          "full_declared_pair_count": 1951300,
+          "stable_pair_count": 1951300,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "inner_sleeve__collar",
+          "left_group": "inner_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 4155528,
+          "full_declared_pair_count": 4149600,
+          "stable_pair_count": 4143672,
+          "outside_stable_unknown_pair_count": 5928,
+          "excluded_rest_degenerate_pair_count": 5928
+        },
+        {
+          "name": "collar__collar",
+          "left_group": "collar",
+          "right_group": "collar",
+          "raw_declared_pair_count": 2210253,
+          "full_declared_pair_count": 2203950,
+          "stable_pair_count": 2197656,
+          "outside_stable_unknown_pair_count": 6294,
+          "excluded_rest_degenerate_pair_count": 6303
+        }
+      ]
+    },
+    "reach_forward": {
+      "stable_pair_domain_size": 22757631,
+      "total_pair_domain_size": 22919835,
+      "outside_unknown_count": 162204,
+      "receipt": {
+        "path": "private/correctness/v1/reach_forward.json",
+        "bytes": 178761742,
+        "sha256": "647bb1e2f7a275433a617c1d8f2bca513818bb648a1647d6bdceef4794706801"
+      },
+      "verdict": [
+        "fail",
+        "fail"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 392,
+          "resolved_extra": 435,
+          "retained_extra": 562,
+          "new_transverse": 400,
+          "resolved_transverse": 412,
+          "retained_transverse": 457,
+          "boundary_before": 125,
+          "boundary_after": 94,
+          "relation_changes": 838,
+          "unknown": 0
+        },
+        {
+          "new_extra": 341,
+          "resolved_extra": 346,
+          "retained_extra": 651,
+          "new_transverse": 341,
+          "resolved_transverse": 346,
+          "retained_transverse": 523,
+          "boundary_before": 125,
+          "boundary_after": 125,
+          "relation_changes": 687,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true,
+        true
+      ],
+      "named_witness_matches": 730,
+      "native_dirty_face_counts": [
+        4313,
+        1901
+      ],
+      "support_overlap": {
+        "intersection": 1830,
+        "union": 4384,
+        "jaccard": 0.41742700729927007
+      },
+      "changed_vertices": [
+        2285,
+        900
+      ],
+      "preparation_s": {
+        "tree": 0.043706399999791756,
+        "baselines": 4.593277699997998,
+        "dirty_mark_tables": 0.01738419999310281
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 8.145377799999551,
+          "cache_and_refit_wall_s": 0.015362999998615123,
+          "traversal_wall_s": 0.4631961999984924,
+          "classify_and_assemble_wall_s": 7.666818600002443,
+          "updated_nodes": [
+            2047,
+            2047
+          ],
+          "counters": {
+            "node_pair_visits": 59334,
+            "node_pair_version_visits": 59334,
+            "node_box_tests": 55240,
+            "primitive_box_tests": 631203,
+            "broad_pairs": 125168,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 59332,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 125168,
+            "hits": 56421,
+            "misses": 68747,
+            "exact_predicate_calls": 68747,
+            "exact_coordinate_conversions": 1237446,
+            "entries": 132740
+          },
+          "memory": {
+            "peak_working_set_bytes": 689651712,
+            "working_set_bytes": 520552448
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 6.748450400002184,
+          "cache_and_refit_wall_s": 0.010727100001531653,
+          "traversal_wall_s": 0.3153387000056682,
+          "classify_and_assemble_wall_s": 6.4223845999949845,
+          "updated_nodes": [
+            1423,
+            746
+          ],
+          "counters": {
+            "node_pair_visits": 38161,
+            "node_pair_version_visits": 38161,
+            "node_box_tests": 35992,
+            "primitive_box_tests": 361912,
+            "broad_pairs": 68798,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 646,
+            "child_pairs_considered": 38805,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 68798,
+            "hits": 51,
+            "misses": 68747,
+            "exact_predicate_calls": 68747,
+            "exact_coordinate_conversions": 1237446,
+            "entries": 132740
+          },
+          "memory": {
+            "peak_working_set_bytes": 689651712,
+            "working_set_bytes": 520916992
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 7.895986100003938,
+          "cache_and_refit_wall_s": 0.014731200004462153,
+          "traversal_wall_s": 0.5903358999930788,
+          "classify_and_assemble_wall_s": 7.290919000006397,
+          "updated_nodes": [
+            1423,
+            746
+          ],
+          "counters": {
+            "node_pair_visits": 24378,
+            "node_pair_version_visits": 38161,
+            "node_box_tests": 28746,
+            "primitive_box_tests": 361912,
+            "broad_pairs": 68798,
+            "envelope_tests": 13042,
+            "envelope_prunes": 3623,
+            "dirty_node_prunes": 250,
+            "child_pairs_considered": 24627,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 10661
+          },
+          "cache": {
+            "requests": 68798,
+            "hits": 51,
+            "misses": 68747,
+            "exact_predicate_calls": 68747,
+            "exact_coordinate_conversions": 1237446,
+            "entries": 132740
+          },
+          "memory": {
+            "peak_working_set_bytes": 689651712,
+            "working_set_bytes": 524304384
+          },
+          "scheduler": "shared_monotone_version_mask"
+        }
+      },
+      "archived_domains": [
+        {
+          "name": "outer_sleeve__outer_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "outer_sleeve",
+          "raw_declared_pair_count": 3622086,
+          "full_declared_pair_count": 3622086,
+          "stable_pair_count": 3573801,
+          "outside_stable_unknown_pair_count": 48285,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__inner_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 5319392,
+          "full_declared_pair_count": 5319392,
+          "stable_pair_count": 5283824,
+          "outside_stable_unknown_pair_count": 35568,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__collar",
+          "left_group": "outer_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 5661276,
+          "full_declared_pair_count": 5653200,
+          "stable_pair_count": 5607378,
+          "outside_stable_unknown_pair_count": 45822,
+          "excluded_rest_degenerate_pair_count": 8076
+        },
+        {
+          "name": "inner_sleeve__inner_sleeve",
+          "left_group": "inner_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 1951300,
+          "full_declared_pair_count": 1951300,
+          "stable_pair_count": 1951300,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "inner_sleeve__collar",
+          "left_group": "inner_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 4155528,
+          "full_declared_pair_count": 4149600,
+          "stable_pair_count": 4143672,
+          "outside_stable_unknown_pair_count": 5928,
+          "excluded_rest_degenerate_pair_count": 5928
+        },
+        {
+          "name": "collar__collar",
+          "left_group": "collar",
+          "right_group": "collar",
+          "raw_declared_pair_count": 2210253,
+          "full_declared_pair_count": 2203950,
+          "stable_pair_count": 2197656,
+          "outside_stable_unknown_pair_count": 6294,
+          "excluded_rest_degenerate_pair_count": 6303
+        }
+      ]
+    },
+    "single_arms_up": {
+      "stable_pair_domain_size": 22542255,
+      "total_pair_domain_size": 22919835,
+      "outside_unknown_count": 377580,
+      "receipt": {
+        "path": "private/correctness/v1/single_arms_up.json",
+        "bytes": 111270016,
+        "sha256": "56b0a0f7885d47904e099d84b1f787ecde60412b0b8369c2f0cef33156207930"
+      },
+      "verdict": [
+        "fail"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 159,
+          "resolved_extra": 285,
+          "retained_extra": 568,
+          "new_transverse": 167,
+          "resolved_transverse": 262,
+          "retained_transverse": 463,
+          "boundary_before": 125,
+          "boundary_after": 94,
+          "relation_changes": 455,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true
+      ],
+      "named_witness_matches": null,
+      "native_dirty_face_counts": [
+        4184
+      ],
+      "support_overlap": {
+        "intersection": null,
+        "union": null,
+        "jaccard": null
+      },
+      "changed_vertices": [
+        2228
+      ],
+      "preparation_s": {
+        "tree": 0.052772600000025705,
+        "baselines": 4.100530199997593,
+        "dirty_mark_tables": 0.010592899998300709
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 2.6774952999985544,
+          "cache_and_refit_wall_s": 0.008354899997357279,
+          "traversal_wall_s": 0.15339890000177547,
+          "classify_and_assemble_wall_s": 2.5157414999994216,
+          "updated_nodes": [
+            2047
+          ],
+          "counters": {
+            "node_pair_visits": 27902,
+            "node_pair_version_visits": 27902,
+            "node_box_tests": 25855,
+            "primitive_box_tests": 291688,
+            "broad_pairs": 58063,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 27901,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 58063,
+            "hits": 16541,
+            "misses": 41522,
+            "exact_predicate_calls": 41522,
+            "exact_coordinate_conversions": 747396,
+            "entries": 100830
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 532504576
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 2.5664075999957277,
+          "cache_and_refit_wall_s": 0.0060317000024951994,
+          "traversal_wall_s": 0.12700739999127109,
+          "classify_and_assemble_wall_s": 2.4333685000019614,
+          "updated_nodes": [
+            1382
+          ],
+          "counters": {
+            "node_pair_visits": 22215,
+            "node_pair_version_visits": 22215,
+            "node_box_tests": 20833,
+            "primitive_box_tests": 220921,
+            "broad_pairs": 41522,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 192,
+            "child_pairs_considered": 22406,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 41522,
+            "hits": 0,
+            "misses": 41522,
+            "exact_predicate_calls": 41522,
+            "exact_coordinate_conversions": 747396,
+            "entries": 100830
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 532492288
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 3.390182899995125,
+          "cache_and_refit_wall_s": 0.006001399990054779,
+          "traversal_wall_s": 0.1516033000079915,
+          "classify_and_assemble_wall_s": 3.2325781999970786,
+          "updated_nodes": [
+            1382
+          ],
+          "counters": {
+            "node_pair_visits": 22215,
+            "node_pair_version_visits": 22215,
+            "node_box_tests": 20833,
+            "primitive_box_tests": 220921,
+            "broad_pairs": 41522,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 192,
+            "child_pairs_considered": 22406,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 41522,
+            "hits": 0,
+            "misses": 41522,
+            "exact_predicate_calls": 41522,
+            "exact_coordinate_conversions": 747396,
+            "entries": 100830
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 533725184
+          },
+          "scheduler": "single_version_B"
+        }
+      },
+      "archived_domains": [
+        {
+          "name": "outer_sleeve__outer_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "outer_sleeve",
+          "raw_declared_pair_count": 3622086,
+          "full_declared_pair_count": 3622086,
+          "stable_pair_count": 3488761,
+          "outside_stable_unknown_pair_count": 133325,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__inner_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 5319392,
+          "full_declared_pair_count": 5319392,
+          "stable_pair_count": 5220592,
+          "outside_stable_unknown_pair_count": 98800,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__collar",
+          "left_group": "outer_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 5661276,
+          "full_declared_pair_count": 5653200,
+          "stable_pair_count": 5540274,
+          "outside_stable_unknown_pair_count": 112926,
+          "excluded_rest_degenerate_pair_count": 8076
+        },
+        {
+          "name": "inner_sleeve__inner_sleeve",
+          "left_group": "inner_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 1951300,
+          "full_declared_pair_count": 1951300,
+          "stable_pair_count": 1951300,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "inner_sleeve__collar",
+          "left_group": "inner_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 4155528,
+          "full_declared_pair_count": 4149600,
+          "stable_pair_count": 4143672,
+          "outside_stable_unknown_pair_count": 5928,
+          "excluded_rest_degenerate_pair_count": 5928
+        },
+        {
+          "name": "collar__collar",
+          "left_group": "collar",
+          "right_group": "collar",
+          "raw_declared_pair_count": 2210253,
+          "full_declared_pair_count": 2203950,
+          "stable_pair_count": 2197656,
+          "outside_stable_unknown_pair_count": 6294,
+          "excluded_rest_degenerate_pair_count": 6303
+        }
+      ]
+    },
+    "high_overlap": {
+      "stable_pair_domain_size": 7386246,
+      "total_pair_domain_size": 7386246,
+      "outside_unknown_count": 0,
+      "receipt": {
+        "path": "private/correctness/v1/high_overlap.json",
+        "bytes": 134778037,
+        "sha256": "ab4790dc3021f4ceefc06aa78bf4c6b6549bb8e5a173bf5b603de9f23240ec0e"
+      },
+      "verdict": [
+        "pass",
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 198,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 0,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 192,
+          "relation_changes": 198,
+          "unknown": 0
+        },
+        {
+          "new_extra": 94,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 58,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 36,
+          "relation_changes": 94,
+          "unknown": 0
+        },
+        {
+          "new_extra": 98,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 62,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 36,
+          "relation_changes": 98,
+          "unknown": 0
+        },
+        {
+          "new_extra": 130,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 78,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 52,
+          "relation_changes": 130,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "named_witness_matches": null,
+      "native_dirty_face_counts": [
+        126,
+        126,
+        126,
+        126
+      ],
+      "support_overlap": {
+        "intersection": 126,
+        "union": 126,
+        "jaccard": 1.0
+      },
+      "changed_vertices": [
+        49,
+        49,
+        49,
+        49
+      ],
+      "preparation_s": {
+        "tree": 0.019590099997003563,
+        "baselines": 2.1626097000116715,
+        "dirty_mark_tables": 0.012706100009381771
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 0.9853609999991022,
+          "cache_and_refit_wall_s": 0.015104799997061491,
+          "traversal_wall_s": 0.25829800000065006,
+          "classify_and_assemble_wall_s": 0.7119582000013907,
+          "updated_nodes": [
+            1023,
+            1023,
+            1023,
+            1023
+          ],
+          "counters": {
+            "node_pair_visits": 39384,
+            "node_pair_version_visits": 39384,
+            "node_box_tests": 35292,
+            "primitive_box_tests": 646396,
+            "broad_pairs": 126296,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 39380,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 126296,
+            "hits": 119800,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 532324352
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 0.41370930000266526,
+          "cache_and_refit_wall_s": 0.0020745999936480075,
+          "traversal_wall_s": 0.03217910000239499,
+          "classify_and_assemble_wall_s": 0.37945560000662226,
+          "updated_nodes": [
+            112,
+            112,
+            112,
+            112
+          ],
+          "counters": {
+            "node_pair_visits": 6380,
+            "node_pair_version_visits": 6380,
+            "node_box_tests": 5932,
+            "primitive_box_tests": 37988,
+            "broad_pairs": 6496,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 564,
+            "child_pairs_considered": 6940,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 532996096
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 0.4403350000065984,
+          "cache_and_refit_wall_s": 0.0021077999990666285,
+          "traversal_wall_s": 0.04237989999819547,
+          "classify_and_assemble_wall_s": 0.3958473000093363,
+          "updated_nodes": [
+            112,
+            112,
+            112,
+            112
+          ],
+          "counters": {
+            "node_pair_visits": 1595,
+            "node_pair_version_visits": 6380,
+            "node_box_tests": 4276,
+            "primitive_box_tests": 37988,
+            "broad_pairs": 6496,
+            "envelope_tests": 1483,
+            "envelope_prunes": 414,
+            "dirty_node_prunes": 141,
+            "child_pairs_considered": 1735,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 2220
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 538099712
+          },
+          "scheduler": "shared_monotone_version_mask"
+        }
+      },
+      "archived_domains": null
+    },
+    "low_overlap": {
+      "stable_pair_domain_size": 7386246,
+      "total_pair_domain_size": 7386246,
+      "outside_unknown_count": 0,
+      "receipt": {
+        "path": "private/correctness/v1/low_overlap.json",
+        "bytes": 134776611,
+        "sha256": "a97732df4768cfec42f69184b5e75b69a1a5c0f8098339950e275b6f9d9d7fa8"
+      },
+      "verdict": [
+        "pass",
+        "fail",
+        "fail",
+        "fail"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 198,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 0,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 192,
+          "relation_changes": 198,
+          "unknown": 0
+        },
+        {
+          "new_extra": 94,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 58,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 36,
+          "relation_changes": 94,
+          "unknown": 0
+        },
+        {
+          "new_extra": 98,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 62,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 36,
+          "relation_changes": 98,
+          "unknown": 0
+        },
+        {
+          "new_extra": 130,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 78,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 52,
+          "relation_changes": 130,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true,
+        true,
+        true,
+        true
+      ],
+      "named_witness_matches": null,
+      "native_dirty_face_counts": [
+        126,
+        126,
+        126,
+        126
+      ],
+      "support_overlap": {
+        "intersection": 0,
+        "union": 504,
+        "jaccard": 0.0
+      },
+      "changed_vertices": [
+        49,
+        49,
+        49,
+        49
+      ],
+      "preparation_s": {
+        "tree": 0.020600699994247407,
+        "baselines": 2.3060594999988098,
+        "dirty_mark_tables": 0.01986689999466762
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 0.9576994999952149,
+          "cache_and_refit_wall_s": 0.015905399995972402,
+          "traversal_wall_s": 0.28162999999767635,
+          "classify_and_assemble_wall_s": 0.6601641000015661,
+          "updated_nodes": [
+            1023,
+            1023,
+            1023,
+            1023
+          ],
+          "counters": {
+            "node_pair_visits": 39384,
+            "node_pair_version_visits": 39384,
+            "node_box_tests": 35292,
+            "primitive_box_tests": 646396,
+            "broad_pairs": 126296,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 39380,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 126296,
+            "hits": 119800,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 536817664
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 0.5213252999965334,
+          "cache_and_refit_wall_s": 0.0020259000011719763,
+          "traversal_wall_s": 0.029767300002276897,
+          "classify_and_assemble_wall_s": 0.48953209999308456,
+          "updated_nodes": [
+            73,
+            86,
+            88,
+            103
+          ],
+          "counters": {
+            "node_pair_visits": 5035,
+            "node_pair_version_visits": 5035,
+            "node_box_tests": 4685,
+            "primitive_box_tests": 38266,
+            "broad_pairs": 6496,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 274,
+            "child_pairs_considered": 5305,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 533405696
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 0.4932983000035165,
+          "cache_and_refit_wall_s": 0.001905199998873286,
+          "traversal_wall_s": 0.09921319999557454,
+          "classify_and_assemble_wall_s": 0.39217990000906866,
+          "updated_nodes": [
+            73,
+            86,
+            88,
+            103
+          ],
+          "counters": {
+            "node_pair_visits": 4905,
+            "node_pair_version_visits": 5035,
+            "node_box_tests": 4585,
+            "primitive_box_tests": 38266,
+            "broad_pairs": 6496,
+            "envelope_tests": 121,
+            "envelope_prunes": 50,
+            "dirty_node_prunes": 236,
+            "child_pairs_considered": 5140,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 1546
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 538583040
+          },
+          "scheduler": "shared_monotone_version_mask"
+        }
+      },
+      "archived_domains": null
+    },
+    "zero_neutral": {
+      "stable_pair_domain_size": 22879230,
+      "total_pair_domain_size": 22919835,
+      "outside_unknown_count": 40605,
+      "receipt": {
+        "path": "private/correctness/v1/zero_neutral.json",
+        "bytes": 110610918,
+        "sha256": "06e09b201f259a546c24769cb4a43d84a6bab785747ec3779508cf101e5348ca"
+      },
+      "verdict": [
+        "unknown"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 0,
+          "resolved_extra": 0,
+          "retained_extra": 712,
+          "new_transverse": 0,
+          "resolved_transverse": 0,
+          "retained_transverse": 584,
+          "boundary_before": 125,
+          "boundary_after": 125,
+          "relation_changes": 0,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true
+      ],
+      "named_witness_matches": null,
+      "native_dirty_face_counts": [
+        0
+      ],
+      "support_overlap": {
+        "intersection": null,
+        "union": null,
+        "jaccard": null
+      },
+      "changed_vertices": [
+        0
+      ],
+      "preparation_s": {
+        "tree": 0.059655899996869266,
+        "baselines": 4.443513000005623,
+        "dirty_mark_tables": 0.016660200009937398
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 0.41494379998766817,
+          "cache_and_refit_wall_s": 0.00931569999374915,
+          "traversal_wall_s": 0.2056622999953106,
+          "classify_and_assemble_wall_s": 0.19996579999860842,
+          "updated_nodes": [
+            2047
+          ],
+          "counters": {
+            "node_pair_visits": 30044,
+            "node_pair_version_visits": 30044,
+            "node_box_tests": 27997,
+            "primitive_box_tests": 317274,
+            "broad_pairs": 58975,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 30043,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 58975,
+            "hits": 58975,
+            "misses": 0,
+            "exact_predicate_calls": 0,
+            "exact_coordinate_conversions": 0,
+            "entries": 58975
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 535117824
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 0.002275899998494424,
+          "cache_and_refit_wall_s": 0.0016575000045122579,
+          "traversal_wall_s": 2.78999941656366e-05,
+          "classify_and_assemble_wall_s": 0.0005904999998165295,
+          "updated_nodes": [
+            0
+          ],
+          "counters": {
+            "node_pair_visits": 0,
+            "node_pair_version_visits": 0,
+            "node_box_tests": 0,
+            "primitive_box_tests": 0,
+            "broad_pairs": 0,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 1,
+            "child_pairs_considered": 0,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 0,
+            "hits": 0,
+            "misses": 0,
+            "exact_predicate_calls": 0,
+            "exact_coordinate_conversions": 0,
+            "entries": 58975
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 529231872
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 0.0012106000067433342,
+          "cache_and_refit_wall_s": 0.0006934999983059242,
+          "traversal_wall_s": 2.4299995857290924e-05,
+          "classify_and_assemble_wall_s": 0.0004928000125801191,
+          "updated_nodes": [
+            0
+          ],
+          "counters": {
+            "node_pair_visits": 0,
+            "node_pair_version_visits": 0,
+            "node_box_tests": 0,
+            "primitive_box_tests": 0,
+            "broad_pairs": 0,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 1,
+            "child_pairs_considered": 0,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 0,
+            "hits": 0,
+            "misses": 0,
+            "exact_predicate_calls": 0,
+            "exact_coordinate_conversions": 0,
+            "entries": 58975
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 530546688
+          },
+          "scheduler": "single_version_B"
+        }
+      },
+      "archived_domains": [
+        {
+          "name": "outer_sleeve__outer_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "outer_sleeve",
+          "raw_declared_pair_count": 3622086,
+          "full_declared_pair_count": 3622086,
+          "stable_pair_count": 3622086,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__inner_sleeve",
+          "left_group": "outer_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 5319392,
+          "full_declared_pair_count": 5319392,
+          "stable_pair_count": 5319392,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "outer_sleeve__collar",
+          "left_group": "outer_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 5661276,
+          "full_declared_pair_count": 5653200,
+          "stable_pair_count": 5645124,
+          "outside_stable_unknown_pair_count": 8076,
+          "excluded_rest_degenerate_pair_count": 8076
+        },
+        {
+          "name": "inner_sleeve__inner_sleeve",
+          "left_group": "inner_sleeve",
+          "right_group": "inner_sleeve",
+          "raw_declared_pair_count": 1951300,
+          "full_declared_pair_count": 1951300,
+          "stable_pair_count": 1951300,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "inner_sleeve__collar",
+          "left_group": "inner_sleeve",
+          "right_group": "collar",
+          "raw_declared_pair_count": 4155528,
+          "full_declared_pair_count": 4149600,
+          "stable_pair_count": 4143672,
+          "outside_stable_unknown_pair_count": 5928,
+          "excluded_rest_degenerate_pair_count": 5928
+        },
+        {
+          "name": "collar__collar",
+          "left_group": "collar",
+          "right_group": "collar",
+          "raw_declared_pair_count": 2210253,
+          "full_declared_pair_count": 2203950,
+          "stable_pair_count": 2197656,
+          "outside_stable_unknown_pair_count": 6294,
+          "excluded_rest_degenerate_pair_count": 6303
+        }
+      ]
+    },
+    "spot": {
+      "stable_pair_domain_size": 1993680,
+      "total_pair_domain_size": 1993680,
+      "outside_unknown_count": 0,
+      "receipt": {
+        "path": "private/correctness/v1/spot.json",
+        "bytes": 5649133,
+        "sha256": "e720ab5f1d0d8e7c7d030a4728125f73ce4693a0e4dc67f26084290554f4e644"
+      },
+      "verdict": [
+        "pass"
+      ],
+      "classified_transitions": [
+        {
+          "new_extra": 0,
+          "resolved_extra": 0,
+          "retained_extra": 0,
+          "new_transverse": 0,
+          "resolved_transverse": 0,
+          "retained_transverse": 0,
+          "boundary_before": 0,
+          "boundary_after": 0,
+          "relation_changes": 0,
+          "unknown": 0
+        }
+      ],
+      "complete_stable_scope": [
+        true
+      ],
+      "named_witness_matches": null,
+      "native_dirty_face_counts": [
+        224
+      ],
+      "support_overlap": {
+        "intersection": null,
+        "union": null,
+        "jaccard": null
+      },
+      "changed_vertices": [
+        93
+      ],
+      "preparation_s": {
+        "tree": 0.034788799996022135,
+        "baselines": 0.18343890001415275,
+        "dirty_mark_tables": 0.0009261000086553395
+      },
+      "one_correctness_run": {
+        "A": {
+          "wall_s": 0.1043677999987267,
+          "cache_and_refit_wall_s": 0.006659899998339824,
+          "traversal_wall_s": 0.009249100010492839,
+          "classify_and_assemble_wall_s": 0.08845879998989403,
+          "updated_nodes": [
+            2047
+          ],
+          "counters": {
+            "node_pair_visits": 2540,
+            "node_pair_version_visits": 2540,
+            "node_box_tests": 2354,
+            "primitive_box_tests": 10397,
+            "broad_pairs": 2405,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 0,
+            "child_pairs_considered": 2759,
+            "domain_node_prunes": 220,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 2405,
+            "hits": 845,
+            "misses": 1560,
+            "exact_predicate_calls": 1560,
+            "exact_coordinate_conversions": 28080,
+            "entries": 3970
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 520740864
+          },
+          "scheduler": "A"
+        },
+        "B": {
+          "wall_s": 0.08506369999668095,
+          "cache_and_refit_wall_s": 0.0006100000027799979,
+          "traversal_wall_s": 0.00693239999236539,
+          "classify_and_assemble_wall_s": 0.07752130000153556,
+          "updated_nodes": [
+            120
+          ],
+          "counters": {
+            "node_pair_visits": 1635,
+            "node_pair_version_visits": 1635,
+            "node_box_tests": 1515,
+            "primitive_box_tests": 6907,
+            "broad_pairs": 1560,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 90,
+            "child_pairs_considered": 1777,
+            "domain_node_prunes": 53,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 1560,
+            "hits": 0,
+            "misses": 1560,
+            "exact_predicate_calls": 1560,
+            "exact_coordinate_conversions": 28080,
+            "entries": 3970
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 519577600
+          },
+          "scheduler": "B"
+        },
+        "C": {
+          "wall_s": 0.08457180000550579,
+          "cache_and_refit_wall_s": 0.0005324000085238367,
+          "traversal_wall_s": 0.006929999988642521,
+          "classify_and_assemble_wall_s": 0.07710940000833943,
+          "updated_nodes": [
+            120
+          ],
+          "counters": {
+            "node_pair_visits": 1635,
+            "node_pair_version_visits": 1635,
+            "node_box_tests": 1515,
+            "primitive_box_tests": 6907,
+            "broad_pairs": 1560,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 90,
+            "child_pairs_considered": 1777,
+            "domain_node_prunes": 53,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 1560,
+            "hits": 0,
+            "misses": 1560,
+            "exact_predicate_calls": 1560,
+            "exact_coordinate_conversions": 28080,
+            "entries": 3970
+          },
+          "memory": {
+            "peak_working_set_bytes": 713334784,
+            "working_set_bytes": 519602176
+          },
+          "scheduler": "single_version_B"
+        }
+      },
+      "archived_domains": [
+        {
+          "name": "active__active",
+          "left_group": "active",
+          "right_group": "active",
+          "raw_declared_pair_count": 61425,
+          "full_declared_pair_count": 61425,
+          "stable_pair_count": 61425,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        },
+        {
+          "name": "active__inactive",
+          "left_group": "active",
+          "right_group": "inactive",
+          "raw_declared_pair_count": 1932255,
+          "full_declared_pair_count": 1932255,
+          "stable_pair_count": 1932255,
+          "outside_stable_unknown_pair_count": 0,
+          "excluded_rest_degenerate_pair_count": 0
+        }
+      ]
+    }
+  },
+  "timing": {
+    "neutral": {
+      "receipt": {
+        "path": "private/timings/v1/neutral.json",
+        "bytes": 32258,
+        "sha256": "9de6a057018448cb087cdd286259c91e5b7d83279b5a383557c272d5494a96a2"
+      },
+      "matched_pairs": [
+        {
+          "repeat": 1,
+          "B_wall_s": 2.6829094999993686,
+          "C_wall_s": 2.7689245999936247,
+          "fraction_saving": -0.032060380715143916
+        },
+        {
+          "repeat": 2,
+          "B_wall_s": 3.6874009000021033,
+          "C_wall_s": 3.582183899998199,
+          "fraction_saving": 0.028534190574136944
+        },
+        {
+          "repeat": 3,
+          "B_wall_s": 3.1112025000038557,
+          "C_wall_s": 3.3748144999990473,
+          "fraction_saving": -0.08472993962780144
+        },
+        {
+          "repeat": 4,
+          "B_wall_s": 2.9429990999924485,
+          "C_wall_s": 3.074740500000189,
+          "fraction_saving": -0.044764335812429785
+        }
+      ],
+      "median_fraction_saving": -0.03841235826378685,
+      "routes": {
+        "B": {
+          "updated_nodes": [
+            1291,
+            594
+          ],
+          "counters": {
+            "node_pair_visits": 35619,
+            "node_pair_version_visits": 35619,
+            "node_box_tests": 33734,
+            "primitive_box_tests": 290610,
+            "broad_pairs": 48898,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 956,
+            "child_pairs_considered": 36573,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 48898,
+            "hits": 5615,
+            "misses": 43283,
+            "exact_predicate_calls": 43283,
+            "exact_coordinate_conversions": 779094,
+            "entries": 102258
+          },
+          "scheduler": "B",
+          "median_s": {
+            "wall_s": 3.027100799998152,
+            "cache_and_refit_wall_s": 0.008498849994794,
+            "traversal_wall_s": 0.2629028500086861,
+            "classify_and_assemble_wall_s": 2.784759499991196
+          }
+        },
+        "C": {
+          "updated_nodes": [
+            1291,
+            594
+          ],
+          "counters": {
+            "node_pair_visits": 23585,
+            "node_pair_version_visits": 35619,
+            "node_box_tests": 27038,
+            "primitive_box_tests": 290610,
+            "broad_pairs": 48898,
+            "envelope_tests": 11441,
+            "envelope_prunes": 3348,
+            "dirty_node_prunes": 323,
+            "child_pairs_considered": 23907,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 10495
+          },
+          "cache": {
+            "requests": 48898,
+            "hits": 5615,
+            "misses": 43283,
+            "exact_predicate_calls": 43283,
+            "exact_coordinate_conversions": 779094,
+            "entries": 102258
+          },
+          "scheduler": "shared_monotone_version_mask",
+          "median_s": {
+            "wall_s": 3.224777499999618,
+            "cache_and_refit_wall_s": 0.007594500006234739,
+            "traversal_wall_s": 0.4623643999948399,
+            "classify_and_assemble_wall_s": 2.626109949997044
+          }
+        }
+      },
+      "shared_prep_s": {
+        "baseline_complete_wall_s": 3.526220200001262,
+        "tree_preparation_wall_s": 0.04292419999546837,
+        "marked_shared_preparation_wall_s": 0.021879199994145893
+      },
+      "baseline_broad_pairs": 58975,
+      "memory_before_trials": {
+        "peak_working_set_bytes": 173940736,
+        "working_set_bytes": 173940736
+      },
+      "scope": {
+        "stable_pair_domain_size": 22879230,
+        "total_pair_domain_size": 22919835,
+        "outside_unknown_count": 40605
+      }
+    },
+    "arms_up": {
+      "receipt": {
+        "path": "private/timings/v1/arms_up.json",
+        "bytes": 32272,
+        "sha256": "253b3a575bb6ecbd86a864362b9be1db340846e4c9c06cd03bce59238f08e3f3"
+      },
+      "matched_pairs": [
+        {
+          "repeat": 1,
+          "B_wall_s": 3.848066699996707,
+          "C_wall_s": 4.100254499993753,
+          "fraction_saving": -0.06553623407755937
+        },
+        {
+          "repeat": 2,
+          "B_wall_s": 3.6560081000061473,
+          "C_wall_s": 3.8501453999924706,
+          "fraction_saving": -0.05310089438423206
+        },
+        {
+          "repeat": 3,
+          "B_wall_s": 3.7626722999993945,
+          "C_wall_s": 4.296586899989052,
+          "fraction_saving": -0.1418977145550898
+        },
+        {
+          "repeat": 4,
+          "B_wall_s": 3.758516799993231,
+          "C_wall_s": 4.227650100001483,
+          "fraction_saving": -0.12481873168934543
+        }
+      ],
+      "median_fraction_saving": -0.0951774828834524,
+      "routes": {
+        "B": {
+          "updated_nodes": [
+            1382,
+            767
+          ],
+          "counters": {
+            "node_pair_visits": 35403,
+            "node_pair_version_visits": 35403,
+            "node_box_tests": 33254,
+            "primitive_box_tests": 327289,
+            "broad_pairs": 61412,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 568,
+            "child_pairs_considered": 35969,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 61412,
+            "hits": 51,
+            "misses": 61361,
+            "exact_predicate_calls": 61361,
+            "exact_coordinate_conversions": 1104498,
+            "entries": 120669
+          },
+          "scheduler": "B",
+          "median_s": {
+            "wall_s": 3.7605945499963127,
+            "cache_and_refit_wall_s": 0.008666049994644709,
+            "traversal_wall_s": 0.21048114999575773,
+            "classify_and_assemble_wall_s": 3.530467199998384
+          }
+        },
+        "C": {
+          "updated_nodes": [
+            1382,
+            767
+          ],
+          "counters": {
+            "node_pair_visits": 22311,
+            "node_pair_version_visits": 35403,
+            "node_box_tests": 26324,
+            "primitive_box_tests": 327289,
+            "broad_pairs": 61412,
+            "envelope_tests": 12331,
+            "envelope_prunes": 3465,
+            "dirty_node_prunes": 180,
+            "child_pairs_considered": 22490,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 9906
+          },
+          "cache": {
+            "requests": 61412,
+            "hits": 51,
+            "misses": 61361,
+            "exact_predicate_calls": 61361,
+            "exact_coordinate_conversions": 1104498,
+            "entries": 120669
+          },
+          "scheduler": "shared_monotone_version_mask",
+          "median_s": {
+            "wall_s": 4.163952299997618,
+            "cache_and_refit_wall_s": 0.008682849998876918,
+            "traversal_wall_s": 0.45288675000483636,
+            "classify_and_assemble_wall_s": 3.7056253499977174
+          }
+        }
+      },
+      "shared_prep_s": {
+        "baseline_complete_wall_s": 3.3878824000130408,
+        "tree_preparation_wall_s": 0.04984619999595452,
+        "marked_shared_preparation_wall_s": 0.017676700008451007
+      },
+      "baseline_broad_pairs": 59308,
+      "memory_before_trials": {
+        "peak_working_set_bytes": 330461184,
+        "working_set_bytes": 310628352
+      },
+      "scope": {
+        "stable_pair_domain_size": 22542255,
+        "total_pair_domain_size": 22919835,
+        "outside_unknown_count": 377580
+      }
+    },
+    "reach_forward": {
+      "receipt": {
+        "path": "private/timings/v1/reach_forward.json",
+        "bytes": 32265,
+        "sha256": "6925a65c4fdb45fd0626f7719c018a774ca3533144e999144a6c8b920c8d5753"
+      },
+      "matched_pairs": [
+        {
+          "repeat": 1,
+          "B_wall_s": 4.434114999996382,
+          "C_wall_s": 4.604507500000182,
+          "fraction_saving": -0.03842762310042451
+        },
+        {
+          "repeat": 2,
+          "B_wall_s": 4.210766499993042,
+          "C_wall_s": 4.228521500001079,
+          "fraction_saving": -0.004216571972838355
+        },
+        {
+          "repeat": 3,
+          "B_wall_s": 3.9960964000056265,
+          "C_wall_s": 4.306408799995552,
+          "fraction_saving": -0.07765388242122698
+        },
+        {
+          "repeat": 4,
+          "B_wall_s": 4.009810599993216,
+          "C_wall_s": 4.2977198000007775,
+          "fraction_saving": -0.07180119679668878
+        }
+      ],
+      "median_fraction_saving": -0.055114409948556646,
+      "routes": {
+        "B": {
+          "updated_nodes": [
+            1423,
+            746
+          ],
+          "counters": {
+            "node_pair_visits": 38161,
+            "node_pair_version_visits": 38161,
+            "node_box_tests": 35992,
+            "primitive_box_tests": 361912,
+            "broad_pairs": 68798,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 646,
+            "child_pairs_considered": 38805,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 68798,
+            "hits": 51,
+            "misses": 68747,
+            "exact_predicate_calls": 68747,
+            "exact_coordinate_conversions": 1237446,
+            "entries": 132740
+          },
+          "scheduler": "B",
+          "median_s": {
+            "wall_s": 4.110288549993129,
+            "cache_and_refit_wall_s": 0.008676549994561356,
+            "traversal_wall_s": 0.21794989999762038,
+            "classify_and_assemble_wall_s": 3.883700999998837
+          }
+        },
+        "C": {
+          "updated_nodes": [
+            1423,
+            746
+          ],
+          "counters": {
+            "node_pair_visits": 24378,
+            "node_pair_version_visits": 38161,
+            "node_box_tests": 28746,
+            "primitive_box_tests": 361912,
+            "broad_pairs": 68798,
+            "envelope_tests": 13042,
+            "envelope_prunes": 3623,
+            "dirty_node_prunes": 250,
+            "child_pairs_considered": 24627,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 10661
+          },
+          "cache": {
+            "requests": 68798,
+            "hits": 51,
+            "misses": 68747,
+            "exact_predicate_calls": 68747,
+            "exact_coordinate_conversions": 1237446,
+            "entries": 132740
+          },
+          "scheduler": "shared_monotone_version_mask",
+          "median_s": {
+            "wall_s": 4.302064299998165,
+            "cache_and_refit_wall_s": 0.008619849999377038,
+            "traversal_wall_s": 0.47726915000384906,
+            "classify_and_assemble_wall_s": 3.8177237499912735
+          }
+        }
+      },
+      "shared_prep_s": {
+        "baseline_complete_wall_s": 5.061611899989657,
+        "tree_preparation_wall_s": 0.07107679999899119,
+        "marked_shared_preparation_wall_s": 0.025359200008097105
+      },
+      "baseline_broad_pairs": 63993,
+      "memory_before_trials": {
+        "peak_working_set_bytes": 399265792,
+        "working_set_bytes": 353910784
+      },
+      "scope": {
+        "stable_pair_domain_size": 22757631,
+        "total_pair_domain_size": 22919835,
+        "outside_unknown_count": 162204
+      }
+    },
+    "single_arms_up": {
+      "receipt": {
+        "path": "private/timings/v1/single_arms_up.json",
+        "bytes": 24365,
+        "sha256": "4ade80b72efd9c763ab795fcab62dfcce35307cd7a03e343d4c17e1d6be84b6c"
+      },
+      "matched_pairs": [
+        {
+          "repeat": 1,
+          "B_wall_s": 2.6052464000094915,
+          "C_wall_s": 2.4209479999990435,
+          "fraction_saving": 0.07074125503437084
+        },
+        {
+          "repeat": 2,
+          "B_wall_s": 2.4194120000029216,
+          "C_wall_s": 2.442311399994651,
+          "fraction_saving": -0.009464861706770755
+        },
+        {
+          "repeat": 3,
+          "B_wall_s": 2.4626112000114517,
+          "C_wall_s": 2.5910959000029834,
+          "fraction_saving": -0.05217417186721728
+        },
+        {
+          "repeat": 4,
+          "B_wall_s": 2.3120410999981686,
+          "C_wall_s": 2.475946300008218,
+          "fraction_saving": -0.07089199236561106
+        }
+      ],
+      "median_fraction_saving": -0.030819516786994017,
+      "routes": {
+        "B": {
+          "updated_nodes": [
+            1382
+          ],
+          "counters": {
+            "node_pair_visits": 22215,
+            "node_pair_version_visits": 22215,
+            "node_box_tests": 20833,
+            "primitive_box_tests": 220921,
+            "broad_pairs": 41522,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 192,
+            "child_pairs_considered": 22406,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 41522,
+            "hits": 0,
+            "misses": 41522,
+            "exact_predicate_calls": 41522,
+            "exact_coordinate_conversions": 747396,
+            "entries": 100830
+          },
+          "scheduler": "B",
+          "median_s": {
+            "wall_s": 2.4410116000071866,
+            "cache_and_refit_wall_s": 0.006281500005570706,
+            "traversal_wall_s": 0.13600975000008475,
+            "classify_and_assemble_wall_s": 2.2938415499957046
+          }
+        },
+        "C": {
+          "updated_nodes": [
+            1382
+          ],
+          "counters": {
+            "node_pair_visits": 22215,
+            "node_pair_version_visits": 22215,
+            "node_box_tests": 20833,
+            "primitive_box_tests": 220921,
+            "broad_pairs": 41522,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 192,
+            "child_pairs_considered": 22406,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 41522,
+            "hits": 0,
+            "misses": 41522,
+            "exact_predicate_calls": 41522,
+            "exact_coordinate_conversions": 747396,
+            "entries": 100830
+          },
+          "scheduler": "single_version_B",
+          "median_s": {
+            "wall_s": 2.4591288500014343,
+            "cache_and_refit_wall_s": 0.005989850003970787,
+            "traversal_wall_s": 0.12729920000128914,
+            "classify_and_assemble_wall_s": 2.3276399000023957
+          }
+        }
+      },
+      "shared_prep_s": {
+        "baseline_complete_wall_s": 3.33967620000476,
+        "tree_preparation_wall_s": 0.03948780000791885,
+        "marked_shared_preparation_wall_s": 0.009864200008451007
+      },
+      "baseline_broad_pairs": 59308,
+      "memory_before_trials": {
+        "peak_working_set_bytes": 417058816,
+        "working_set_bytes": 367263744
+      },
+      "scope": {
+        "stable_pair_domain_size": 22542255,
+        "total_pair_domain_size": 22919835,
+        "outside_unknown_count": 377580
+      }
+    },
+    "high_overlap": {
+      "receipt": {
+        "path": "private/timings/v1/high_overlap.json",
+        "bytes": 45416,
+        "sha256": "41a89edca8b0413fba5fd6f2c0e090973eb3101f54b4c5da44bea7673544037c"
+      },
+      "matched_pairs": [
+        {
+          "repeat": 1,
+          "B_wall_s": 0.38079650000145193,
+          "C_wall_s": 0.3899119999987306,
+          "fraction_saving": -0.023937982616026983
+        },
+        {
+          "repeat": 2,
+          "B_wall_s": 0.37643289999687113,
+          "C_wall_s": 0.37634190000244416,
+          "fraction_saving": 0.0002417429359328637
+        },
+        {
+          "repeat": 3,
+          "B_wall_s": 0.3718328999966616,
+          "C_wall_s": 0.39163990000088234,
+          "fraction_saving": -0.05326855155742966
+        },
+        {
+          "repeat": 4,
+          "B_wall_s": 0.3942687999951886,
+          "C_wall_s": 0.37688499999057967,
+          "fraction_saving": 0.04409123928857944
+        }
+      ],
+      "median_fraction_saving": -0.01184811984004706,
+      "routes": {
+        "B": {
+          "updated_nodes": [
+            112,
+            112,
+            112,
+            112
+          ],
+          "counters": {
+            "node_pair_visits": 6380,
+            "node_pair_version_visits": 6380,
+            "node_box_tests": 5932,
+            "primitive_box_tests": 37988,
+            "broad_pairs": 6496,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 564,
+            "child_pairs_considered": 6940,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "scheduler": "B",
+          "median_s": {
+            "wall_s": 0.37861469999916153,
+            "cache_and_refit_wall_s": 0.0020309500032453798,
+            "traversal_wall_s": 0.03154795000591548,
+            "classify_and_assemble_wall_s": 0.344582249999803
+          }
+        },
+        "C": {
+          "updated_nodes": [
+            112,
+            112,
+            112,
+            112
+          ],
+          "counters": {
+            "node_pair_visits": 1595,
+            "node_pair_version_visits": 6380,
+            "node_box_tests": 4276,
+            "primitive_box_tests": 37988,
+            "broad_pairs": 6496,
+            "envelope_tests": 1483,
+            "envelope_prunes": 414,
+            "dirty_node_prunes": 141,
+            "child_pairs_considered": 1735,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 2220
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "scheduler": "shared_monotone_version_mask",
+          "median_s": {
+            "wall_s": 0.38339849999465514,
+            "cache_and_refit_wall_s": 0.0020433999961824156,
+            "traversal_wall_s": 0.03834745000494877,
+            "classify_and_assemble_wall_s": 0.34300989999610465
+          }
+        }
+      },
+      "shared_prep_s": {
+        "baseline_complete_wall_s": 2.040006399998674,
+        "tree_preparation_wall_s": 0.019231400001444854,
+        "marked_shared_preparation_wall_s": 0.014969900003052317
+      },
+      "baseline_broad_pairs": 31202,
+      "memory_before_trials": {
+        "peak_working_set_bytes": 417058816,
+        "working_set_bytes": 362160128
+      },
+      "scope": {
+        "stable_pair_domain_size": 7386246,
+        "total_pair_domain_size": 7386246,
+        "outside_unknown_count": 0
+      }
+    },
+    "low_overlap": {
+      "receipt": {
+        "path": "private/timings/v1/low_overlap.json",
+        "bytes": 45336,
+        "sha256": "e12c6141a62f0bc833b88fb6afd11f9d17bfaeca0c020af40f28ed56e2a3d7b7"
+      },
+      "matched_pairs": [
+        {
+          "repeat": 1,
+          "B_wall_s": 0.4257231999945361,
+          "C_wall_s": 0.5196447000053013,
+          "fraction_saving": -0.22061635356487638
+        },
+        {
+          "repeat": 2,
+          "B_wall_s": 0.3835611999966204,
+          "C_wall_s": 0.5075565000006463,
+          "fraction_saving": -0.32327383480163907
+        },
+        {
+          "repeat": 3,
+          "B_wall_s": 0.3823389000026509,
+          "C_wall_s": 0.42424259999825153,
+          "fraction_saving": -0.10959831708285524
+        },
+        {
+          "repeat": 4,
+          "B_wall_s": 0.36960970000654925,
+          "C_wall_s": 0.4293245000008028,
+          "fraction_saving": -0.16156177717520792
+        }
+      ],
+      "median_fraction_saving": -0.19108906537004217,
+      "routes": {
+        "B": {
+          "updated_nodes": [
+            73,
+            86,
+            88,
+            103
+          ],
+          "counters": {
+            "node_pair_visits": 5035,
+            "node_pair_version_visits": 5035,
+            "node_box_tests": 4685,
+            "primitive_box_tests": 38266,
+            "broad_pairs": 6496,
+            "envelope_tests": 0,
+            "envelope_prunes": 0,
+            "dirty_node_prunes": 274,
+            "child_pairs_considered": 5305,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 0
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "scheduler": "B",
+          "median_s": {
+            "wall_s": 0.38295004999963567,
+            "cache_and_refit_wall_s": 0.0018598499955260195,
+            "traversal_wall_s": 0.02783705000183545,
+            "classify_and_assemble_wall_s": 0.3535206000015023
+          }
+        },
+        "C": {
+          "updated_nodes": [
+            73,
+            86,
+            88,
+            103
+          ],
+          "counters": {
+            "node_pair_visits": 4905,
+            "node_pair_version_visits": 5035,
+            "node_box_tests": 4585,
+            "primitive_box_tests": 38266,
+            "broad_pairs": 6496,
+            "envelope_tests": 121,
+            "envelope_prunes": 50,
+            "dirty_node_prunes": 236,
+            "child_pairs_considered": 5140,
+            "domain_node_prunes": 0,
+            "cleared_version_bits": 1546
+          },
+          "cache": {
+            "requests": 6496,
+            "hits": 0,
+            "misses": 6496,
+            "exact_predicate_calls": 6496,
+            "exact_coordinate_conversions": 116928,
+            "entries": 37698
+          },
+          "scheduler": "shared_monotone_version_mask",
+          "median_s": {
+            "wall_s": 0.46844050000072457,
+            "cache_and_refit_wall_s": 0.0020261999961803667,
+            "traversal_wall_s": 0.08347959999809973,
+            "classify_and_assemble_wall_s": 0.3808447499977774
+          }
+        }
+      },
+      "shared_prep_s": {
+        "baseline_complete_wall_s": 2.1897123999951873,
+        "tree_preparation_wall_s": 0.01990030000160914,
+        "marked_shared_preparation_wall_s": 0.020903600001474842
+      },
+      "baseline_broad_pairs": 31202,
+      "memory_before_trials": {
+        "peak_working_set_bytes": 417058816,
+        "working_set_bytes": 365436928
+      },
+      "scope": {
+        "stable_pair_domain_size": 7386246,
+        "total_pair_domain_size": 7386246,
+        "outside_unknown_count": 0
+      }
+    }
+  },
+  "isolated_arms_up_process_memory": {
+    "A": {
+      "receipt": {
+        "path": "private/timings/arm_ram_A/arms_up.json",
+        "bytes": 4804,
+        "sha256": "3df2e6b58c557144c77318141fe37d09e3a45ccf6ef7d4fcf66396c60c1f13b2"
+      },
+      "before": {
+        "peak_working_set_bytes": 174620672,
+        "working_set_bytes": 174620672
+      },
+      "after": {
+        "peak_working_set_bytes": 297172992,
+        "working_set_bytes": 297172992
+      },
+      "measured_run_s": 4.341370599999209
+    },
+    "B": {
+      "receipt": {
+        "path": "private/timings/arm_ram_B/arms_up.json",
+        "bytes": 4825,
+        "sha256": "3596a2fee2dcc5dfc10d64ba281d37ec822b4757acb5a2924fa563da18dd5704"
+      },
+      "before": {
+        "peak_working_set_bytes": 174641152,
+        "working_set_bytes": 174641152
+      },
+      "after": {
+        "peak_working_set_bytes": 268029952,
+        "working_set_bytes": 268029952
+      },
+      "measured_run_s": 3.603760700003477
+    },
+    "C": {
+      "receipt": {
+        "path": "private/timings/arm_ram_C/arms_up.json",
+        "bytes": 5117,
+        "sha256": "eda43065d43545dd5c76141a0e62005556d1632408b110573ec3baa59b66aef9"
+      },
+      "before": {
+        "peak_working_set_bytes": 174338048,
+        "working_set_bytes": 174338048
+      },
+      "after": {
+        "peak_working_set_bytes": 267849728,
+        "working_set_bytes": 267849728
+      },
+      "measured_run_s": 3.8463575999921886
+    }
+  }
+}
