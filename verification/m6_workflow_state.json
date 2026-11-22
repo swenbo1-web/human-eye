@@ -23,15 +23,14 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-SHARED-CANDIDATE-TRAVERSAL-022",
+    "id": "M6-PARAMETER-CERTIFICATE-023",
     "status": "dispatched_implementation_active",
-    "dispatch_base": "f8197111a991da97b94e1275f42a344ca06f0222",
-    "contract_commit": "7da1793d9bade35d14bcc6bb43ea757d3bc98f34",
-    "initial_contract_commit": "0b4243f91e6c69f730eb0fd58e201ef7542bf16a",
-    "contract": "docs/M6_SHARED_CANDIDATE_TRAVERSAL_022_TASK.md",
-    "case": "paired_offline_shared_traversal_with_Finch_021_and_Spot_012_nonzero_control",
-    "implementation_turn_id": "01a20411-45ef-7891-af44-c89f0bd9f219",
-    "delivery_root": "verification/m6_shared_candidate_traversal_022/",
+    "dispatch_base": "be7d62f1aa46ab27cd25b059d60badb9bdbc4ff1",
+    "contract_commit": "471aaa57aab67ca7433dd67310d676f8a27e1c65",
+    "contract": "docs/M6_PARAMETER_CERTIFICATE_023_TASK.md",
+    "case": "paired_offline_parameter_certificates_on_actual_Finch_endpoints_and_affine_samples",
+    "implementation_turn_id": "01a20435-5d32-7e92-ae72-197beb96532f",
+    "delivery_root": "verification/m6_parameter_certificate_023/",
     "planning_learning_sync": "pending_connector_unavailable",
     "training": 0,
     "maximum_consumers": 0,
@@ -39,8 +38,8 @@
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "009b6479-ebd6-400c-9b2f-78214a2f0671:5",
-  "last_observed_status": "022 dispatch acknowledged and implementation turn active. Positive control revision sent once. Completion callback triggers independent review.",
+  "last_wait_cursor": "009b6479-ebd6-400c-9b2f-78214a2f0671:8",
+  "last_observed_status": "022 independently closed with B retained; 023 dispatch acknowledged and implementation turn active.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -405,6 +404,14 @@
       "review_doc": "docs/M6_FINCH_SKIN_ATTRIBUTION_021_REVIEW.md",
       "evidence": "verification/m6_finch_skin_attribution_021_review/INDEPENDENT_RESULTS.json",
       "decision": "attribution confirmed; neither treatment qualifies and no successor dispatched"
+    },
+    {
+      "cycle_id": "M6-SHARED-CANDIDATE-TRAVERSAL-022",
+      "commit": "be7d62f1aa46ab27cd25b059d60badb9bdbc4ff1",
+      "review_commit": "471aaa57aab67ca7433dd67310d676f8a27e1c65",
+      "review_doc": "docs/M6_SHARED_CANDIDATE_TRAVERSAL_022_REVIEW.md",
+      "evidence": "verification/m6_shared_candidate_traversal_022_review/INDEPENDENT_RESULTS.json",
+      "decision": "stable-domain equivalence accepted; retain B and stop shared traversal C, dispatch distinct certificate mechanism"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
