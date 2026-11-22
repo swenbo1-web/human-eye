@@ -24,12 +24,12 @@
   },
   "current_cycle": {
     "id": "M6-LOCAL-REFERENCE-016",
-    "status": "blinded_delivery_verified_awaiting_user",
+    "status": "independently_reviewed_closed",
     "dispatch_base": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
     "contract_commit": "8c8c14a5b1da7caa04c9694078b3226f8b7710a8",
     "contract": "docs/M6_LOCAL_REFERENCE_016_TASK.md",
     "appearance_reviewer": "user",
-    "appearance_status": "pending_user_decision",
+    "appearance_status": "user_tie",
     "cost": "two_fresh_sequential_arms_with_shared_cost_once",
     "training": 0,
     "maximum_consumers": 0,
@@ -38,12 +38,14 @@
     "review_index": "verification/m6_local_reference_016/INDEX.json",
     "sealed_evidence_sha256": "c8c8c59d32daa3b8e165e91a8d0d9c43f74706e2a79d06b992e2c81dc1349ea5",
     "public_blobs_verified": 30,
-    "blind_package_files_verified": 4
+    "blind_package_files_verified": 4,
+    "artistic_acceptance": "unassessed",
+    "review_commit": "9c53aeabeb845e56df178e6ecd2976861e9a3a54"
   },
-  "reviewed_plan_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a",
+  "reviewed_plan_commit": "9c53aeabeb845e56df178e6ecd2976861e9a3a54",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:4",
-  "last_observed_status": "016 public blind package and sealed evidence digest verified. No artist choice received. Defer method/time mapping until user votes.",
+  "last_observed_status": "User rated both appearances comparable. Sealed timings and coordinate/pixel differences independently verified. Geometry delivers this case more quickly.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -345,6 +347,16 @@
       "unique_damaged_assets": 1,
       "after_seal_true_support_pass": false,
       "independent_new_Blender": 0
+    },
+    {
+      "cycle_id": "M6-LOCAL-REFERENCE-016",
+      "commit": "e6657be8cc1b5be5558baed0121f2de0c402b15d",
+      "review_commit": "9c53aeabeb845e56df178e6ecd2976861e9a3a54",
+      "review_doc": "docs/M6_LOCAL_REFERENCE_016_REVIEW.md",
+      "evidence": "verification/m6_local_reference_016_review/RESULTS.json",
+      "user_appearance": "tie",
+      "artistic_acceptance": "unassessed",
+      "decision": "only_in_this_case_geometry_faster; no visual evidence to adopt the reference update"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -415,7 +427,7 @@
   },
   "author_progress": {
     "cycle": "M6-LOCAL-REFERENCE-016",
-    "status": "delivered_for_blinded_review"
+    "status": "delivered_and_reviewed"
   },
   "specialization_policy": {
     "status": "user_approved",
@@ -600,7 +612,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "await_human_appearance_judgment_then_reveal_methods_and_audit_timings",
+    "status": "016_closed_no_demonstrated_visual_gain_from_probe_frames",
     "M6_overall_complete": false,
     "new_task_dispatched": false,
     "timer_or_polling": false
@@ -819,16 +831,24 @@
     "next_training_dispatched": false
   },
   "previous_completed_cycle": {
-    "id": "M6-CONSTRAINED-REPAIR-015",
-    "status": "independently_reviewed_closed_damage_quality_failed",
-    "dispatch_base": "d42bd2a8a5f30474236297fe4ec70854031eb5a7",
-    "contract_commit": "f111ab8cbde9c7f6043d39c741b77ede7c5de3dd",
-    "contract": "docs/M6_CONSTRAINED_REPAIR_015_TASK.md",
+    "id": "M6-LOCAL-REFERENCE-016",
+    "status": "independently_reviewed_closed",
+    "dispatch_base": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
+    "contract_commit": "8c8c14a5b1da7caa04c9694078b3226f8b7710a8",
+    "contract": "docs/M6_LOCAL_REFERENCE_016_TASK.md",
+    "appearance_reviewer": "user",
+    "appearance_status": "user_tie",
+    "cost": "two_fresh_sequential_arms_with_shared_cost_once",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 1,
-    "author_commit": "a7b99020713c5fd15d5b19becc787a45fa9939e3",
-    "review_commit": "710d42578e7405b24a288c7d06eb13823a0ec58a"
+    "maximum_new_assets": 0,
+    "author_commit": "e6657be8cc1b5be5558baed0121f2de0c402b15d",
+    "review_index": "verification/m6_local_reference_016/INDEX.json",
+    "sealed_evidence_sha256": "c8c8c59d32daa3b8e165e91a8d0d9c43f74706e2a79d06b992e2c81dc1349ea5",
+    "public_blobs_verified": 30,
+    "blind_package_files_verified": 4,
+    "artistic_acceptance": "unassessed",
+    "review_commit": "9c53aeabeb845e56df178e6ecd2976861e9a3a54"
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
