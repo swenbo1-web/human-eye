@@ -24,21 +24,24 @@
   },
   "current_cycle": {
     "id": "M6-ORBIT-SIGNED-GEOMETRY-019",
-    "status": "dispatched",
+    "status": "independently_reviewed_closed_at_reference_gate",
     "dispatch_base": "c9b9b920a8af845ab0811bc23f4d89e7ca71edb9",
     "contract_commit": "c74fe76f91eb4eb96dea610fc6c48a02fedbe67e",
     "contract": "docs/M6_ORBIT_SIGNED_GEOMETRY_019_TASK.md",
     "appearance_reviewer": "user",
-    "appearance_status": "pending_calibration_and_candidate",
+    "appearance_status": "not_applicable_no_candidate",
     "case": "same_Finch_v22_current_reference_calibration_and_signed_depth",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 0
+    "maximum_new_assets": 0,
+    "author_commit": "995ace4ec97d5c7d5047e4e54a11a9a4c760b313",
+    "review_commit": "dda216ed4197f79eafb61688cdf3ae2ceedfa2ce",
+    "accepted_core_witnesses": 0
   },
-  "reviewed_plan_commit": "0e48a827cc80ba5932cd189d76a1b9a2b4fb00cf",
+  "reviewed_plan_commit": "dda216ed4197f79eafb61688cdf3ae2ceedfa2ce",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:4",
-  "last_observed_status": "019 accepted. Fixed calibration, signed depth and local gradient constraint; await one saved candidate or a specific stop outcome.",
+  "last_observed_status": "019 confirmed 0/2 independent core correspondences. Landmark-plane global residual decreased, eye-only 3D residual stayed roughly flat, central frontmost layer ambiguity flips sign. Real solve not run.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -372,6 +375,17 @@
       "nonzero_deliveries": 0,
       "appearance_scope": "no comparison because both exactly match initial",
       "decision": "halt workflow performance comparison pending a visibly useful candidate"
+    },
+    {
+      "cycle_id": "M6-ORBIT-SIGNED-GEOMETRY-019",
+      "commit": "995ace4ec97d5c7d5047e4e54a11a9a4c760b313",
+      "review_commit": "dda216ed4197f79eafb61688cdf3ae2ceedfa2ce",
+      "review_doc": "docs/M6_ORBIT_SIGNED_GEOMETRY_019_REVIEW.md",
+      "evidence": "verification/m6_orbit_signed_geometry_019_review/RESULTS.json",
+      "core_witnesses": 0,
+      "required_core_witnesses": 2,
+      "real_case_solves": 0,
+      "decision": "reference failure on fixed evidence; synthetic geometry prototype only"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -442,7 +456,7 @@
   },
   "author_progress": {
     "cycle": "M6-ORBIT-SIGNED-GEOMETRY-019",
-    "status": "dispatch_accepted"
+    "status": "delivered_and_reviewed"
   },
   "specialization_policy": {
     "status": "user_approved",
@@ -627,9 +641,9 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "await_019_callback_then_independently_review_geometry_and_present_if_viable",
+    "status": "019_closed_await_new_same_layer_reference_or_human_correspondence",
     "M6_overall_complete": false,
-    "new_task_dispatched": true,
+    "new_task_dispatched": false,
     "timer_or_polling": false
   },
   "objective_closure_notice": {
@@ -846,19 +860,20 @@
     "next_training_dispatched": false
   },
   "previous_completed_cycle": {
-    "id": "M6-ORBIT-WORKFLOW-018",
-    "status": "independently_reviewed_closed_zero_repairs",
-    "dispatch_base": "7cd3554c6cd2ca580d722b6b88b1098691767190",
-    "contract_commit": "98a0fa8725e9e3aff93a1c69ed02567072a9cd71",
-    "contract": "docs/M6_ORBIT_WORKFLOW_018_TASK.md",
+    "id": "M6-ORBIT-SIGNED-GEOMETRY-019",
+    "status": "independently_reviewed_closed_at_reference_gate",
+    "dispatch_base": "c9b9b920a8af845ab0811bc23f4d89e7ca71edb9",
+    "contract_commit": "c74fe76f91eb4eb96dea610fc6c48a02fedbe67e",
+    "contract": "docs/M6_ORBIT_SIGNED_GEOMETRY_019_TASK.md",
     "appearance_reviewer": "user",
-    "appearance_status": "not_applicable_identical_to_initial",
-    "case": "Finch_v22_real_right_orbit_with_current_left_orbit_reference",
+    "appearance_status": "not_applicable_no_candidate",
+    "case": "same_Finch_v22_current_reference_calibration_and_signed_depth",
     "training": 0,
-    "maximum_consumers": 2,
-    "maximum_new_assets": 1,
-    "author_commit": "c9b9b920a8af845ab0811bc23f4d89e7ca71edb9",
-    "review_commit": "0e48a827cc80ba5932cd189d76a1b9a2b4fb00cf"
+    "maximum_consumers": 0,
+    "maximum_new_assets": 0,
+    "author_commit": "995ace4ec97d5c7d5047e4e54a11a9a4c760b313",
+    "review_commit": "dda216ed4197f79eafb61688cdf3ae2ceedfa2ce",
+    "accepted_core_witnesses": 0
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
