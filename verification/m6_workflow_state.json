@@ -24,21 +24,26 @@
   },
   "current_cycle": {
     "id": "M6-FINCH-SKIN-ATTRIBUTION-021",
-    "status": "dispatched_implementation_active",
+    "status": "independently_reviewed_attribution_pass_candidate_fail",
     "dispatch_base": "5f61ec79c0976edbaae50c7594da91e48f9ddcc6",
     "contract_commit": "e9b06e51ac62e43102f088699107aa1a3767b942",
     "contract": "docs/M6_FINCH_SKIN_ATTRIBUTION_021_TASK.md",
     "case": "historical_Finch_shoulder_and_sleeve_skin_weight_attribution",
     "implementation_turn_id": "01a20358-9154-7b73-a1fe-8f06615d5b95",
     "delivery_root": "verification/m6_finch_skin_attribution_021/",
+    "author_commit": "f8197111a991da97b94e1275f42a344ca06f0222",
+    "review_doc": "docs/M6_FINCH_SKIN_ATTRIBUTION_021_REVIEW.md",
+    "qualifying_candidates": 0,
+    "tested_candidates": 2,
+    "decision": "close the weight candidate trial; no solver or consumer trial",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "009b6479-ebd6-400c-9b2f-78214a2f0671:2",
-  "last_observed_status": "021 dispatch acknowledged and implementation turn active. Completion callback triggers independent review.",
+  "last_wait_cursor": "009b6479-ebd6-400c-9b2f-78214a2f0671:3",
+  "last_observed_status": "021 completion callback reviewed. Local weighting changed measured strain, but both tested treatments added proper crossings in the target and held-out pose.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -396,6 +401,13 @@
       "user_confirmation_scope": "frontal_to_oblique_main_layer",
       "user_left_right_correspondences": "approximate_regions_only; pointwise_unconfirmed",
       "user_thin_layers_visually_discriminated": false
+    },
+    {
+      "cycle_id": "M6-FINCH-SKIN-ATTRIBUTION-021",
+      "commit": "f8197111a991da97b94e1275f42a344ca06f0222",
+      "review_doc": "docs/M6_FINCH_SKIN_ATTRIBUTION_021_REVIEW.md",
+      "evidence": "verification/m6_finch_skin_attribution_021_review/INDEPENDENT_RESULTS.json",
+      "decision": "attribution confirmed; neither treatment qualifies and no successor dispatched"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
