@@ -29,7 +29,7 @@
     "contract_commit": "85ca6c33152253f407e6e2c9f778540717271286",
     "contract": "docs/M6_ORBIT_LAYER_WITNESS_020_TASK.md",
     "case": "same_Finch_v22_read_only_layer_and_landmark_evidence",
-    "appearance_status": "user_same_part_response_received",
+    "appearance_status": "user_confirms_same_site_across_main_layer_views",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0,
@@ -45,14 +45,16 @@
     },
     "independently_confirmed_correspondences": 0,
     "user_correspondence_verbatim": "同一部位",
-    "user_correspondence_scope": "not separately specified; A and B assessed for read-only geometry",
+    "user_correspondence_scope": "cross-view only: frontal and oblique panels in main-layer-only column",
     "accepted_stable_depth_witnesses": 0,
-    "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5"
+    "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
+    "user_cross_view_confirmation": true,
+    "user_left_right_correspondences": "unconfirmed"
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:4",
-  "last_observed_status": "020 user supplied visual equivalence. On frozen main layer, A centers agree but uncertainty overlaps zero in 018 frame; B centers reverse between two unaccepted planes. No stable signed target.",
+  "last_observed_status": "020 corrected: user confirmed same place across frontal and oblique main-layer views. Left-right equivalence remains unconfirmed; geometry-only depth diagnostic remains ambiguous.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -406,7 +408,9 @@
       "evidence": "verification/m6_orbit_layer_witness_020_review/DEPTH_CHECK.json",
       "geometry_writes": 0,
       "accepted_stable_depth_witnesses": 0,
-      "decision": "record user visual response; the frozen geometry remains ambiguous about the displacement"
+      "decision": "record cross-view localization confirmation; cross-side correspondence and signed depth remain open",
+      "user_confirmation_scope": "frontal_to_oblique_main_layer",
+      "user_left_right_correspondences": "unconfirmed"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -662,7 +666,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "020_closed_until_local_reference_can_resolve_depth",
+    "status": "020_closed_until_left_right_correspondence_and_stable_depth_are_resolved",
     "M6_overall_complete": false,
     "new_task_dispatched": false,
     "timer_or_polling": false
@@ -887,7 +891,7 @@
     "contract_commit": "85ca6c33152253f407e6e2c9f778540717271286",
     "contract": "docs/M6_ORBIT_LAYER_WITNESS_020_TASK.md",
     "case": "same_Finch_v22_read_only_layer_and_landmark_evidence",
-    "appearance_status": "user_same_part_response_received",
+    "appearance_status": "user_confirms_same_site_across_main_layer_views",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0,
@@ -903,9 +907,11 @@
     },
     "independently_confirmed_correspondences": 0,
     "user_correspondence_verbatim": "同一部位",
-    "user_correspondence_scope": "not separately specified; A and B assessed for read-only geometry",
+    "user_correspondence_scope": "cross-view only: frontal and oblique panels in main-layer-only column",
     "accepted_stable_depth_witnesses": 0,
-    "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5"
+    "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
+    "user_cross_view_confirmation": true,
+    "user_left_right_correspondences": "unconfirmed"
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
