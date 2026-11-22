@@ -24,12 +24,12 @@
   },
   "current_cycle": {
     "id": "M6-ORBIT-LAYER-WITNESS-020",
-    "status": "layer_evidence_verified_awaiting_user",
+    "status": "independently_reviewed_closed_no_stable_depth_target",
     "dispatch_base": "995ace4ec97d5c7d5047e4e54a11a9a4c760b313",
     "contract_commit": "85ca6c33152253f407e6e2c9f778540717271286",
     "contract": "docs/M6_ORBIT_LAYER_WITNESS_020_TASK.md",
     "case": "same_Finch_v22_read_only_layer_and_landmark_evidence",
-    "appearance_status": "pending_correspondence_confirmation",
+    "appearance_status": "user_same_part_response_received",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0,
@@ -43,12 +43,16 @@
       "A": "both_main_points_behind_thin_layer",
       "B": "main_layer_is_geometrically_frontmost"
     },
-    "independently_confirmed_correspondences": 0
+    "independently_confirmed_correspondences": 0,
+    "user_correspondence_verbatim": "同一部位",
+    "user_correspondence_scope": "not separately specified; A and B assessed for read-only geometry",
+    "accepted_stable_depth_witnesses": 0,
+    "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5"
   },
-  "reviewed_plan_commit": "dda216ed4197f79eafb61688cdf3ae2ceedfa2ce",
+  "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "475b0e70-490d-467b-8b61-2dfe15457962:4",
-  "last_observed_status": "020 displays exposed the main layer. Independent ray recalculation confirms geometrically occluded A and frontmost B in both views. A/B semantic equivalence awaits user.",
+  "last_observed_status": "020 user supplied visual equivalence. On frozen main layer, A centers agree but uncertainty overlaps zero in 018 frame; B centers reverse between two unaccepted planes. No stable signed target.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -393,6 +397,16 @@
       "required_core_witnesses": 2,
       "real_case_solves": 0,
       "decision": "reference failure on fixed evidence; synthetic geometry prototype only"
+    },
+    {
+      "cycle_id": "M6-ORBIT-LAYER-WITNESS-020",
+      "commit": "5f61ec79c0976edbaae50c7594da91e48f9ddcc6",
+      "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
+      "review_doc": "docs/M6_ORBIT_LAYER_WITNESS_020_REVIEW.md",
+      "evidence": "verification/m6_orbit_layer_witness_020_review/DEPTH_CHECK.json",
+      "geometry_writes": 0,
+      "accepted_stable_depth_witnesses": 0,
+      "decision": "record user visual response; the frozen geometry remains ambiguous about the displacement"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
@@ -463,7 +477,7 @@
   },
   "author_progress": {
     "cycle": "M6-ORBIT-LAYER-WITNESS-020",
-    "status": "delivered_for_correspondence_review"
+    "status": "delivered_and_reviewed"
   },
   "specialization_policy": {
     "status": "user_approved",
@@ -648,7 +662,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "await_020_user_A_B_correspondence_or_corrected_points",
+    "status": "020_closed_until_local_reference_can_resolve_depth",
     "M6_overall_complete": false,
     "new_task_dispatched": false,
     "timer_or_polling": false
@@ -867,20 +881,31 @@
     "next_training_dispatched": false
   },
   "previous_completed_cycle": {
-    "id": "M6-ORBIT-SIGNED-GEOMETRY-019",
-    "status": "independently_reviewed_closed_at_reference_gate",
-    "dispatch_base": "c9b9b920a8af845ab0811bc23f4d89e7ca71edb9",
-    "contract_commit": "c74fe76f91eb4eb96dea610fc6c48a02fedbe67e",
-    "contract": "docs/M6_ORBIT_SIGNED_GEOMETRY_019_TASK.md",
-    "appearance_reviewer": "user",
-    "appearance_status": "not_applicable_no_candidate",
-    "case": "same_Finch_v22_current_reference_calibration_and_signed_depth",
+    "id": "M6-ORBIT-LAYER-WITNESS-020",
+    "status": "independently_reviewed_closed_no_stable_depth_target",
+    "dispatch_base": "995ace4ec97d5c7d5047e4e54a11a9a4c760b313",
+    "contract_commit": "85ca6c33152253f407e6e2c9f778540717271286",
+    "contract": "docs/M6_ORBIT_LAYER_WITNESS_020_TASK.md",
+    "case": "same_Finch_v22_read_only_layer_and_landmark_evidence",
+    "appearance_status": "user_same_part_response_received",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0,
-    "author_commit": "995ace4ec97d5c7d5047e4e54a11a9a4c760b313",
-    "review_commit": "dda216ed4197f79eafb61688cdf3ae2ceedfa2ce",
-    "accepted_core_witnesses": 0
+    "author_commit": "5f61ec79c0976edbaae50c7594da91e48f9ddcc6",
+    "review_index": "verification/m6_orbit_layer_witness_020/INDEX.json",
+    "sealed_evidence_sha256": "06bf78d319657e0082208f20ada9fe6a95523d1f8ad6142f03d63764b2285d2a",
+    "public_blobs_verified": 10,
+    "inventory_verified": 51,
+    "main_witness_rays_verified": 8,
+    "layers_verified": {
+      "A": "both_main_points_behind_thin_layer",
+      "B": "main_layer_is_geometrically_frontmost"
+    },
+    "independently_confirmed_correspondences": 0,
+    "user_correspondence_verbatim": "同一部位",
+    "user_correspondence_scope": "not separately specified; A and B assessed for read-only geometry",
+    "accepted_stable_depth_witnesses": 0,
+    "review_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5"
   },
   "task_perception_dispatch": {
     "cycle_id": "M6-TASK-PERCEPTION-001",
