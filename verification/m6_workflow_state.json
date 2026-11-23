@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M3-BVH-WORK-CREDIT-INTEGRATION-032",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_private_pass_release_decision_pending",
     "dispatch_base": "ba79e2f1ca79f4651a3acaef90988fef9a1a9fc6",
     "contract_commit": "5b144ba3e6cff576d777b8d69783dd42c8d7edbd",
     "contract": "docs/M3_BVH_WORK_CREDIT_032_TASK.md",
@@ -34,9 +34,12 @@
     "implementation_host_id": "local",
     "implementation_thread_id": "01a1afc7-b09d-7272-be04-53b3e76ee71c",
     "implementation_turn_id": "01a2081c-26e0-78d0-b0e8-254b888f338c",
-    "implementation_wait_cursor": "d6f08ecb-eede-4c1f-b5ec-c6ec63c4bf13:1",
-    "next_eligibility": "verify isolated release, fixed candidate kernel, managed launcher, mixed entry correctness and measured cost before any official release decision",
-    "planning_learning_task": "f03706eb-e0df-494f-82a2-a551449cfa57",
+    "implementation_wait_cursor": "d6f08ecb-eede-4c1f-b5ec-c6ec63c4bf13:2",
+    "delivery_root": "C:/Users/Administrator/.codex/visualizations/2026/11/06/01a1afc7-b09d-7272-be04-53b3e76ee71c/m3-bvh-work-credit-032/candidate_source/verification/m3_bvh_work_credit_integration_032/",
+    "candidate_commit": "654c1f692462989e3edb8552d943927b0149251f",
+    "evidence_commit": "6bda5e36e76e1120ccb6a3d1cc2fce3290eb34c5",
+    "next_eligibility": "if an explicit release objective is selected, qualify the real scale.opt.r1 to b32g release delta with current state and actual rollback before activation",
+    "planning_learning_task": "26450729-0d2d-4ff1-9fe9-f34c37820cb2",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0
@@ -44,8 +47,8 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:23",
-  "last_observed_status": "031 independently accepted. Candidate bytes frozen and 032 accepted by the existing M3 implementation chat. Wait for its completion callback only.",
-  "pending_followup": true,
+  "last_observed_status": "032 independently passed private integration. BVH tuning and M6 to M3 handoff closed. Official scale.opt.r1 is a different runtime, so no production migration or new dispatch pending.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -488,6 +491,14 @@
       "review_doc": "docs/M6_BVH_WORK_CREDIT_031_REVIEW.md",
       "evidence": "verification/m6_bvh_work_credit_031/EVIDENCE.json@4dd499edec4fceceadd13d4fe3ecfef144008bb5",
       "decision": "accept G work and narrow-budget argument and 36.36%/71.26% measured warm gains; freeze algorithm and hand over isolated release qualification to M3"
+    },
+    {
+      "cycle_id": "M3-BVH-WORK-CREDIT-INTEGRATION-032",
+      "commit": "6bda5e36e76e1120ccb6a3d1cc2fce3290eb34c5",
+      "candidate_commit": "654c1f692462989e3edb8552d943927b0149251f",
+      "review_doc": "docs/M3_BVH_WORK_CREDIT_032_REVIEW.md",
+      "evidence": "C:/Users/Administrator/.codex/visualizations/2026/11/06/01a1afc7-b09d-7272-be04-53b3e76ee71c/m3-bvh-work-credit-032/candidate_source/verification/m3_bvh_work_credit_integration_032/EVIDENCE.json",
+      "decision": "private release passed 80 real tools and verified bare managed entry smoke; 35.79% heavy warm gain. Do not promote over actual scale.opt.r1 absent release-delta acceptance and current rollback target. Close BVH research cycle."
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
