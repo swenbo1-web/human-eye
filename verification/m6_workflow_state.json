@@ -23,25 +23,28 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-BVH-WORK-CREDIT-031",
+    "id": "M3-BVH-WORK-CREDIT-INTEGRATION-032",
     "status": "implementation_active_awaiting_callback",
-    "dispatch_base": "0929b341e67f30d6a2c71e920e948009a511fc26",
-    "contract_commit": "e1c115a8eae6a6d5ad6742c7e498bb9bc49f6c17",
-    "contract": "docs/M6_BVH_WORK_CREDIT_031_TASK.md",
-    "case": "exact_queue_key_reuse_pays_for_witness_projection_under_same_work_limit",
+    "dispatch_base": "ba79e2f1ca79f4651a3acaef90988fef9a1a9fc6",
+    "contract_commit": "5b144ba3e6cff576d777b8d69783dd42c8d7edbd",
+    "contract": "docs/M3_BVH_WORK_CREDIT_032_TASK.md",
+    "case": "fixed_work_credit_candidate_qualification_on_managed_M3_launcher_and_public_geometry_queries",
+    "source_delivery_commit": "4dd499edec4fceceadd13d4fe3ecfef144008bb5",
     "isolated_product_commit": "ba79e2f1ca79f4651a3acaef90988fef9a1a9fc6",
-    "implementation_turn_id": "01a207f4-b901-7433-8215-57bd38172d25",
-    "delivery_root": "verification/m6_bvh_work_credit_031/",
-    "next_eligibility": "verify nonnegative work credit, both original-limit regressions, same-entry heavy gains and an isolated M3 asset holdout",
-    "planning_learning_task": "da2c367c-eafc-41ca-a96e-025dabed3544",
+    "implementation_host_id": "local",
+    "implementation_thread_id": "01a1afc7-b09d-7272-be04-53b3e76ee71c",
+    "implementation_turn_id": "01a2081c-26e0-78d0-b0e8-254b888f338c",
+    "implementation_wait_cursor": "d6f08ecb-eede-4c1f-b5ec-c6ec63c4bf13:1",
+    "next_eligibility": "verify isolated release, fixed candidate kernel, managed launcher, mixed entry correctness and measured cost before any official release decision",
+    "planning_learning_task": "f03706eb-e0df-494f-82a2-a551449cfa57",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 1
+    "maximum_new_assets": 0
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:22",
-  "last_observed_status": "030 field qualification independently verified; two new original-limit regressions reproduced. Work-credit prototype restores both; 031 accepted and active, completion callback requested.",
+  "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:23",
+  "last_observed_status": "031 independently accepted. Candidate bytes frozen and 032 accepted by the existing M3 implementation chat. Wait for its completion callback only.",
   "pending_followup": true,
   "reviewed_deliveries": [
     {
@@ -477,6 +480,14 @@
       "review_doc": "docs/M6_BVH_PROJECTION_YIELD_030_REVIEW.md",
       "evidence": "verification/m6_bvh_projection_yield_030/EVIDENCE.json@0929b341e67f30d6a2c71e920e948009a511fc26",
       "decision": "accept bounded 030 result and measured 53.16%/71.07% gains; independently reproduced two new original-cap regressions, seed next prototype with provably removed base work"
+    },
+    {
+      "cycle_id": "M6-BVH-WORK-CREDIT-031",
+      "commit": "4dd499edec4fceceadd13d4fe3ecfef144008bb5",
+      "review_commit": "5b144ba3e6cff576d777b8d69783dd42c8d7edbd",
+      "review_doc": "docs/M6_BVH_WORK_CREDIT_031_REVIEW.md",
+      "evidence": "verification/m6_bvh_work_credit_031/EVIDENCE.json@4dd499edec4fceceadd13d4fe3ecfef144008bb5",
+      "decision": "accept G work and narrow-budget argument and 36.36%/71.26% measured warm gains; freeze algorithm and hand over isolated release qualification to M3"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
