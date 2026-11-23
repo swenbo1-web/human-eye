@@ -1,0 +1,94 @@
+--- a/human_eye_plugin/surface_proximity.py
++++ b/human_eye_plugin/surface_proximity.py
+@@ -943,3 +943,8 @@
+                     and spatial.get('measurement_valid') is True,
+                 surface=surface, spatial=spatial, closed=closed,
+                 budget_stopped=budget_stopped, stop_reason=stop_reason)
++
++
++# Shared optional qualification instrumentation; disabled in lean runtime.
++from ._qualification_trace import install_kernel as _install_qualification_kernel
++_install_qualification_kernel(globals())
+--- a/human_eye_plugin/_qualification_trace.py
++++ b/human_eye_plugin/_qualification_trace.py
+@@ -0,0 +1,80 @@
++"""Shared optional 024 kernel timing; no filesystem or semantic budget hooks."""
++from contextlib import contextmanager
++from contextvars import ContextVar
++from functools import wraps
++import os
++import time
++from .telemetry import span
++
++_ROWS = ContextVar('qualification_024_rows', default=None)
++_MEASURE = ContextVar('qualification_024_measure', default=None)
++
++@contextmanager
++def kernel_trace():
++    rows = []
++    token = _ROWS.set(rows)
++    try:
++        yield rows
++    finally:
++        _ROWS.reset(token)
++
++def _phase(function, name):
++    @wraps(function)
++    def observed(*args, **kwargs):
++        state = _MEASURE.get()
++        if state is None:
++            return function(*args, **kwargs)
++        started = time.perf_counter_ns()
++        if name == 'linear': state['path'] = 'linear'
++        if name == 'queue': state['path'] = 'dual_tree'
++        try:
++            return function(*args, **kwargs)
++        finally:
++            ended = time.perf_counter_ns()
++            row = state['phases'].setdefault(name, dict(calls=0, duration_ns=0, first_start_ns=started, last_end_ns=ended))
++            row['calls'] += 1
++            row['duration_ns'] += ended - started
++            row['last_end_ns'] = ended
++    return observed
++
++def install_kernel(namespace):
++    if os.environ.get('HUMAN_EYE_024_KERNEL_TRACE') != '1':
++        return
++    for function, phase in (
++        ('_admit','admission'),('_integer_frame','integer_prepare'),('_distance_roots','tree_build'),
++        ('_source_min_index','source_min_index'),('_nearest_tree','queue'),('_nearest_linear','linear'),
++        ('_nearest_pair','exact_triangle'),('_rounded_distance','round_distance'),
++        ('_publish_points','publish_points'),('_witness_triangle_provenance','publish_provenance')):
++        if function in namespace:
++            namespace[function] = _phase(namespace[function],phase)
++    original = namespace['measure_surface_proximity']
++    @wraps(original)
++    def measured(*args, **kwargs):
++        rows = _ROWS.get()
++        if rows is None:
++            return original(*args, **kwargs)
++        state = dict(path='not_reached', phases={}, started_ns=time.perf_counter_ns())
++        cpu = time.process_time_ns()
++        token = _MEASURE.set(state)
++        result = None
++        try:
++            with span('qualification024.surface_kernel', source_name='kernel', kind='cpu'):
++                result = original(*args, **kwargs)
++            return result
++        except BaseException as error:
++            state['exception_type'] = type(error).__name__
++            raise
++        finally:
++            state['ended_ns'] = time.perf_counter_ns()
++            state['wall_ns'] = state['ended_ns'] - state['started_ns']
++            state['CPU_ns'] = time.process_time_ns() - cpu
++            if isinstance(result,dict):
++                state['work'] = dict(result.get('work',{}))
++                state['measurement_valid'] = result.get('measurement_valid')
++                state['reason'] = result.get('reason')
++                if state['work'].get('zero_witness_reused'):
++                    state['path'] = 'boundary_zero'
++            state['timing_semantics'] = 'inclusive nested phases; never sum nested timings'
++            rows.append(state)
++            _MEASURE.reset(token)
++    namespace['measure_surface_proximity'] = measured

@@ -1,0 +1,75 @@
+--- a/human_eye_plugin/surface_proximity.py
++++ b/human_eye_plugin/surface_proximity.py
+@@ -467,7 +467,41 @@
+     return _scratch(sum(gap*gap for gap in gaps))
+ 
+ 
+-def _nearest_tree(prepared, roots, budget, witness_pair=None):
++def _source_min_index(roots, budget, trees=None):
++    """Minimum original input face row, with the retained tree's lifetime."""
++    retained = None if trees is None else trees.get('_source_min_index')
++    if (type(retained) is dict and len(retained.get('roots', ())) == 2
++            and all(a is b for a, b in zip(retained['roots'], roots))):
++        budget.counts['source_min_index_reused'] = True
++        budget.counts['source_min_index_entries'] = len(retained['minimum'])
++        return retained['minimum']
++    minimum = {}
++    def visit(node):
++        identity = id(node)
++        if identity in minimum:
++            return minimum[identity]
++        budget.consume(1, 'source_min_index')
++        budget.counts['source_min_index_nodes'] = budget.counts.get('source_min_index_nodes', 0) + 1
++        if node[3] is not None:
++            budget.consume(len(node[3]), 'source_min_leaf_indices')
++            budget.counts['source_min_leaf_indices'] = budget.counts.get('source_min_leaf_indices', 0) + len(node[3])
++            value = min(node[3])
++        else:
++            value = min(visit(node[4]), visit(node[5]))
++        minimum[identity] = value
++        return value
++    for root in roots:
++        visit(root)
++    budget.counts['source_min_index_reused'] = False
++    budget.counts['source_min_index_entries'] = len(minimum)
++    if trees is not None:
++        trees['_source_min_index'] = dict(roots=tuple(roots), minimum=minimum)
++    return minimum
++
++
++def _nearest_tree(prepared, roots, budget, witness_pair=None, *, minimum_source=None):
++    if minimum_source is None:
++        minimum_source = _source_min_index(roots, budget)
+     largest_span = max(max(a, b)-min(c, d) for a,b,c,d in
+         zip(roots[0][1], roots[1][1], roots[0][0], roots[1][0]))
+     # One common priority scale protects extreme inputs. Safe pruning below
+@@ -479,13 +513,14 @@
+         nonlocal serial
+         key = _queue_distance(left, right, shift, budget)
+         budget.tick('queue_pushes')
+-        heapq.heappush(pending, (key, serial, left, right))
++        first_pair = (minimum_source[id(left)], minimum_source[id(right)])
++        heapq.heappush(pending, (key, first_pair, serial, left, right))
+         serial += 1
+     push(*roots)
+     best = best_pair = None
+     while pending:
+         budget.tick('node_pair_visits')
+-        _, _, left, right = heapq.heappop(pending)
++        _, first_pair, _, left, right = heapq.heappop(pending)
+         if best is not None:
+             budget.tick('aabb_bound_tests')
+             if _aabb_exceeds_best(zip(left[0], left[1]), zip(right[0], right[1]), best):
+@@ -537,7 +572,11 @@
+         budget.counts['shared_trees'] = True
+         if prepared_holder is not None:
+             prepared_holder['trees'] = prepared_trees
+-    return _nearest_tree(prepared, roots, budget, witness_pair)
++    trees = prepared_trees
++    if trees is None and prepared_holder is not None:
++        trees = prepared_holder.get('trees')
++    minimum_source = _source_min_index(roots, budget, trees)
++    return _nearest_tree(prepared, roots, budget, witness_pair, minimum_source=minimum_source)
+ 
+ 
+ def _witness(descriptor):
