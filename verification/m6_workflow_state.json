@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-BOUNDED-SURFACE-SCAN-LIVE-028",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_closed_keep_A",
     "dispatch_base": "ff4b928fc36b3f999977e64be2871fc73e7e3d6f",
     "contract_commit": "60e898b764a14a922ca00ec7c245b9d309fa2842",
     "contract": "docs/M6_BOUNDED_SURFACE_SCAN_LIVE_028_TASK.md",
@@ -32,17 +32,20 @@
     "isolated_product_commit": "ba79e2f1ca79f4651a3acaef90988fef9a1a9fc6",
     "implementation_turn_id": "01a20768-7272-7470-80cd-611ec8e7b463",
     "delivery_root": "verification/m6_bounded_surface_scan_live_028/",
-    "next_eligibility": "independently verify isolated live correctness, exact identity, and complete lifecycle before a release or holdout decision",
-    "planning_learning_task": "d090b3f7-5135-46f6-a759-c8e1853561f7",
+    "author_commit": "42ea25deade1850b2d1a81f495d20f426b3d7e58",
+    "review_commit": "8e5ca2140d21bb5dcc169dc4be4037338e0c6013",
+    "review_doc": "docs/M6_BOUNDED_SURFACE_SCAN_LIVE_028_REVIEW.md",
+    "next_eligibility": "an independent complete scan task or a measured repeated distinct closed-box workload with material whole-request selection cost",
+    "planning_learning_task": "132fab0f-2c15-48f0-974c-71e4e0dbce0f",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:14",
-  "last_observed_status": "027 independently accepted offline; 028 dispatch accepted and active. Completion callback requested.",
-  "pending_followup": true,
+  "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:16",
+  "last_observed_status": "028 independently reviewed and closed. Same-scene correctness passed; lifecycle gain 9.79194 percent below fixed 10 percent. No follow-up dispatched.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -453,6 +456,14 @@
       "review_doc": "docs/M6_BOUNDED_SURFACE_SCAN_027_REVIEW.md",
       "evidence": "verification/m6_bounded_surface_scan_027/EVIDENCE.json@ff4b928fc36b3f999977e64be2871fc73e7e3d6f",
       "decision": "bounded initial threshold passes isolated replay efficiency gate, proceed to a same-scene owned Blender comparison"
+    },
+    {
+      "cycle_id": "M6-BOUNDED-SURFACE-SCAN-LIVE-028",
+      "commit": "42ea25deade1850b2d1a81f495d20f426b3d7e58",
+      "review_commit": "8e5ca2140d21bb5dcc169dc4be4037338e0c6013",
+      "review_doc": "docs/M6_BOUNDED_SURFACE_SCAN_LIVE_028_REVIEW.md",
+      "evidence": "verification/m6_bounded_surface_scan_live_028/EVIDENCE.json@42ea25deade1850b2d1a81f495d20f426b3d7e58",
+      "decision": "accept correctness and measured request benefit on one live scene, retain A because complete lifecycle missed fixed gate"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
