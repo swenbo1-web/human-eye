@@ -1,0 +1,45 @@
+--- a/human_eye_plugin/surface_proximity.py
++++ b/human_eye_plugin/surface_proximity.py
+@@ -681,6 +681,9 @@
+     best = best_pair = None
+     completed_exact = 0
+     projection = None
++    projection_disabled = False
++    projection_yield_baseline = None
++    projection_had_yield = False
+     while pending:
+         budget.tick('node_pair_visits')
+         _, _, left, right = heapq.heappop(pending)
+@@ -706,7 +709,7 @@
+                             budget.counts['plane_pruned_pairs'] += 1
+                             continue
+                     if (completed_exact >= WITNESS_PROJECTION_AFTER_COMPLETED
+-                            and best is not None and best[0] > 0):
++                            and not projection_disabled and best is not None and best[0] > 0):
+                         if projection is None:
+                             optional = _wp_optional_allowance(budget, WITNESS_PROJECTION_FIRST_ALLOWANCE)
+                             if optional:
+@@ -715,8 +718,21 @@
+                             optional = False
+                         else:
+                             optional = _wp_optional_allowance(budget, WITNESS_PROJECTION_TEST_ALLOWANCE)
+-                        if optional and projection is not False and projection.prunes(i, j, a, b, budget):
+-                            continue
++                        if optional and projection is not False:
++                            if projection_yield_baseline is None:
++                                projection_yield_baseline = (budget.counts.get('witness_projection_tests', 0),
++                                    budget.counts.get('witness_projection_pruned_pairs', 0))
++                            if projection.prunes(i, j, a, b, budget):
++                                projection_had_yield = True
++                                continue
++                            if not projection_had_yield:
++                                query_tests = budget.counts['witness_projection_tests'] - projection_yield_baseline[0]
++                                query_prunes = budget.counts.get('witness_projection_pruned_pairs', 0) - projection_yield_baseline[1]
++                                if query_tests >= 32 and query_prunes == 0:
++                                    projection_disabled = True
++                                    projection = None
++                                    budget.counts['witness_projection_no_yield_stops'] = 1
++                                    budget.counts['witness_projection_no_yield_stop_tests'] = query_tests
+                     pair = (i,j)
+                     candidate = _nearest_pair(a,b,None if best_pair is None or pair < best_pair else best,
+                                               budget,planes)
