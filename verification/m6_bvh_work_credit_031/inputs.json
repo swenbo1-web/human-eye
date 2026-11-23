@@ -1,0 +1,755 @@
+{
+  "Blender": 0,
+  "candidate_solver_calls": 0,
+  "case_order": [
+    "m3_untuned",
+    "m3_development",
+    "m3_peer",
+    "m3_linear",
+    "assembly_holdout",
+    "rail_whole",
+    "rail_box",
+    "m4_independent_heavy",
+    "m3_rotated_n02_n05"
+  ],
+  "cases": [
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "expected_dispatch": "dual_tree_if_no_zero_boundary_witness",
+      "id": "m3_untuned",
+      "include_image": false,
+      "input_triangle_pair_count": 720,
+      "pair": [
+        "Competing_001",
+        "Control_A"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Competing_001"
+          },
+          {
+            "name": "Control_A"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "untuned_same_scene_name_order",
+      "scene_id": "m3"
+    },
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "expected_dispatch": "dual_tree_if_no_zero_boundary_witness",
+      "id": "m3_development",
+      "include_image": false,
+      "input_triangle_pair_count": 30480,
+      "pair": [
+        "Target",
+        "Competing_001"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Target"
+          },
+          {
+            "name": "Competing_001"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "prototype_development_control",
+      "scene_id": "m3"
+    },
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "expected_dispatch": "dual_tree_if_no_zero_boundary_witness",
+      "id": "m3_peer",
+      "include_image": false,
+      "input_triangle_pair_count": 258064,
+      "pair": [
+        "Target",
+        "Peer_000"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Target"
+          },
+          {
+            "name": "Peer_000"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "prototype_regression_control",
+      "scene_id": "m3"
+    },
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "expected_dispatch": "linear_if_no_zero_boundary_witness",
+      "id": "m3_linear",
+      "include_image": false,
+      "input_triangle_pair_count": 144,
+      "pair": [
+        "Control_A",
+        "Control_B"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Control_A"
+          },
+          {
+            "name": "Control_B"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "small_linear_control",
+      "scene_id": "m3"
+    },
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "expected_dispatch": "dual_tree_if_no_zero_boundary_witness",
+      "id": "assembly_holdout",
+      "include_image": false,
+      "input_triangle_pair_count": 1152,
+      "pair": [
+        "Object_01",
+        "Object_02"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Object_01"
+          },
+          {
+            "name": "Object_02"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "independent_scene_lexicographic_first_pair",
+      "scene_id": "assembly"
+    },
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "expected_dispatch": "linear_if_no_zero_boundary_witness",
+      "id": "rail_whole",
+      "include_image": false,
+      "input_triangle_pair_count": 96,
+      "pair": [
+        "Target",
+        "Part_A"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Target"
+          },
+          {
+            "name": "Part_A"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "whole_source_mapping_linear_control",
+      "scene_id": "rail"
+    },
+    {
+      "actual_dispatch": "unmeasured_requires_real_entry_trace",
+      "box_origin": "new_fixed_request_from_archived_actual_Target_bbox_lower_x_half; y_z_full_span; no_performance_selection",
+      "expected_dispatch": "linear_if_no_zero_boundary_witness",
+      "id": "rail_box",
+      "include_image": false,
+      "input_triangle_pair_count": 32,
+      "pair": [
+        "Target",
+        "Part_B"
+      ],
+      "query": {
+        "mode": "source_region",
+        "reference": {
+          "name": "Part_B"
+        },
+        "region": {
+          "object": {
+            "name": "Target"
+          },
+          "world_box_m": {
+            "max": [
+              0.11766666144831106,
+              -0.04666665708646178,
+              0.27199999964796007
+            ],
+            "min": [
+              0.09066665463615209,
+              -0.08666666829958558,
+              0.22133332514204085
+            ]
+          }
+        },
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "closed_world_box_source_mapping_linear_control",
+      "scene_id": "rail",
+      "selected_source_triangle_indices": [
+        0,
+        1,
+        6,
+        11,
+        12,
+        13,
+        14,
+        15
+      ]
+    },
+    {
+      "historical_independent_reference": {
+        "bytes": 3813,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_INDEPENDENT_REFERENCE.json",
+        "sha256": "761cac4425647a5b0def3a5ef2b84d316b67509c91dc72588922777dfe0ec009"
+      },
+      "id": "m4_independent_heavy",
+      "include_image": false,
+      "input_triangle_pair_count": 3584,
+      "pair": [
+        "Obj_014",
+        "Obj_003"
+      ],
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "Obj_014"
+          },
+          {
+            "name": "Obj_003"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "role": "independent_heavy_primary_qualification",
+      "scene_id": "m4_independent"
+    },
+    {
+      "id": "m3_rotated_n02_n05",
+      "scene_id": "m3_rotated_holdout",
+      "pair": [
+        "N02",
+        "N05"
+      ],
+      "role": "registered_cross_asset_holdout_not_selected_with_G",
+      "input_triangle_pair_count": 1936,
+      "query": {
+        "mode": "task",
+        "objects": [
+          {
+            "name": "N02"
+          },
+          {
+            "name": "N05"
+          }
+        ],
+        "requested_facts": [
+          "surface_proximity"
+        ]
+      },
+      "include_image": false,
+      "historical_independent_reference": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\HISTORICAL_TRUTH.json",
+        "bytes": 6542,
+        "sha256": "e199583eccbb42fdd48ccd0b6200a3048dcfcf74062b418767ee236181c0ed7f"
+      }
+    }
+  ],
+  "contract": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\CONTRACT.md",
+    "bytes": 5462,
+    "sha256": "4baca9c1d6da3c7332e19603ff0136d6f7461f51210d47b87c70e9da8e27be3d"
+  },
+  "cycle_id": "M6-BVH-WORK-CREDIT-031",
+  "gate": "all_sources_and_exact_native_domains_frozen_before_independent_holdout_oracle_and_any_G",
+  "independent_heavy_selector": {
+    "eligible_count": 60,
+    "narrow_phase_pairs": 972,
+    "no_029_performance_or_candidate_result_used": true,
+    "node_pair_visits": 511,
+    "rule": "positive_distance_and_real_dual_tree_then_largest_narrow_phase_count_then_native_ID_lexicographic",
+    "selected_object_IDs": [
+      "blender:2675138d5c8cf9c6b97285309b61693606fa58eacc55334c1a356f93f9885bf1",
+      "blender:3c24f9e074e9840a1220b4ec4d1d55b13d239601500d61bd5bd0fd0ab3a4b152"
+    ],
+    "source": {
+      "bytes": 848779,
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_slot.json",
+      "sha256": "4911e53aa0b1620c6190a0a56a41124d8641c2e7e04c2dc71e2d16af32c3ca53"
+    }
+  },
+  "independent_heavy_sources": {
+    "blend": {
+      "bytes": 711300,
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_blend.blend",
+      "sha256": "7f6452d1d706a9f2db31126eb3aa7d08622e37a28abb9610992006bad5f5ad66"
+    },
+    "slot": {
+      "bytes": 848779,
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_slot.json",
+      "sha256": "4911e53aa0b1620c6190a0a56a41124d8641c2e7e04c2dc71e2d16af32c3ca53"
+    },
+    "snapshot": {
+      "bytes": 434499,
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_snapshot.json",
+      "sha256": "7caf71a71d66e1576c069bdc47a60f8e7ab6dd680c29eaf8f9375415bb255436"
+    },
+    "truth": {
+      "bytes": 918163,
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_truth.json",
+      "sha256": "a0f14b1a48601590445ce5e2d13bb34f56647caa2acedf3eeac97b32e8a656c7"
+    }
+  },
+  "inputs_source": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\inputs.py",
+    "bytes": 15863,
+    "sha256": "5a33080bd6566598edbc69087a5c0df5ceb913ab41b2099fe761a268263a3cb5"
+  },
+  "linear_and_source_mapping_controls": [
+    "m3_linear",
+    "rail_whole",
+    "rail_box"
+  ],
+  "old024_inputs_source": {
+    "bytes": 16432,
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_entry_qualification_024\\inputs.py",
+    "sha256": "3e7758680d9a51fd35b1208c1a1fd83288a0d9d1bc0771a9575ca68e41907075"
+  },
+  "old024_manifest": {
+    "bytes": 78413,
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_entry_qualification_024\\private\\inputs\\INPUTS.json",
+    "sha256": "e743c8eab6fde6e5d9c53056805a7bf983945b0b9d44cbdd772f5d23862cb4b3"
+  },
+  "pre_registered_light_cases": [
+    "m3_untuned",
+    "assembly_holdout"
+  ],
+  "scenes": [
+    {
+      "blend": {
+        "bytes": 105006,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\m3.blend",
+        "sha256": "27f197a8cc312832382ae06cb633cbf846f20a1a22797909a15dfda8513ade46"
+      },
+      "coordinate_frame": "world",
+      "frame": 1,
+      "id": "m3",
+      "provenance": "fixed_743a484f_actual_evaluated_snapshot_and_sealed_G508_control",
+      "scale_length": 1.0,
+      "snapshot": {
+        "bytes": 302544,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\m3_SNAPSHOT.json",
+        "sha256": "29dfdccd839170b70ec03339925323d433b5e4221d1caac6649b2060fefa453c"
+      },
+      "subframe": 0.0,
+      "unit": "m"
+    },
+    {
+      "blend": {
+        "bytes": 89128,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\assembly.blend",
+        "sha256": "a1a593fc1591365bbbff0c62c535af90ab8b1cdd2dc5ce560d3922252c4e1fcb"
+      },
+      "coordinate_frame": "world",
+      "frame": 1,
+      "id": "assembly",
+      "provenance": "different_scene_already_audited_native_plugin_complex_003_assembly_initial",
+      "scale_length": 1.0,
+      "snapshot": {
+        "bytes": 18368,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\assembly_SNAPSHOT.json",
+        "sha256": "8bf74deffbb5641b34ea40ae0c667819971bd334bf0ec4fcd0c4c3d97180441b"
+      },
+      "subframe": 0.0,
+      "unit": "m"
+    },
+    {
+      "blend": {
+        "bytes": 540379,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\rail.blend",
+        "sha256": "49c0dccb233181a97d6d1508cc2570c03c961dffd2f8c8ef4ba12ebae3f9ec67"
+      },
+      "coordinate_frame": "world",
+      "frame": 1,
+      "id": "rail",
+      "provenance": "already_qualified_m4_grooved_rail_actual_native_snapshot",
+      "scale_length": 1.0,
+      "snapshot": {
+        "bytes": 62580,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\rail_SNAPSHOT.json",
+        "sha256": "6bb073b9aa29e7eecc5aa74ad2330cbb8fb5c5e06c79e70bf71091a33470ff52"
+      },
+      "subframe": 0.0,
+      "unit": "m"
+    },
+    {
+      "blend": {
+        "bytes": 711300,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_blend.blend",
+        "sha256": "7f6452d1d706a9f2db31126eb3aa7d08622e37a28abb9610992006bad5f5ad66"
+      },
+      "coordinate_frame": "world",
+      "frame": 1,
+      "id": "m4_independent",
+      "provenance": "fixed028_actual_BASE_24_object_snapshot_from_independent_assembly",
+      "scale_length": 1.0,
+      "snapshot": {
+        "bytes": 434499,
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\M4_snapshot.json",
+        "sha256": "7caf71a71d66e1576c069bdc47a60f8e7ab6dd680c29eaf8f9375415bb255436"
+      },
+      "subframe": 0.0,
+      "unit": "m"
+    },
+    {
+      "id": "m3_rotated_holdout",
+      "blend": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\N02_N05.blend",
+        "bytes": 106640,
+        "sha256": "91129d2e82749162bd0c9f4b232be10bd74d422be53c73e248325c0894b14a85"
+      },
+      "snapshot": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\NATIVE_SNAPSHOT.json",
+        "bytes": 198183,
+        "sha256": "100212e6fbcd9a12388e6a09a1a65078d4dfab87d1ca4a564b409edac6830e30"
+      },
+      "unit": "m",
+      "coordinate_frame": "world",
+      "frame": 1,
+      "subframe": 0.0,
+      "scale_length": 1.0,
+      "raw_snapshot": {
+        "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\TERMINAL_SOURCE.json",
+        "bytes": 154334,
+        "sha256": "8d96047cdd0a542dd81939827a6cfc6dd855e8ae4e7f2841589a3d8bd2792ca6"
+      },
+      "provenance": "contract_registered_B1_owned_actual_evaluated_rotated_whole_objects"
+    }
+  ],
+  "schema": "m6-bvh-work-credit-inputs-v1",
+  "warm_primary_cases": [
+    "m3_peer",
+    "m3_untuned",
+    "assembly_holdout",
+    "m4_independent_heavy",
+    "m3_rotated_n02_n05"
+  ],
+  "work": {
+    "wall_s": 0.07071569999970961,
+    "CPU_s": 0.015625
+  },
+  "original029_manifest": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\inputs\\INPUTS.json",
+    "bytes": 13375,
+    "sha256": "593aed0a795d4ebe7a89ce42bae4560fdda24c7f04f1757eb11369d454f5da4d"
+  },
+  "original029_inputs_source": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\inputs.py",
+    "bytes": 12400,
+    "sha256": "eefc68bbd6a0606be11cc23cc79890c0452b9bea5a4f7e6db745b31e2521f1c7"
+  },
+  "original029_oracle_result": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\private\\oracle\\RESULT.json",
+    "bytes": 2780,
+    "sha256": "c810fa06b6a07642a079a48a52ba68dfcea04564d119b70e7e1eb8c1d0196da8"
+  },
+  "independent_oracle_source": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_witness_projection_029\\oracle.py",
+    "bytes": 11380,
+    "sha256": "eb64ddf535747c05c3c26589b84a62f689a13de668cbdccfa2fe86e3c1b8a04d"
+  },
+  "rotated_sources": {
+    "original_blend": {
+      "path": "D:\\he_m3_whole_object_rounded_witness_consumption_001\\slots\\B1\\native\\input.blend",
+      "bytes": 106640,
+      "sha256": "91129d2e82749162bd0c9f4b232be10bd74d422be53c73e248325c0894b14a85"
+    },
+    "blend": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\N02_N05.blend",
+      "bytes": 106640,
+      "sha256": "91129d2e82749162bd0c9f4b232be10bd74d422be53c73e248325c0894b14a85"
+    },
+    "original_raw_snapshot": {
+      "path": "D:\\he_m3_whole_object_rounded_witness_consumption_001\\slots\\B1\\initial_capture\\TERMINAL_SOURCE.json",
+      "bytes": 154334,
+      "sha256": "8d96047cdd0a542dd81939827a6cfc6dd855e8ae4e7f2841589a3d8bd2792ca6"
+    },
+    "raw_snapshot": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\TERMINAL_SOURCE.json",
+      "bytes": 154334,
+      "sha256": "8d96047cdd0a542dd81939827a6cfc6dd855e8ae4e7f2841589a3d8bd2792ca6"
+    }
+  },
+  "historical_reference": {
+    "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\HISTORICAL_TRUTH.json",
+    "bytes": 6542,
+    "sha256": "e199583eccbb42fdd48ccd0b6200a3048dcfcf74062b418767ee236181c0ed7f"
+  },
+  "historical_reference_git": "3ccea33b8ed50d50dceab8729c4aef1530827b1e",
+  "qa_export_compatibility": {
+    "source": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_projection_yield_030\\private\\support\\qa_snapshot.py",
+      "bytes": 2813,
+      "sha256": "be63498359f55b21e994d9dde36b820029941d59baafa8bdfc9fb98657cf3ad1"
+    },
+    "status": "pass",
+    "all_28_objects": [
+      {
+        "name": "N01",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N02",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N03",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N04",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N05",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N06",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N07",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N08",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N09",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N10",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N11",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N12",
+        "vertices": 16,
+        "triangles": 32,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N13",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N14",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N15",
+        "vertices": 16,
+        "triangles": 32,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N16",
+        "vertices": 16,
+        "triangles": 32,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N17",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N18",
+        "vertices": 16,
+        "triangles": 32,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N19",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N20",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N21",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N22",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N23",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N24",
+        "vertices": 16,
+        "triangles": 32,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N25",
+        "vertices": 16,
+        "triangles": 32,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N26",
+        "vertices": 8,
+        "triangles": 12,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N27",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      },
+      {
+        "name": "N28",
+        "vertices": 24,
+        "triangles": 44,
+        "QA_world_binary64_equals_sealed_world": true,
+        "object_id_verified": true
+      }
+    ],
+    "scope": "offline source arithmetic/schema compatibility; actual Blender reopen still required"
+  },
+  "previous_warm_primary_cases": [
+    "m3_development",
+    "m3_peer",
+    "m3_untuned",
+    "assembly_holdout",
+    "m4_independent_heavy"
+  ],
+  "new_holdout_case": "m3_rotated_n02_n05",
+  "preserved_pre_G_binding_assertion_failure": {
+    "input_manifest": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\attempt001_INPUTS.json",
+      "bytes": 23723,
+      "sha256": "a334b3ba7089f4480711bd1081b02f4be894be67887c5e419dff517f586c380a"
+    },
+    "source_archive": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\inputs\\attempt001_inputs.py",
+      "bytes": 14464,
+      "sha256": "aa9dda01baeaae90393047df1ff50991386229603dbaa8f500a2a16669d8de55"
+    },
+    "failure": {
+      "path": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\private\\oracle\\FAILURE.json",
+      "bytes": 798,
+      "sha256": "89e4e2ab0df524ee1f51c4708887ef26492ea4235b49d2a802c70e0b3bf2cd28"
+    },
+    "reason": "historical exact squared truth agrees; its old published approximate distance is one ULP below independently correctly rounded sqrt; overstrict legacy float equality assertion removed before any G",
+    "original_source_path_now_revised": "C:\\Users\\Administrator\\.codex\\worktrees\\m6-model-selection\\hefe\\verification\\m6_bvh_work_credit_031\\inputs.py",
+    "geometry_and_canonical_truth_unchanged": true
+  }
+}
