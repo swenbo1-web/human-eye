@@ -23,25 +23,25 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-BVH-PROJECTION-YIELD-030",
+    "id": "M6-BVH-WORK-CREDIT-031",
     "status": "implementation_active_awaiting_callback",
-    "dispatch_base": "fd6ef0ac623a98761a5503029b3580e762c7ab9e",
-    "contract_commit": "2dd87a22421abacd09b4ef03d63b459c277ed33e",
-    "contract": "docs/M6_BVH_PROJECTION_YIELD_030_TASK.md",
-    "case": "zero_yield_projection_budget_regression_and_same_029_heavy_entry_gain",
+    "dispatch_base": "0929b341e67f30d6a2c71e920e948009a511fc26",
+    "contract_commit": "e1c115a8eae6a6d5ad6742c7e498bb9bc49f6c17",
+    "contract": "docs/M6_BVH_WORK_CREDIT_031_TASK.md",
+    "case": "exact_queue_key_reuse_pays_for_witness_projection_under_same_work_limit",
     "isolated_product_commit": "ba79e2f1ca79f4651a3acaef90988fef9a1a9fc6",
-    "implementation_turn_id": "01a207d8-7441-7d23-af5b-16dda56123d3",
-    "delivery_root": "verification/m6_bvh_projection_yield_030/",
-    "next_eligibility": "independently check original-budget regression, canonical equality and same-entry heavy gains before M3 qualification",
-    "planning_learning_task": "99e7f4f7-c8a0-4720-a2a1-bac8e9102312",
+    "implementation_turn_id": "01a207f4-b901-7433-8215-57bd38172d25",
+    "delivery_root": "verification/m6_bvh_work_credit_031/",
+    "next_eligibility": "verify nonnegative work credit, both original-limit regressions, same-entry heavy gains and an isolated M3 asset holdout",
+    "planning_learning_task": "da2c367c-eafc-41ca-a96e-025dabed3544",
     "training": 0,
     "maximum_consumers": 0,
-    "maximum_new_assets": 0
+    "maximum_new_assets": 1
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:20",
-  "last_observed_status": "029 field qualification independently verified; a new original-budget regression blocks transfer. 030 dispatch accepted and active; completion callback requested.",
+  "last_wait_cursor": "f1e5995e-847f-46cb-9004-0f4f5b4e4712:22",
+  "last_observed_status": "030 field qualification independently verified; two new original-limit regressions reproduced. Work-credit prototype restores both; 031 accepted and active, completion callback requested.",
   "pending_followup": true,
   "reviewed_deliveries": [
     {
@@ -469,6 +469,14 @@
       "review_doc": "docs/M6_BVH_WITNESS_PROJECTION_029_REVIEW.md",
       "evidence": "verification/m6_bvh_witness_projection_029/EVIDENCE.json@fd6ef0ac623a98761a5503029b3580e762c7ab9e",
       "decision": "accept fixed field qualification and verify 53.30% heavy warm gain; defer M3 for confirmed cumulative projection work regression"
+    },
+    {
+      "cycle_id": "M6-BVH-PROJECTION-YIELD-030",
+      "commit": "0929b341e67f30d6a2c71e920e948009a511fc26",
+      "review_commit": "e1c115a8eae6a6d5ad6742c7e498bb9bc49f6c17",
+      "review_doc": "docs/M6_BVH_PROJECTION_YIELD_030_REVIEW.md",
+      "evidence": "verification/m6_bvh_projection_yield_030/EVIDENCE.json@0929b341e67f30d6a2c71e920e948009a511fc26",
+      "decision": "accept bounded 030 result and measured 53.16%/71.07% gains; independently reproduced two new original-cap regressions, seed next prototype with provably removed base work"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
