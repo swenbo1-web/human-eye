@@ -23,20 +23,20 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-SAME-FRAME-SCOPED-BATCH-034",
+    "id": "M6-SCOPED-BATCH-ENTRY-035",
     "status": "implementation_active_awaiting_callback",
-    "dispatch_base": "5d07d638ce6638a3e927370b37ae511d82b3472f",
-    "contract_commit": "ead70d0cfb46a5ce7a964fe108c983f1abd1d1e8",
-    "contract": "docs/M6_SAME_FRAME_SCOPED_BATCH_034_TASK.md",
-    "case": "same_native_capture_for_two_yanyite_closed_boxes_and_one_hidden_reference",
+    "dispatch_base": "42c4a6b0aa6f841ad5b3c3e44e0dcf971d1a9d53",
+    "contract_commit": "fe9af462b93e0aeae741ae668b154f6ea426d8d9",
+    "contract": "docs/M6_SCOPED_BATCH_ENTRY_035_TASK.md",
+    "case": "bad_batch_reply_connector_isolation_and_normal_host_qualification_for_two_yanyite_regions",
     "isolated_product_commit": "ba79e2f1ca79f4651a3acaef90988fef9a1a9fc6",
     "implementation_host_id": "local",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_turn_id": "01a20b87-7935-7072-8407-a7e84d7551cc",
-    "implementation_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:3",
-    "delivery_root": "verification/m6_same_frame_scoped_batch_034/",
-    "next_eligibility": "verify both exact regions and equivalent source/failure state, then compare a full two-region tool window and first result with existing cached calls and a strong native workflow",
-    "planning_learning_task": "2c5977f0-c2e9-491b-858b-5f5e5e1afb7a",
+    "implementation_turn_id": "01a20bb4-3b23-7753-a805-3914f9d7b1fd",
+    "implementation_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:5",
+    "delivery_root": "verification/m6_scoped_batch_entry_035/",
+    "next_eligibility": "verify old connector behavior on malformed batch replies and actual full-window gain under the normal Blender addon",
+    "planning_learning_task": "566a2aa7-e3b4-478f-9639-e6f2d0f1f0c3",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0
@@ -50,8 +50,8 @@
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:3",
-  "last_observed_status": "033 independently verified. Online candidate closed on measured cost; known order retained as explicit strategy. 034 accepted and active with one explicit completion callback.",
+  "last_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:5",
+  "last_observed_status": "034 isolated pass independently verified; bad-body connector state mismatch reproduced. 035 accepted and active with one completion callback.",
   "pending_followup": true,
   "reviewed_deliveries": [
     {
@@ -511,6 +511,14 @@
       "review_doc": "docs/M6_SCAN_LOWER_BOUND_033_REVIEW.md",
       "evidence": "verification/m6_scan_lower_bound_033/EVIDENCE.json@5d07d638ce6638a3e927370b37ae511d82b3472f",
       "decision": "certified D correctness with 165888 primary dispositions; close on frozen cost gate, retain A and C's optional pre-known threshold ordering only, pivot to same-frame region acquisition"
+    },
+    {
+      "cycle_id": "M6-SAME-FRAME-SCOPED-BATCH-034",
+      "commit": "42c4a6b0aa6f841ad5b3c3e44e0dcf971d1a9d53",
+      "review_commit": "fe9af462b93e0aeae741ae668b154f6ea426d8d9",
+      "review_doc": "docs/M6_SAME_FRAME_SCOPED_BATCH_034_REVIEW.md",
+      "evidence": "verification/m6_same_frame_scoped_batch_034/EVIDENCE.json@42c4a6b0aa6f841ad5b3c3e44e0dcf971d1a9d53",
+      "decision": "accept isolated 31.98% tool-window gain and record 7.36% first-region cost; reproduce malformed success connector state mismatch and qualify actual addon in 035"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
