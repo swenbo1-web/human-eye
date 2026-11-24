@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-038-NEAREST-WINDOWS-SPAWN",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_no_go_semantics_paused",
     "dispatch_base": "33ade80b71669ff04a79d169f708ceae5749a3d2",
     "contract_commit": "76e6719eaefed164e0076ed1e82e8f80a47a1bd6",
     "contract": "docs/M6_NEAREST_WINDOWS_SPAWN_038_TASK.md",
@@ -35,9 +35,11 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_turn_id": "01a20e5f-3bbc-7c93-a4fb-42ee8381af87",
     "implementation_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:5",
-    "delivery_root": null,
-    "delivery_commit": null,
-    "next_eligibility": "independent review of offline qualification only; pause after closure. An ordinary-host prototype, publication, and any later batch each require explicit user instruction.",
+    "delivery_root": "verification/m6_nearest_windows_spawn_038/",
+    "delivery_commit": "1421828e8d2660119ed015ea40109700b8623dea",
+    "decision": "no_go_semantics",
+    "review_doc": "docs/M6_NEAREST_WINDOWS_SPAWN_038_REVIEW.md",
+    "next_eligibility": "paused after offline-only review; retain serial 032. No Worker candidate, host prototype, product handoff or automatic publication.",
     "planning_learning_task": "c114a166-41e4-483e-a5e7-989bbf9eed50",
     "training": 0,
     "maximum_consumers": 0,
@@ -53,8 +55,8 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:5",
-  "last_observed_status": "038 offline qualification dispatched once and acknowledged active. Global nearest only; serial threshold-scan regression. Await delivery callback without polling.",
-  "pending_followup": true,
+  "last_observed_status": "038 independently reviewed no_go_semantics: two eligible offline workloads, no legal multi-job window, both cold S1 slots slower. Retain serial 032, paused.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -544,6 +546,13 @@
       "review_doc": "docs/M6_BVH_DIRECTIONAL_BOUND_037_REVIEW.md",
       "evidence": "verification/m6_bvh_directional_bound_037/RESULTS.json@33ade80b71669ff04a79d169f708ceae5749a3d2",
       "decision": "offline_no_go: original facts and counters reproduce, with zero extra strict exclusions across 407 and 155 projected node pairs. Both perturbation gates fail; original-budget preservation was not established for the hypothetical optimized traversal. Retain 032 and pause without handoff."
+    },
+    {
+      "cycle_id": "M6-038-NEAREST-WINDOWS-SPAWN",
+      "commit": "1421828e8d2660119ed015ea40109700b8623dea",
+      "review_doc": "docs/M6_NEAREST_WINDOWS_SPAWN_038_REVIEW.md",
+      "evidence": "verification/m6_nearest_windows_spawn_038/RESULTS.json@1421828e8d2660119ed015ea40109700b8623dea",
+      "decision": "no_go_semantics: 47 and 10 cold precision misses on distinct inputs; the unconditional original admission window is one. 104 successful normal S1 jobs and neither multi-job arm dispatched. Both cold business windows and lifecycles slower. Serial scan budget controls retained; close offline and pause."
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
