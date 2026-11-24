@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-036-POST032-PROFILE",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_published_paused",
     "dispatch_base": "d3d7f58cd78404979dcb60e4d09996ab3d5a89e9",
     "contract_commit": "4aa4011f7b9c8da000424195035fb03c08c46966",
     "contract": "docs/M6_POST032_PROFILE_036_TASK.md",
@@ -35,14 +35,17 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_turn_id": "01a20d18-8cc9-7662-98a5-9a9ab566b16c",
     "implementation_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:2",
-    "delivery_root": null,
-    "delivery_commit": null,
-    "next_eligibility": "finish independent review and publish 036, then pause. Wait for a new explicit user instruction before dispatching or starting any further batch, even if 036 is actionable.",
+    "delivery_root": "verification/m6_post032_profile_036/",
+    "delivery_commit": "fa4dedb4c92f80de9c61f3305f4e63bc8db0814a",
+    "next_eligibility": "paused by user instruction after publishing 036; wait for a new explicit user instruction before dispatching or starting any further batch",
     "publication": {
-      "status": "awaiting_implementation_callback",
+      "status": "published_remote_ref_verified",
       "authorized_on": "2026-11-24",
       "repository": "swenbo1-web/human-eye",
       "target_ref": "refs/heads/codex/publish-m6-post032-profile-036",
+      "published_commit": "a5b120c9c0afdb2cba034ecb16a7f3fa155e85e1",
+      "published_tree": "42a1b9201ea6fc183352e05b09ebdcdba3259234",
+      "published_files": 4,
       "scope": "validated 036 report, results and reproducibility material screened for publication; keep private host and asset evidence local",
       "publish_after": "fixed implementation delivery and independent review",
       "verify_remote_ref": true,
@@ -64,8 +67,8 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:2",
-  "last_observed_status": "036 is active. User requested independent review and GitHub publication on completion, then pause without dispatching 037. The existing completion callback is the trigger.",
-  "pending_followup": true,
+  "last_observed_status": "036 completed, independently reviewed as insufficient_evidence, and published to its GitHub experiment branch. Paused on user instruction; 037 was not dispatched.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -540,6 +543,13 @@
       "review_doc": "docs/M6_SCOPED_BATCH_ENTRY_035_REVIEW.md",
       "evidence": "verification/m6_scoped_batch_entry_035/EVIDENCE.json@d3d7f58cd78404979dcb60e4d09996ab3d5a89e9",
       "decision": "accept malformed reply isolation; close batch with normal-host paired full window 16.97% slower and first-region 41.74% slower; retain A and all negative evidence"
+    },
+    {
+      "cycle_id": "M6-036-POST032-PROFILE",
+      "commit": "fa4dedb4c92f80de9c61f3305f4e63bc8db0814a",
+      "public_experiment_commit": "a5b120c9c0afdb2cba034ecb16a7f3fa155e85e1",
+      "evidence": "verification/m6_post032_profile_036/RESULTS.json@fa4dedb4c92f80de9c61f3305f4e63bc8db0814a",
+      "decision": "insufficient_evidence: public facts and source checks pass; seven main and four supplemental requests; 719 sealed files verified; D48 cold repeated preparation upper envelope falls below the diagnostic target, warm perturbation fails, and Yanyite selector cost remains unisolated. Pause after publication."
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
