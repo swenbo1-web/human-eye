@@ -1,0 +1,320 @@
+{
+  "schema": "m6-037-directional-bound-stage-one-v1",
+  "cycle_id": "M6-037-BVH-DIRECTIONAL-BOUND",
+  "decision": "offline_no_go",
+  "decision_basis": "Zero newly excluded roots in both directly checked scenes; no quantified savings or original work-prefix dominance. Timing perturbation failed in both shadow pairs.",
+  "qualified_baseline": "original 032 retained",
+  "algorithm_prototype": 0,
+  "optimization_arms": 0,
+  "scope": "paired diagnostic runs of exact replay only; no ordinary product performance inference",
+  "limits": {
+    "max_faces": 4096,
+    "max_narrow_per_pair": 16384,
+    "max_work_units_per_pair": 1179648,
+    "cooperative_deadline_ns": 30000000000,
+    "shadow_temporary_magnitude_bits": 512
+  },
+  "native_preparation": {
+    "launches": 7,
+    "launch_and_readback_QA_ns": 8296097600,
+    "by_operation": {
+      "assembly_rotate": {
+        "pid": 22724,
+        "wall_ns": 1192587300,
+        "parent_CPU_ns": 46875000
+      },
+      "assembly_rotated_read": {
+        "pid": 3828,
+        "wall_ns": 1103312300,
+        "parent_CPU_ns": 46875000
+      },
+      "assembly_edit": {
+        "pid": 19340,
+        "wall_ns": 1172134800,
+        "parent_CPU_ns": 31250000
+      },
+      "assembly_edited_read": {
+        "pid": 16896,
+        "wall_ns": 1079265400,
+        "parent_CPU_ns": 46875000
+      },
+      "d48_base_read": {
+        "pid": 3936,
+        "wall_ns": 1179160000,
+        "parent_CPU_ns": 46875000
+      },
+      "d48_edit": {
+        "pid": 16112,
+        "wall_ns": 1362763600,
+        "parent_CPU_ns": 62500000
+      },
+      "d48_edited_read": {
+        "pid": 21176,
+        "wall_ns": 1206874200,
+        "parent_CPU_ns": 62500000
+      }
+    },
+    "blender_CPU": "unmeasured, parent CPU explicitly separate"
+  },
+  "checks": {
+    "fixed_install_and_sources": "pass",
+    "native_source_and_immutable_saved_edit": "pass",
+    "four_new_independent_truth_cases": "pass",
+    "canonical_witness_and_work_counts": "pass",
+    "small_member_bound_and_equality": "pass",
+    "D48_incremental_exclusion": "fail_zero",
+    "rotated_incremental_exclusion": "fail_zero",
+    "D48_diagnostic_wall_perturbation": "fail",
+    "rotated_diagnostic_wall_perturbation": "fail",
+    "original_budget_dominance": "not_proved",
+    "native_product_warm_and_edited_recompute": "not_run_stage_one_gate",
+    "A_O_B_ordinary_GUI_matrix": "not_run_stage_one_gate",
+    "unmodified_preflight_product_requests": "not_run_stage_one_gate",
+    "additional_formal_controls_and_cancellation": "not_run_stage_one_gate"
+  },
+  "scenes": {
+    "D48": {
+      "raw": [
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\FROZEN.json",
+          "bytes": 3838,
+          "sha256": "58e208f254e59a2f861714ed672ca9a3e825ada9efe7fad5696a60ad88f04a07"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\A.json",
+          "bytes": 147953,
+          "sha256": "b40e49785e8470178aceae58ce3e451ffa3783cd7eece81b2969025c69935e3e"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\SHADOW_RAW.json",
+          "bytes": 147956,
+          "sha256": "6d725a045d91fdb2a5e79a0b8fa4033b9fb50522f8e1730d820fd04b40b230a4"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\BASELINE_TRUTH.json",
+          "bytes": 867,
+          "sha256": "06c640edede18bb638646c3860013b65e8ab7ee60ba74d5f10304550b8bc60e3"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\RESULT.json",
+          "bytes": 16308,
+          "sha256": "dd3c51129b33dc05f33260f3283af42b4adde086d18ed59ad6955bbbbba42366"
+        }
+      ],
+      "offline_arms": {
+        "A_ns": 4227760200,
+        "shadow_ns": 4424871600,
+        "delta_ns": 197111400,
+        "perturbation_pass": false,
+        "per_pair_boundary_clocks_with_shared_checkpoint_overhead": true,
+        "applied_cap_ns": 30000000
+      },
+      "theorem_scope": "exact child boxes, current frame and already-proved incumbent",
+      "ordinary_bvh_pairs": 47,
+      "A_totals": {
+        "validated_faces": 5640,
+        "referenced_vertices": 3008,
+        "triangle_pairs": 117429,
+        "intersection_tests": 22493,
+        "point_face_tests": 134958,
+        "point_edge_tests": 404874,
+        "edge_edge_tests": 202437,
+        "predicate_steps": 389,
+        "aabb_bound_tests": 127631,
+        "aabb_pruned_pairs": 62883,
+        "work_units": 1533599,
+        "prepared_triangles": 5640,
+        "tree_builds": 94,
+        "tree_build_units": 36754,
+        "node_pair_visits": 18815,
+        "leaf_pair_visits": 117429,
+        "queue_pushes": 18815,
+        "queue_bound_tests": 18815,
+        "narrow_phase_pairs": 22493,
+        "plane_projection_tests": 271692,
+        "plane_bound_tests": 90470,
+        "plane_pruned_pairs": 29196,
+        "subtree_pruned_pairs": 51771,
+        "support_direction_components": 0,
+        "support_source_vertices": 0,
+        "support_vertex_dots": 0,
+        "witness_projection_credit_balance": 68843,
+        "witness_projection_credit_node_units": 10249,
+        "witness_projection_credit_narrow_units": 99995,
+        "witness_projection_credit_spent_units": 41401,
+        "witness_projection_credit_attempts": 3423,
+        "witness_projection_credit_credit_deferrals": 14580,
+        "witness_projection_credit_budget_deferrals": 0,
+        "witness_projection_credit_upper_units": 44661,
+        "witness_projection_credit_last_upper": 2876,
+        "witness_projection_credit_last_actual": 796,
+        "witness_projection_completed_exact": 22493,
+        "witness_projection_direction_builds": 60,
+        "witness_projection_descriptor_components": 620,
+        "witness_projection_arithmetic": 26296,
+        "witness_projection_local_limit_skips": 32,
+        "witness_projection_directions": 28,
+        "witness_projection_epoch_release_units": 28,
+        "witness_projection_tests": 3391,
+        "witness_projection_cache_lookups": 6782,
+        "witness_projection_vertex_dots": 3147,
+        "witness_projection_intervals_built": 1049,
+        "witness_projection_pruned_pairs": 2857,
+        "witness_projection_cache_hits": 5733,
+        "witness_projection_invalidations": 14
+      },
+      "checkpoint_equality": {
+        "count": 1334024,
+        "order_sha256": "6c37056e8fd4e273eb7b63eecbedb46f423f09d91237b7deec5ef6f56f56a93d"
+      },
+      "probe_counts": {
+        "original_AABB_passed": 9071,
+        "valid_direction_internal": 407,
+        "projected_nodes": 407,
+        "projected_boxes": 1351
+      },
+      "bounded_additional_exclusions": 0,
+      "old_trajectory_new_descendant_domains": 0,
+      "removable_baseline_ns": 0,
+      "direct_narrow_calls_saved": 0,
+      "proof_checks_ns": {
+        "candidate_proof_including_checks": 1789200
+      },
+      "diagnostic_arithmetic_net_ns": -1789200,
+      "net_policy": "diagnostic measured check/projection slice only; perturbation exceeded cap and no release net speed is inferred",
+      "exact_truth": {
+        "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\BASELINE_TRUTH.json",
+        "bytes": 867,
+        "sha256": "06c640edede18bb638646c3860013b65e8ab7ee60ba74d5f10304550b8bc60e3"
+      },
+      "worth_prototype": false,
+      "actual_036_count_equivalence": {
+        "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\D48\\initial\\032_COMPARISON.json",
+        "bytes": 304,
+        "sha256": "f450bd91865b76d407168c615ae19e75384e48ed4b0d236ddc85e9605e28396f"
+      }
+    },
+    "Rotated": {
+      "raw": [
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\Rotated\\initial\\FROZEN.json",
+          "bytes": 1741,
+          "sha256": "7b69edfc324758ba07d06f3a7d131cabf57064996044d34df0e312c03733b61f"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\Rotated\\initial\\A.json",
+          "bytes": 3706,
+          "sha256": "0a474fe8703eb8736c80a9ad61c9b5442e0f922a9215e94626bd6911e1b7b571"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\Rotated\\initial\\SHADOW_RAW.json",
+          "bytes": 3706,
+          "sha256": "314e53c1c01f2322471b2fd9c121d108bac92cae121861b9302f31013163fa92"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\Rotated\\initial\\BASELINE_TRUTH.json",
+          "bytes": 793,
+          "sha256": "b98e22402750bd4faf6523465fd049e9a138bed61333864733f39da17b4c5814"
+        },
+        {
+          "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\Rotated\\initial\\RESULT.json",
+          "bytes": 1325,
+          "sha256": "3406ab13b67526ea0fe4c394347c24e0e6364ead32cab423b839740d74464a35"
+        }
+      ],
+      "offline_arms": {
+        "A_ns": 61273300,
+        "shadow_ns": 53407400,
+        "delta_ns": -7865900,
+        "perturbation_pass": false,
+        "per_pair_boundary_clocks_with_shared_checkpoint_overhead": true,
+        "applied_cap_ns": 3063665.0
+      },
+      "theorem_scope": "exact child boxes, current frame and already-proved incumbent",
+      "ordinary_bvh_pairs": 1,
+      "A_totals": {
+        "validated_faces": 156,
+        "referenced_vertices": 80,
+        "triangle_pairs": 2388,
+        "intersection_tests": 217,
+        "point_face_tests": 1302,
+        "point_edge_tests": 3906,
+        "edge_edge_tests": 1953,
+        "predicate_steps": 0,
+        "aabb_bound_tests": 2859,
+        "aabb_pruned_pairs": 1316,
+        "work_units": 28397,
+        "prepared_triangles": 156,
+        "tree_builds": 2,
+        "tree_build_units": 1114,
+        "node_pair_visits": 511,
+        "leaf_pair_visits": 2388,
+        "queue_pushes": 511,
+        "queue_bound_tests": 511,
+        "narrow_phase_pairs": 217,
+        "plane_projection_tests": 6384,
+        "plane_bound_tests": 2126,
+        "plane_pruned_pairs": 514,
+        "subtree_pruned_pairs": 1196,
+        "support_direction_components": 0,
+        "support_source_vertices": 0,
+        "support_vertex_dots": 0,
+        "witness_triangle_checks": 2,
+        "witness_projection_credit_balance": 7933,
+        "witness_projection_credit_node_units": 472,
+        "witness_projection_credit_narrow_units": 11935,
+        "witness_projection_credit_spent_units": 4474,
+        "witness_projection_credit_attempts": 341,
+        "witness_projection_credit_credit_deferrals": 153,
+        "witness_projection_credit_budget_deferrals": 0,
+        "witness_projection_credit_upper_units": 4484,
+        "witness_projection_credit_last_upper": 5,
+        "witness_projection_credit_last_actual": 5,
+        "witness_projection_completed_exact": 217,
+        "witness_projection_direction_builds": 1,
+        "witness_projection_descriptor_components": 11,
+        "witness_projection_arithmetic": 2941,
+        "witness_projection_directions": 1,
+        "witness_projection_epoch_release_units": 1,
+        "witness_projection_tests": 341,
+        "witness_projection_cache_lookups": 682,
+        "witness_projection_vertex_dots": 372,
+        "witness_projection_intervals_built": 124,
+        "witness_projection_pruned_pairs": 341,
+        "witness_projection_cache_hits": 558
+      },
+      "checkpoint_equality": {
+        "count": 23730,
+        "order_sha256": "25fcb31834eace8068353a6c141bf5e048663b22c0e63024791f927d66c8dfdb"
+      },
+      "probe_counts": {
+        "original_AABB_passed": 383,
+        "valid_direction_internal": 155,
+        "projected_nodes": 155,
+        "projected_boxes": 532
+      },
+      "bounded_additional_exclusions": 0,
+      "old_trajectory_new_descendant_domains": 0,
+      "removable_baseline_ns": 0,
+      "direct_narrow_calls_saved": 0,
+      "proof_checks_ns": {
+        "candidate_proof_including_checks": 567300
+      },
+      "diagnostic_arithmetic_net_ns": -567300,
+      "net_policy": "diagnostic measured check/projection slice only; perturbation exceeded cap and no release net speed is inferred",
+      "exact_truth": {
+        "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\offline\\Rotated\\initial\\BASELINE_TRUTH.json",
+        "bytes": 793,
+        "sha256": "b98e22402750bd4faf6523465fd049e9a138bed61333864733f39da17b4c5814"
+      },
+      "worth_prototype": false
+    }
+  },
+  "inputs": "INPUTS.json",
+  "workload_repeats": 0,
+  "paid_calls": 0,
+  "model_sessions": 0,
+  "training": 0,
+  "deployments": 0,
+  "official_mutations": 0
+}
