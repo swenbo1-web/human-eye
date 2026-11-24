@@ -39,7 +39,18 @@
     "delivery_commit": "1421828e8d2660119ed015ea40109700b8623dea",
     "decision": "no_go_semantics",
     "review_doc": "docs/M6_NEAREST_WINDOWS_SPAWN_038_REVIEW.md",
-    "next_eligibility": "paused after offline-only review; retain serial 032. No Worker candidate, host prototype, product handoff or automatic publication.",
+    "next_eligibility": "paused after offline review and verified user-requested publication; retain serial 032. No Worker candidate, host prototype or product handoff.",
+    "publication": {
+      "status": "published_remote_ref_verified",
+      "repository": "swenbo1-web/human-eye",
+      "target_ref": "refs/heads/codex/publish-m6-nearest-windows-spawn-038",
+      "public_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
+      "published_commit": "ba861a8eef1bebe2affd923086f0844627735143",
+      "published_tree": "1355f76cb6526ff2ac756bb4ad04a8a89cd31346",
+      "published_files": 6,
+      "after_publish": "pause_awaiting_explicit_user_instruction",
+      "learning_task": "d43d2e61-c0a5-4f67-b849-9d56d481924f"
+    },
     "planning_learning_task": "c114a166-41e4-483e-a5e7-989bbf9eed50",
     "training": 0,
     "maximum_consumers": 0,
@@ -55,7 +66,7 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:5",
-  "last_observed_status": "038 independently reviewed no_go_semantics: two eligible offline workloads, no legal multi-job window, both cold S1 slots slower. Retain serial 032, paused.",
+  "last_observed_status": "038 independently reviewed no_go_semantics and published to the verified GitHub experiment branch at the user's request. Retain serial 032; paused.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -550,6 +561,7 @@
     {
       "cycle_id": "M6-038-NEAREST-WINDOWS-SPAWN",
       "commit": "1421828e8d2660119ed015ea40109700b8623dea",
+      "public_experiment_commit": "ba861a8eef1bebe2affd923086f0844627735143",
       "review_doc": "docs/M6_NEAREST_WINDOWS_SPAWN_038_REVIEW.md",
       "evidence": "verification/m6_nearest_windows_spawn_038/RESULTS.json@1421828e8d2660119ed015ea40109700b8623dea",
       "decision": "no_go_semantics: 47 and 10 cold precision misses on distinct inputs; the unconditional original admission window is one. 104 successful normal S1 jobs and neither multi-job arm dispatched. Both cold business windows and lifecycles slower. Serial scan budget controls retained; close offline and pause."
