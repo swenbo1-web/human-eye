@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-037-BVH-DIRECTIONAL-BOUND",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_offline_no_go_paused",
     "dispatch_base": "fa4dedb4c92f80de9c61f3305f4e63bc8db0814a",
     "contract_commit": "bb8212f90341271238fc0917e84d78f0fbc438d6",
     "contract": "docs/M6_BVH_DIRECTIONAL_BOUND_037_TASK.md",
@@ -35,9 +35,11 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_turn_id": "01a20d94-125b-79f1-b696-ebca265e06a5",
     "implementation_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:3",
-    "delivery_root": null,
-    "delivery_commit": null,
-    "next_eligibility": "independently review 037; only a fully qualified candidate may be handed to M3 for product-line review. Pause after closure in all outcomes and do not automatically publish or start another batch.",
+    "delivery_root": "verification/m6_bvh_directional_bound_037/",
+    "delivery_commit": "33ade80b71669ff04a79d169f708ceae5749a3d2",
+    "decision": "offline_no_go",
+    "review_doc": "docs/M6_BVH_DIRECTIONAL_BOUND_037_REVIEW.md",
+    "next_eligibility": "037 closed and paused as instructed; retain 032, with no prototype, product handoff, publication or subsequent dispatch in this round",
     "planning_learning_task": "7328d33c-3009-4886-8b39-cebb7004fc6c",
     "training": 0,
     "maximum_consumers": 0,
@@ -53,8 +55,8 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:3",
-  "last_observed_status": "User authorized one 037 qualification only. Dispatched once and implementation is active. Await callback without polling; pause after review and conditional M3 handoff.",
-  "pending_followup": true,
+  "last_observed_status": "037 independently reviewed offline_no_go: zero incremental exclusions in both fixed workloads and perturbation failed in both shadow windows. No stage two or handoff. Paused on user instruction.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -536,6 +538,13 @@
       "public_experiment_commit": "a5b120c9c0afdb2cba034ecb16a7f3fa155e85e1",
       "evidence": "verification/m6_post032_profile_036/RESULTS.json@fa4dedb4c92f80de9c61f3305f4e63bc8db0814a",
       "decision": "insufficient_evidence: public facts and source checks pass; seven main and four supplemental requests; 719 sealed files verified; D48 cold repeated preparation upper envelope falls below the diagnostic target, warm perturbation fails, and Yanyite selector cost remains unisolated. Pause after publication."
+    },
+    {
+      "cycle_id": "M6-037-BVH-DIRECTIONAL-BOUND",
+      "commit": "33ade80b71669ff04a79d169f708ceae5749a3d2",
+      "review_doc": "docs/M6_BVH_DIRECTIONAL_BOUND_037_REVIEW.md",
+      "evidence": "verification/m6_bvh_directional_bound_037/RESULTS.json@33ade80b71669ff04a79d169f708ceae5749a3d2",
+      "decision": "offline_no_go: original facts and counters reproduce, with zero extra strict exclusions across 407 and 155 projected node pairs. Both perturbation gates fail; original-budget preservation was not established for the hypothetical optimized traversal. Retain 032 and pause without handoff."
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
