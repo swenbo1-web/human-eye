@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-SCOPED-BATCH-ENTRY-035",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_closed_performance_gate_failed",
     "dispatch_base": "42c4a6b0aa6f841ad5b3c3e44e0dcf971d1a9d53",
     "contract_commit": "fe9af462b93e0aeae741ae668b154f6ea426d8d9",
     "contract": "docs/M6_SCOPED_BATCH_ENTRY_035_TASK.md",
@@ -33,10 +33,11 @@
     "implementation_host_id": "local",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_turn_id": "01a20bb4-3b23-7753-a805-3914f9d7b1fd",
-    "implementation_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:5",
+    "implementation_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:14",
     "delivery_root": "verification/m6_scoped_batch_entry_035/",
-    "next_eligibility": "verify old connector behavior on malformed batch replies and actual full-window gain under the normal Blender addon",
-    "planning_learning_task": "566a2aa7-e3b4-478f-9639-e6f2d0f1f0c3",
+    "delivery_commit": "d3d7f58cd78404979dcb60e4d09996ab3d5a89e9",
+    "next_eligibility": "close this candidate; a distinct independent straight-path task would reopen 025 capability research, and 032 release stays separate",
+    "planning_learning_task": "27de724d-8599-49a9-9e8b-b3aaa531238b",
     "training": 0,
     "maximum_consumers": 0,
     "maximum_new_assets": 0
@@ -50,9 +51,9 @@
   },
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
-  "last_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:5",
-  "last_observed_status": "034 isolated pass independently verified; bad-body connector state mismatch reproduced. 035 accepted and active with one completion callback.",
-  "pending_followup": true,
+  "last_wait_cursor": "424c7b59-184c-442d-94d3-98f406407473:14",
+  "last_observed_status": "035 independently reviewed: connector repair passes and real normal-host batch is slower. Retain A and close. No duplicate or ungrounded next dispatch.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -519,6 +520,14 @@
       "review_doc": "docs/M6_SAME_FRAME_SCOPED_BATCH_034_REVIEW.md",
       "evidence": "verification/m6_same_frame_scoped_batch_034/EVIDENCE.json@42c4a6b0aa6f841ad5b3c3e44e0dcf971d1a9d53",
       "decision": "accept isolated 31.98% tool-window gain and record 7.36% first-region cost; reproduce malformed success connector state mismatch and qualify actual addon in 035"
+    },
+    {
+      "cycle_id": "M6-SCOPED-BATCH-ENTRY-035",
+      "commit": "d3d7f58cd78404979dcb60e4d09996ab3d5a89e9",
+      "review_commit": "9d8722b1d9cb383ad5fc7b540be5610739e2e260",
+      "review_doc": "docs/M6_SCOPED_BATCH_ENTRY_035_REVIEW.md",
+      "evidence": "verification/m6_scoped_batch_entry_035/EVIDENCE.json@d3d7f58cd78404979dcb60e4d09996ab3d5a89e9",
+      "decision": "accept malformed reply isolation; close batch with normal-host paired full window 16.97% slower and first-region 41.74% slower; retain A and all negative evidence"
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
