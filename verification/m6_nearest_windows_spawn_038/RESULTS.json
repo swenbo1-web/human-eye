@@ -1,0 +1,630 @@
+{
+  "cycle_id": "M6-038-NEAREST-WINDOWS-SPAWN",
+  "decision": "no_go_semantics",
+  "source_sha256": "0f9e6336ec54adf9e7b9a5379b02d2c2cab9f6d1f734138c3fde29e08ccee241",
+  "checks": {
+    "frozen_two_distinct_archives": "pass",
+    "physical_S1_and_all_cleanup": "pass",
+    "same_offline_public_and_cache_semantics": "pass",
+    "multi_job_admission": "fail_nearest_before_after_expiry_and_failure",
+    "S2": "not_admissible_zero_dispatched",
+    "S4": "not_admissible_zero_dispatched",
+    "scan_regression_original_serial": "pass",
+    "ordinary_Blender_performance": "not_run_outside_authorization",
+    "second_scene_edit": "not_run_no_same_pose_saved_edit",
+    "later_expansion": "not_run_fails_admission",
+    "actual_client_cancellation": "not_run"
+  },
+  "inputs": "INPUTS.json",
+  "groups": {
+    "D48": {
+      "cold_precision_qualification": "pass sequential admissions",
+      "proved_concurrent_misses": 0,
+      "phases": {
+        "cold": {
+          "phase": "cold",
+          "raw": {
+            "A": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\A\\cold\\RUN.json",
+              "bytes": 418602,
+              "sha256": "1c3f57320c62226f186b46d3e5bf31a142682e8d04ad919ea1c190046bc48c3f"
+            },
+            "S1": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\S1\\cold\\RUN.json",
+              "bytes": 616162,
+              "sha256": "a61c2d7728b72a0bdaff925583e5364cd68da0c7e5606e5fbc3c79003ee0a03a"
+            }
+          },
+          "result": {
+            "status": "complete",
+            "focal": "Target",
+            "winning_objects": [
+              "Peer_000"
+            ],
+            "distance_m": 0.0030000059049562493,
+            "independent_truth": {
+              "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\oracle\\d48_actual_cold\\RESULT.json",
+              "bytes": 253564,
+              "sha256": "3f8896693860fe328a89dc9e507ebe8403aa57ec32a15059677465019dfd53c4"
+            },
+            "full_public_geometry_and_cache_prefix_equal": true
+          },
+          "path": {
+            "captured_once_per_arm": true,
+            "result_cache_hit": false,
+            "pair_cache_hits": 0,
+            "actual_precision_misses": 47,
+            "positive_narrow_misses": 47,
+            "cache_bypasses": 0,
+            "unknown": 0,
+            "case_full_cover": {
+              "targets_excluding_focal": 47,
+              "distance_valid": 47,
+              "strictly_excluded": 0,
+              "unresolved": 0
+            },
+            "real_pair_evictions_during_phase": 0,
+            "final_pair_byte_total": 120507
+          },
+          "timing": {
+            "A_business_ns": 4069502800,
+            "S1_business_ns": 4329188400,
+            "A_to_join_ns": 4069503700,
+            "S1_to_join_ns": 4350517800,
+            "business_difference_ns": 259685600,
+            "A_parent_cpu_ns": 4000000000,
+            "S1_parent_cpu_ns": 343750000,
+            "S1_full_worker_cpu_ns": 4187500000,
+            "S1_spawn_to_ready_ns": 415813400,
+            "S1_worker_import_ns": 326229900,
+            "S1_worker_import_cpu_ns": 296875000,
+            "S1_worker_kernel_ns": 3849833000,
+            "S1_worker_kernel_cpu_ns": 3750000000,
+            "S1_parent_pack_ns": 2417400,
+            "S1_parent_accept_decode_ns": 2117000,
+            "S1_worker_decode_ns": 2920000,
+            "S1_parent_send_ns": 953400,
+            "S1_wait_for_result_contains_worker_compute_ns": 3863349100,
+            "S1_cleanup_ns": 21322800,
+            "application_tx_bytes": 260888,
+            "application_rx_bytes": 197455
+          },
+          "A_compute_distribution": {
+            "count": 47,
+            "min_ns": 36032100,
+            "p50_ns": 89931700,
+            "p95_ns": 116362700,
+            "max_ns": 117323600,
+            "sum_ns": 4026580200,
+            "ideal_kernel_only_lower_bound_ns": {
+              "two": 2013290100.0,
+              "four": 1006645050.0
+            },
+            "ideal_bound_scope": "hypothetical profile lower bound; no admissible two- or four-job window"
+          },
+          "S1_kernel_distribution": {
+            "count": 47,
+            "min_ns": 37951500,
+            "p50_ns": 85125700,
+            "p95_ns": 109795800,
+            "max_ns": 114001800,
+            "sum_ns": 3849833000,
+            "ideal_kernel_only_lower_bound_ns": {
+              "two": 1924916500.0,
+              "four": 962458250.0
+            },
+            "ideal_bound_scope": "hypothetical profile lower bound; no admissible two- or four-job window"
+          },
+          "worker_lifecycle_counts": {
+            "dispatched": 47,
+            "started": 47,
+            "completed": 47,
+            "accepted": 47,
+            "discarded": 0
+          },
+          "maximum_active_worker_kernels": 1
+        },
+        "warm": {
+          "phase": "warm",
+          "raw": {
+            "A": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\A\\warm\\RUN.json",
+              "bytes": 3479,
+              "sha256": "0c7129b1bc1707c29d9c4535bc7963118f4b1c6fdb590ab97039386b85ce5be4"
+            },
+            "S1": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\S1\\warm\\RUN.json",
+              "bytes": 3649,
+              "sha256": "dbd3acfdcf2d5886a61ee9115a9a6db1d6a8a98c2fe59c309c82a39a35b042c5"
+            }
+          },
+          "result": {
+            "status": "complete",
+            "focal": "Target",
+            "winning_objects": [
+              "Peer_000"
+            ],
+            "distance_m": 0.0030000059049562493,
+            "independent_truth": {
+              "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\oracle\\d48_actual_cold\\RESULT.json",
+              "bytes": 253564,
+              "sha256": "3f8896693860fe328a89dc9e507ebe8403aa57ec32a15059677465019dfd53c4"
+            },
+            "full_public_geometry_and_cache_prefix_equal": true
+          },
+          "path": {
+            "captured_once_per_arm": true,
+            "result_cache_hit": true,
+            "pair_cache_hits": 0,
+            "actual_precision_misses": 0,
+            "positive_narrow_misses": 0,
+            "cache_bypasses": 0,
+            "unknown": 0,
+            "case_full_cover": {
+              "targets_excluding_focal": 47,
+              "distance_valid": 47,
+              "strictly_excluded": 0,
+              "unresolved": 0
+            },
+            "real_pair_evictions_during_phase": 0,
+            "final_pair_byte_total": null
+          },
+          "timing": {
+            "A_business_ns": 20696500,
+            "S1_business_ns": 19918200,
+            "A_to_join_ns": 20697100,
+            "S1_to_join_ns": 19920200,
+            "business_difference_ns": -778300,
+            "A_parent_cpu_ns": 15625000,
+            "S1_parent_cpu_ns": 15625000,
+            "S1_full_worker_cpu_ns": 0,
+            "S1_spawn_to_ready_ns": 0,
+            "S1_worker_import_ns": 0,
+            "S1_worker_import_cpu_ns": 0,
+            "S1_worker_kernel_ns": 0,
+            "S1_worker_kernel_cpu_ns": 0,
+            "S1_parent_pack_ns": 0,
+            "S1_parent_accept_decode_ns": 0,
+            "S1_worker_decode_ns": 0,
+            "S1_parent_send_ns": 0,
+            "S1_wait_for_result_contains_worker_compute_ns": 0,
+            "S1_cleanup_ns": 0,
+            "application_tx_bytes": 0,
+            "application_rx_bytes": 0
+          },
+          "A_compute_distribution": {
+            "count": 0
+          },
+          "S1_kernel_distribution": {
+            "count": 0
+          },
+          "worker_lifecycle_counts": {
+            "dispatched": 0,
+            "started": 0,
+            "completed": 0,
+            "accepted": 0,
+            "discarded": 0
+          },
+          "maximum_active_worker_kernels": 0
+        },
+        "edited": {
+          "phase": "edited",
+          "raw": {
+            "A": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\A\\edited\\RUN.json",
+              "bytes": 763457,
+              "sha256": "2510057c3a02473954854d3baed9fb547438701f2a3ba95c6b38d61f2ffaedf6"
+            },
+            "S1": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\S1\\edited\\RUN.json",
+              "bytes": 961216,
+              "sha256": "eb6096b9e187c9dbd3a5d06d8f98626d6999d805a5edba5f387d8cfc68369dc3"
+            }
+          },
+          "result": {
+            "status": "complete",
+            "focal": "Target",
+            "winning_objects": [
+              "Peer_000"
+            ],
+            "distance_m": 0.0030000059049562493,
+            "independent_truth": {
+              "path": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\oracle\\d48_actual_edited\\RESULT.json",
+              "bytes": 254147,
+              "sha256": "d2cd1bbd91b5c4f477f0e499fa46aa39d3011d61bbcd57aa3d4b2b022dc6f307"
+            },
+            "full_public_geometry_and_cache_prefix_equal": true
+          },
+          "path": {
+            "captured_once_per_arm": true,
+            "result_cache_hit": false,
+            "pair_cache_hits": 0,
+            "actual_precision_misses": 47,
+            "positive_narrow_misses": 47,
+            "cache_bypasses": 0,
+            "unknown": 0,
+            "case_full_cover": {
+              "targets_excluding_focal": 47,
+              "distance_valid": 47,
+              "strictly_excluded": 0,
+              "unresolved": 0
+            },
+            "real_pair_evictions_during_phase": 0,
+            "final_pair_byte_total": 241013
+          },
+          "timing": {
+            "A_business_ns": 4132818000,
+            "S1_business_ns": 4323167900,
+            "A_to_join_ns": 4132818200,
+            "S1_to_join_ns": 4345457700,
+            "business_difference_ns": 190349900,
+            "A_parent_cpu_ns": 4125000000,
+            "S1_parent_cpu_ns": 78125000,
+            "S1_full_worker_cpu_ns": 4203125000,
+            "S1_spawn_to_ready_ns": 423339800,
+            "S1_worker_import_ns": 335103600,
+            "S1_worker_import_cpu_ns": 312500000,
+            "S1_worker_kernel_ns": 3835698100,
+            "S1_worker_kernel_cpu_ns": 3734375000,
+            "S1_parent_pack_ns": 2456400,
+            "S1_parent_accept_decode_ns": 2168500,
+            "S1_worker_decode_ns": 2904200,
+            "S1_parent_send_ns": 842300,
+            "S1_wait_for_result_contains_worker_compute_ns": 3849214700,
+            "S1_cleanup_ns": 22283300,
+            "application_tx_bytes": 260982,
+            "application_rx_bytes": 197644
+          },
+          "A_compute_distribution": {
+            "count": 47,
+            "min_ns": 32365200,
+            "p50_ns": 90962600,
+            "p95_ns": 118314000,
+            "max_ns": 124196900,
+            "sum_ns": 4094406100,
+            "ideal_kernel_only_lower_bound_ns": {
+              "two": 2047203050.0,
+              "four": 1023601525.0
+            },
+            "ideal_bound_scope": "hypothetical profile lower bound; no admissible two- or four-job window"
+          },
+          "S1_kernel_distribution": {
+            "count": 47,
+            "min_ns": 38208700,
+            "p50_ns": 85714000,
+            "p95_ns": 110747300,
+            "max_ns": 111248000,
+            "sum_ns": 3835698100,
+            "ideal_kernel_only_lower_bound_ns": {
+              "two": 1917849050.0,
+              "four": 958924525.0
+            },
+            "ideal_bound_scope": "hypothetical profile lower bound; no admissible two- or four-job window"
+          },
+          "worker_lifecycle_counts": {
+            "dispatched": 47,
+            "started": 47,
+            "completed": 47,
+            "accepted": 47,
+            "discarded": 0
+          },
+          "maximum_active_worker_kernels": 1
+        }
+      },
+      "arms": {
+        "A": {
+          "startup": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\A\\STARTUP.json",
+            "bytes": 3167,
+            "sha256": "5f317e97b95f688a2e791ca387be824e4b5bd651729628ce3bd212288f399265"
+          },
+          "resources": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\A\\RESOURCES.json",
+            "bytes": 65292,
+            "sha256": "3fb6901dd7ed4a8abb1206f95dfbf918df6f295cd4c56a4859fd364caf7e180b"
+          },
+          "outer": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\schedule\\recovery_01\\D48_A_EXIT.json",
+            "bytes": 559,
+            "sha256": "ea7c52fe03845188464eb9ef27042e30fa88475baeed37145a391c87dd1374b8"
+          },
+          "spawn_to_all_processes_reaped_ns": 9050587900,
+          "outer_pid_cpu_ns": 0,
+          "parent_pid": 1048,
+          "parent_cpu_os_before_result_ns": 8781250000,
+          "peak_observed_group_bytes": 73314304,
+          "peak_sample_width_ns": 48100,
+          "usable_samples": 82,
+          "incomplete_samples": 0,
+          "physical_core_assignment": "not traced; allowed logical mask and sampled process CPU are available"
+        },
+        "S1": {
+          "startup": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\S1\\STARTUP.json",
+            "bytes": 3169,
+            "sha256": "b852a9dcd820c646f39de47fcad6f25c2d3b119885c0d7c3d6636d955d76bf00"
+          },
+          "resources": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\D48\\recovery_01\\S1\\RESOURCES.json",
+            "bytes": 606232,
+            "sha256": "4af767a85fc27ff0e1add684da768a8862c34ad5c794f9bddbaf5e9f9a2c4d72"
+          },
+          "outer": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\schedule\\recovery_01\\D48_S1_EXIT.json",
+            "bytes": 562,
+            "sha256": "c646c8052c7c8eac62a17cba55846748a5c4ca85693a1f09455a9aef92f85069"
+          },
+          "spawn_to_all_processes_reaped_ns": 9537367700,
+          "outer_pid_cpu_ns": 0,
+          "parent_pid": 25372,
+          "parent_cpu_os_before_result_ns": 1046875000,
+          "peak_observed_group_bytes": 127840256,
+          "peak_sample_width_ns": 119400,
+          "usable_samples": 567,
+          "incomplete_samples": 0,
+          "physical_core_assignment": "not traced; allowed logical mask and sampled process CPU are available"
+        }
+      },
+      "S1_minus_A_sampled_peak_bytes": 54525952,
+      "resource_512_MiB_screen_pass": true,
+      "total_child_cpu_ns": 8390625000
+    },
+    "Assembly": {
+      "cold_precision_qualification": "pass sequential admissions",
+      "proved_concurrent_misses": 0,
+      "phases": {
+        "cold": {
+          "phase": "cold",
+          "raw": {
+            "A": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\A\\cold\\RUN.json",
+              "bytes": 59369,
+              "sha256": "83d19940eb71590d9ef4a822e13b42222c342ec885119d8ea454ffa0d23f2ca7"
+            },
+            "S1": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\S1\\cold\\RUN.json",
+              "bytes": 103080,
+              "sha256": "12e7ee45f31d486b92f7095657c9809ed13f8eed883d46884839ee408e2da16c"
+            }
+          },
+          "result": {
+            "status": "complete",
+            "focal": "Obj_014",
+            "winning_objects": [
+              "Obj_002"
+            ],
+            "distance_m": 0.00024999864399433136,
+            "independent_truth": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\archive\\ASSEMBLY_TRUTH.json",
+              "bytes": 8098,
+              "sha256": "4e94d7fbd6081b73195c43e76e522bb2959d7c054104842409944b626b10e73d"
+            },
+            "full_public_geometry_and_cache_prefix_equal": true
+          },
+          "path": {
+            "captured_once_per_arm": true,
+            "result_cache_hit": false,
+            "pair_cache_hits": 0,
+            "actual_precision_misses": 10,
+            "positive_narrow_misses": 10,
+            "cache_bypasses": 0,
+            "unknown": 0,
+            "case_full_cover": {
+              "targets_excluding_focal": 23,
+              "distance_valid": 10,
+              "strictly_excluded": 13,
+              "unresolved": 0
+            },
+            "real_pair_evictions_during_phase": 0,
+            "final_pair_byte_total": 22426
+          },
+          "timing": {
+            "A_business_ns": 255834000,
+            "S1_business_ns": 677712700,
+            "A_to_join_ns": 255834500,
+            "S1_to_join_ns": 696102600,
+            "business_difference_ns": 421878700,
+            "A_parent_cpu_ns": 250000000,
+            "S1_parent_cpu_ns": 31250000,
+            "S1_full_worker_cpu_ns": 640625000,
+            "S1_spawn_to_ready_ns": 417726500,
+            "S1_worker_import_ns": 328799400,
+            "S1_worker_import_cpu_ns": 312500000,
+            "S1_worker_kernel_ns": 235623100,
+            "S1_worker_kernel_cpu_ns": 218750000,
+            "S1_parent_pack_ns": 526100,
+            "S1_parent_accept_decode_ns": 389400,
+            "S1_worker_decode_ns": 540300,
+            "S1_parent_send_ns": 228800,
+            "S1_wait_for_result_contains_worker_compute_ns": 237863100,
+            "S1_cleanup_ns": 18383200,
+            "application_tx_bytes": 71163,
+            "application_rx_bytes": 38854
+          },
+          "A_compute_distribution": {
+            "count": 10,
+            "min_ns": 6714600,
+            "p50_ns": 11662500,
+            "p95_ns": 70119400,
+            "max_ns": 70119400,
+            "sum_ns": 240419600,
+            "ideal_kernel_only_lower_bound_ns": {
+              "two": 120209800.0,
+              "four": 70119400
+            },
+            "ideal_bound_scope": "hypothetical profile lower bound; no admissible two- or four-job window"
+          },
+          "S1_kernel_distribution": {
+            "count": 10,
+            "min_ns": 6709400,
+            "p50_ns": 13103400,
+            "p95_ns": 67841600,
+            "max_ns": 67841600,
+            "sum_ns": 235623100,
+            "ideal_kernel_only_lower_bound_ns": {
+              "two": 117811550.0,
+              "four": 67841600
+            },
+            "ideal_bound_scope": "hypothetical profile lower bound; no admissible two- or four-job window"
+          },
+          "worker_lifecycle_counts": {
+            "dispatched": 10,
+            "started": 10,
+            "completed": 10,
+            "accepted": 10,
+            "discarded": 0
+          },
+          "maximum_active_worker_kernels": 1
+        },
+        "warm": {
+          "phase": "warm",
+          "raw": {
+            "A": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\A\\warm\\RUN.json",
+              "bytes": 3437,
+              "sha256": "c0ef28ba31da4413ebd16fbfb98a6c5af3313bc7661fb23deab5db75ecf2d58d"
+            },
+            "S1": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\S1\\warm\\RUN.json",
+              "bytes": 3607,
+              "sha256": "e2e6e2e22b94287672e3c10daf59bcf9e592b9ab2cd7aef97e5bf7d72c7242d0"
+            }
+          },
+          "result": {
+            "status": "complete",
+            "focal": "Obj_014",
+            "winning_objects": [
+              "Obj_002"
+            ],
+            "distance_m": 0.00024999864399433136,
+            "independent_truth": {
+              "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\archive\\ASSEMBLY_TRUTH.json",
+              "bytes": 8098,
+              "sha256": "4e94d7fbd6081b73195c43e76e522bb2959d7c054104842409944b626b10e73d"
+            },
+            "full_public_geometry_and_cache_prefix_equal": true
+          },
+          "path": {
+            "captured_once_per_arm": true,
+            "result_cache_hit": true,
+            "pair_cache_hits": 0,
+            "actual_precision_misses": 0,
+            "positive_narrow_misses": 0,
+            "cache_bypasses": 0,
+            "unknown": 0,
+            "case_full_cover": {
+              "targets_excluding_focal": 23,
+              "distance_valid": 10,
+              "strictly_excluded": 13,
+              "unresolved": 0
+            },
+            "real_pair_evictions_during_phase": 0,
+            "final_pair_byte_total": null
+          },
+          "timing": {
+            "A_business_ns": 9492300,
+            "S1_business_ns": 9810000,
+            "A_to_join_ns": 9492900,
+            "S1_to_join_ns": 9811800,
+            "business_difference_ns": 317700,
+            "A_parent_cpu_ns": 0,
+            "S1_parent_cpu_ns": 0,
+            "S1_full_worker_cpu_ns": 0,
+            "S1_spawn_to_ready_ns": 0,
+            "S1_worker_import_ns": 0,
+            "S1_worker_import_cpu_ns": 0,
+            "S1_worker_kernel_ns": 0,
+            "S1_worker_kernel_cpu_ns": 0,
+            "S1_parent_pack_ns": 0,
+            "S1_parent_accept_decode_ns": 0,
+            "S1_worker_decode_ns": 0,
+            "S1_parent_send_ns": 0,
+            "S1_wait_for_result_contains_worker_compute_ns": 0,
+            "S1_cleanup_ns": 0,
+            "application_tx_bytes": 0,
+            "application_rx_bytes": 0
+          },
+          "A_compute_distribution": {
+            "count": 0
+          },
+          "S1_kernel_distribution": {
+            "count": 0
+          },
+          "worker_lifecycle_counts": {
+            "dispatched": 0,
+            "started": 0,
+            "completed": 0,
+            "accepted": 0,
+            "discarded": 0
+          },
+          "maximum_active_worker_kernels": 0
+        }
+      },
+      "arms": {
+        "A": {
+          "startup": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\A\\STARTUP.json",
+            "bytes": 3169,
+            "sha256": "f66e3bcf8101f58c6497ef35f4b25a0d051e72bcf10c2e13ad1e018b206a030a"
+          },
+          "resources": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\A\\RESOURCES.json",
+            "bytes": 8208,
+            "sha256": "e481e34c21f1d82ad59788cfa4bf5e84f52c6d86621ec8a7b1278f1869de2876"
+          },
+          "outer": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\schedule\\recovery_01\\Assembly_A_EXIT.json",
+            "bytes": 574,
+            "sha256": "815523edafdb382ec4c54509a0bf00f31dc31a9b8bb006bdf3ddf962294a14af"
+          },
+          "spawn_to_all_processes_reaped_ns": 1039647700,
+          "outer_pid_cpu_ns": 0,
+          "parent_pid": 23376,
+          "parent_cpu_os_before_result_ns": 890625000,
+          "peak_observed_group_bytes": 64856064,
+          "peak_sample_width_ns": 103400,
+          "usable_samples": 10,
+          "incomplete_samples": 0,
+          "physical_core_assignment": "not traced; allowed logical mask and sampled process CPU are available"
+        },
+        "S1": {
+          "startup": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\S1\\STARTUP.json",
+            "bytes": 3168,
+            "sha256": "e09d5c71fd4a60f6df49bf04b4705aa4c43e066f6a0a4b2c6810cdbae1cb3949"
+          },
+          "resources": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\slots\\Assembly\\recovery_01\\S1\\RESOURCES.json",
+            "bytes": 53461,
+            "sha256": "707ea07416aa0e9b0c0a8f3d0c301ad097a9ca540447e9d9e078d43117291110"
+          },
+          "outer": {
+            "path": "D:\\HumanEye\\runs\\M6-038-NEAREST-WINDOWS-SPAWN\\schedule\\recovery_01\\Assembly_S1_EXIT.json",
+            "bytes": 584,
+            "sha256": "ca2eff6299d441960f31ce731cdeb1c1e7f523896925d33b7634795af3d4bf0a"
+          },
+          "spawn_to_all_processes_reaped_ns": 1485078500,
+          "outer_pid_cpu_ns": 15625000,
+          "parent_pid": 32468,
+          "parent_cpu_os_before_result_ns": 671875000,
+          "peak_observed_group_bytes": 126332928,
+          "peak_sample_width_ns": 206700,
+          "usable_samples": 52,
+          "incomplete_samples": 0,
+          "physical_core_assignment": "not traced; allowed logical mask and sampled process CPU are available"
+        }
+      },
+      "S1_minus_A_sampled_peak_bytes": 61476864,
+      "resource_512_MiB_screen_pass": true,
+      "total_child_cpu_ns": 640625000
+    }
+  },
+  "worker_recommendation": null,
+  "cost_scope": "one paired Windows cold-context offline sample per case; no clean product stdio socket timing inference",
+  "models": 0,
+  "training": 0,
+  "paid_calls": 0,
+  "Blender_processes_started": 0,
+  "deployment": 0,
+  "remote_push": 0
+}
