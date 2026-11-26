@@ -1,0 +1,319 @@
+{
+  "cycle_id": "M6-039-INDEPENDENT-PAIR-DUAL-SPAWN",
+  "decision": "not_qualified",
+  "reason": "required_physical_core_scheduling_evidence_unavailable; no screening or formal performance consumed",
+  "checks": {
+    "owned_trace_context_switch": "fail_access_denied",
+    "physical_topology": "pass",
+    "D48_frozen_call_instances": "pass_47",
+    "untimed_original_witness_and_work": "pass",
+    "complete_deterministic_merge_from_actual_untimed_returns": "pass",
+    "eight_owned_two_task_controls": "pass",
+    "second_heavy_asset": "no_eligible_second_asset",
+    "D48_screening": "not_run_trace_gate",
+    "D48_formal_three_sets": "not_run",
+    "short_assembly_negative_control": "not_run_D48_not_screened",
+    "physical_two_core_overlap": "not_measurable",
+    "performance_20pct_or_memory_delta_gates": "not_run"
+  },
+  "schedule": {
+    "screening_rounds": 0,
+    "formal_rounds": 0,
+    "allowed_screening_rounds_consumed": 0,
+    "performance_speedup": null
+  },
+  "references": {
+    "trace": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\trace\\TRACE_GATE.json",
+      "bytes": 17096,
+      "sha256": "4b57302037597aa406ee48ed4dcbba1adfa26893190b2e6cb5b143846af35281"
+    },
+    "frozen": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\freeze\\INPUTS.json",
+      "bytes": 1220,
+      "sha256": "8061c0b05ac5ccf4ea309414c9d128f1adeec1cf15303eae3563e712fc7ee005"
+    },
+    "second_asset": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\freeze\\SECOND_ASSET.json",
+      "bytes": 2108,
+      "sha256": "5f8796e579d45098f380641234eeaabeab211eba05d4f79bfed0258ba2fe2a77"
+    },
+    "witness": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\witness\\attempt_001\\CANONICAL_MAP.json",
+      "bytes": 679752,
+      "sha256": "f285476184a1884c88b2fe44d9cf0c9f71ece40b7df949bad60009ea34e4f67a"
+    },
+    "merge": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\review\\FULL_MERGE_FROM_OBSERVED_A.json",
+      "bytes": 14314,
+      "sha256": "b2e0d25f3fc84ab743afc5806724220478c02c4d0cd15590d74848e1ca6d75fe"
+    },
+    "control_recovery": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\RESULT.json",
+      "bytes": 5938,
+      "sha256": "0325c6f9d991ceb817ad10d24f27ac368195b5e0e281d03435cf937e274a7cd2"
+    },
+    "preserved_initial_control_script_error": {
+      "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\CONTROLS_INITIAL.txt",
+      "bytes": 872,
+      "sha256": "2dcdd654971b13833ddcbc7f24d835bd9b401a6d3ed13164abe5a6fedeafc0c9"
+    }
+  },
+  "controls": {
+    "none": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\initial\\none\\SUPERVISOR.json",
+        "bytes": 42396,
+        "sha256": "bd5c6b9b7562365988800c847b3b9745f406aef48dae67235ec956975ca3f097"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\initial\\none\\EVENTS.jsonl",
+        "bytes": 4442,
+        "sha256": "a904fa046cb91fa4f4147b2dce49937d06df1eaa1127a25f6aa7668705074e3c"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 2,
+      "result_into_diagnostic_merge": 2,
+      "completed_after_terminal_discarded": 0,
+      "hard_job_termination": false,
+      "job_cpu_ns": 1250000000,
+      "elapsed_ns": 1047000000,
+      "cleanup_ns": 47000000,
+      "sampled_group_working_peak_bytes": 188264448,
+      "sampled_group_private_peak_bytes": 161075200,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "kernel_failure": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\kernel_failure\\SUPERVISOR.json",
+        "bytes": 39944,
+        "sha256": "1f09c5104d88bc8065cee32da53e71468afae414ed61a441237d4e8e7a5fafe6"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\kernel_failure\\EVENTS.jsonl",
+        "bytes": 4520,
+        "sha256": "ea51174c964292fd593ca678bf182d68c66ddd7f857d2047e8f056a7224c21df"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 0,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 1,
+      "hard_job_termination": false,
+      "job_cpu_ns": 1218750000,
+      "elapsed_ns": 984000000,
+      "cleanup_ns": 156000000,
+      "sampled_group_working_peak_bytes": 186880000,
+      "sampled_group_private_peak_bytes": 160210944,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "input_mismatch": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\input_mismatch\\SUPERVISOR.json",
+        "bytes": 40221,
+        "sha256": "aabefb684122a0231c40067f0c14daef868f1b644ae2dcdbd9553d8107ac5f3c"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\input_mismatch\\EVENTS.jsonl",
+        "bytes": 3995,
+        "sha256": "f0b5239fb8b8c57f88c2106eebf286c27390f470fc472c759c1eff2563bc5620"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 0,
+      "completed_before_terminal": 0,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 1,
+      "hard_job_termination": false,
+      "job_cpu_ns": 1281250000,
+      "elapsed_ns": 984000000,
+      "cleanup_ns": 156000000,
+      "sampled_group_working_peak_bytes": 188125184,
+      "sampled_group_private_peak_bytes": 158138368,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "source_mismatch": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\source_mismatch\\SUPERVISOR.json",
+        "bytes": 41060,
+        "sha256": "eab39529c2fe4a8ac70cec80cb072897930521041d6de30d4512ed56c499efb7"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\source_mismatch\\EVENTS.jsonl",
+        "bytes": 4474,
+        "sha256": "ea3eda4eed78992ff8e24db87f47bfcbafd7ec4d5bec97e9fa269a99b9d7c4ef"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 0,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 1,
+      "hard_job_termination": false,
+      "job_cpu_ns": 1265625000,
+      "elapsed_ns": 984000000,
+      "cleanup_ns": 125000000,
+      "sampled_group_working_peak_bytes": 189149184,
+      "sampled_group_private_peak_bytes": 161374208,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "ipc_break": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\ipc_break\\SUPERVISOR.json",
+        "bytes": 41826,
+        "sha256": "6a7b6ba382872c14dc00ff7f7486ea582889023addc2a5b9f02c6fb631f2d351"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\ipc_break\\EVENTS.jsonl",
+        "bytes": 4390,
+        "sha256": "b0dfade239958e44e480b06be1ffc51add2cd996767a3b668a24cae441dc9367"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 0,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 1,
+      "hard_job_termination": false,
+      "job_cpu_ns": 1203125000,
+      "elapsed_ns": 985000000,
+      "cleanup_ns": 141000000,
+      "sampled_group_working_peak_bytes": 188166144,
+      "sampled_group_private_peak_bytes": 162476032,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "late": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\late\\SUPERVISOR.json",
+        "bytes": 51869,
+        "sha256": "8263faa8e1f01973c60c1ee620daccfe90dab7de2f85d6d7e74b40baa229f1a0"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\late\\EVENTS.jsonl",
+        "bytes": 4475,
+        "sha256": "3dee8bc07de0217038ddbdc8d1c62e2bc754b085b64655eaeee5fb8cf43fa32d"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 0,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 1,
+      "hard_job_termination": false,
+      "job_cpu_ns": 1218750000,
+      "elapsed_ns": 1250000000,
+      "cleanup_ns": 437000000,
+      "sampled_group_working_peak_bytes": 187871232,
+      "sampled_group_private_peak_bytes": 158162944,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "parent_cancel": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\parent_cancel\\SUPERVISOR.json",
+        "bytes": 263772,
+        "sha256": "6163811460643a94ad6cf4e3d1f2e02d48edd71059451e4026abeb6f2a584a91"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\parent_cancel\\EVENTS.jsonl",
+        "bytes": 3535,
+        "sha256": "12e07ef495782c791e5e9d8c937e7eae1b31f9d075e45e700e0196670b986a73"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 0,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 0,
+      "hard_job_termination": true,
+      "job_cpu_ns": 1218750000,
+      "elapsed_ns": 5734000000,
+      "cleanup_ns": 4906000000,
+      "sampled_group_working_peak_bytes": 186728448,
+      "sampled_group_private_peak_bytes": 162406400,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    },
+    "deadline": {
+      "status": "pass",
+      "raw": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\deadline\\SUPERVISOR.json",
+        "bytes": 1403650,
+        "sha256": "40e0d4fa052410a51f10acf13d2f20577465b7b620c1d371d656aae07ec566b7"
+      },
+      "events": {
+        "path": "D:\\HumanEye\\runs\\M6-039-INDEPENDENT-PAIR-DUAL-SPAWN\\controls\\recovery_01\\deadline\\EVENTS.jsonl",
+        "bytes": 3762,
+        "sha256": "370056f112dc061b60883100bfa2945dea68cf520e9dc59ad00c30dcf1cd147a"
+      },
+      "dispatched": [
+        "D48_0001",
+        "D48_0003"
+      ],
+      "opened": 2,
+      "completed_before_terminal": 1,
+      "result_into_diagnostic_merge": 0,
+      "completed_after_terminal_discarded": 0,
+      "hard_job_termination": true,
+      "job_cpu_ns": 1281250000,
+      "elapsed_ns": 30000000000,
+      "cleanup_ns": 0,
+      "sampled_group_working_peak_bytes": 187326464,
+      "sampled_group_private_peak_bytes": 157851648,
+      "resource_sampling_gaps": 0,
+      "worker_retries": 0,
+      "success_publications": 0,
+      "cache_writes": 0
+    }
+  },
+  "kept": "original serial 032; unchanged 038 product admission finding",
+  "Blender_processes": 0,
+  "models": 0,
+  "training": 0,
+  "paid_calls": 0,
+  "deployment": 0,
+  "remote_push": 0
+}
