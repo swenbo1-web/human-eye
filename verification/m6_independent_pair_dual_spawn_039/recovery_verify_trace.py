@@ -18,6 +18,9 @@ import uuid
 HERE=Path(__file__).resolve().parent
 OUT=Path('D:/HumanEye/runs/M6-039-INDEPENDENT-PAIR-DUAL-SPAWN/recovery/verify')
 THREAD_GUID='3d6fa8d1-fe05-11d0-9dda-00c04fd7ba7c'
+REPAIR_CONFIG_SHA256='4a2d85555ba6b2b456e6a8c285844b228a6334b2996eff97cb12e1fff4bd8530'
+REPAIR_SESSION='HumanEye039RecoverySchedulingRepair002'
+CONTROLTRACE_REFERENCE='https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-controltracew'
 
 
 class InvalidTrace(ValueError):
@@ -329,6 +332,73 @@ def verify_documents(parse,tasks,switches,threads,records,topology_bytes,*,synth
                 'verification_wall_s':time.perf_counter()-started,'sample_substitution':False}
 
 
+def verify_collector_cleanup(closed):
+    """Retain archived v1 rules; bind repair002's documented invalidated handle.
+
+    ControlTrace STOP0/234 invalidates its handle; QUERY87 can then be normal.
+    That branch requires successful handle-only STOP AND separate name absence,
+    with the exact frozen generation config, READY and raw cleanup record.
+    """
+    generation=closed.get('generation')
+    if generation is None:
+        if type(closed.get('config'))is dict:
+            config=read(checked(closed['config']))
+            need(config.get('schema')!='039-fixed-elevated-trace-service-v2',
+                 'new_collector_cannot_downgrade_to_legacy_cleanup_rule')
+        need(closed['stop']['code']in(0,234)and closed['post_stop_query']['code']==4201,
+             'owned_trace_stop_or_absence_not_proven')
+        return {'rule':'archived_v1_strict_stop_and_QUERY4201'}
+    need(generation=='repair_002','unsupported_collector_cleanup_generation')
+    config_path=checked(closed.get('config'));config=read(config_path)
+    need(artifact(config_path)['sha256']==REPAIR_CONFIG_SHA256,'repair_collector_config_not_frozen_identity')
+    need(config.get('schema')=='039-fixed-elevated-trace-service-v2'and config.get('generation')==generation,
+         'repair_collector_config_generation_mismatch')
+    source_refs={name:artifact(checked(ref))for name,ref in config['sources'].items()}
+    need(closed.get('session_name')==REPAIR_SESSION and closed.get('ownership_acquired')is True
+         and closed.get('owned_absence_verified')is True,'repair_owned_StartTrace_identity_missing')
+    handle=integer(closed.get('handle'),'repair_missing_successful_StartTrace_handle',1)
+    directory=Path(closed['directory']).resolve()
+    need(directory.name==closed.get('label'),'repair_slot_label_directory_mismatch')
+    need(directory.parent==config_path.parent.parent/'slots','repair_slot_not_same_config_namespace')
+    ready_path=directory/'READY.json';ready=read(ready_path)
+    for key in('generation','label','handle','session_name','ownership_acquired','collector_identity',
+               'start_call_before_qpc','start_call_after_qpc','active_start_qpc','qpc_frequency_hz','config'):
+        need(ready.get(key)==closed.get(key),'repair_READY_binding_mismatch:'+key)
+    service_path=config_path.parent/'SERVICE_READY.json';service=read(service_path)
+    need(service.get('generation')==generation and service.get('nonce')==config['nonce']
+         and service.get('config')==closed['config']and service.get('source_identity')==config['sources'],
+         'repair_service_ready_source_binding_mismatch')
+    need(service.get('process_identity')==closed.get('collector_identity')
+         and service.get('pid')==closed['collector_identity'].get('pid'),
+         'repair_collector_process_identity_mismatch')
+    integer(closed['collector_identity'].get('pid'),'repair_collector_native_PID_missing',1)
+    integer(closed['collector_identity'].get('creation_time_100ns'),'repair_collector_create_time_missing',1)
+    checked(closed['collector_identity'].get('image_ref'))
+    attempts=closed.get('stop_attempts')
+    need(type(attempts)is list and len(attempts)==1,'repair_cleanup_not_single_normal_stop')
+    attempt=attempts[0];attempt_path=directory/'CLEANUP_ATTEMPT_01.json'
+    need(read(attempt_path)==attempt,'repair_cleanup_attempt_artifact_mismatch')
+    need(attempt.get('number')==1 and attempt.get('owned_handle')==handle,'repair_cleanup_handle_binding_mismatch')
+    for key,closed_key in(('stop','stop'),('owned_query','post_stop_query'),('name_query','name_absence_query')):
+        need(attempt.get(key)==closed.get(closed_key),'repair_cleanup_fields_differ_from_attempt:'+key)
+    need(attempt.get('before_qpc')==closed.get('stop_call_before_qpc')
+         and attempt.get('after_qpc')==closed.get('stop_call_after_qpc'),'repair_cleanup_clock_binding_mismatch')
+    for key in('stop','post_stop_query'):
+        need(closed[key].get('owned_handle')==handle and closed[key].get('lookup')=='successful_StartTrace_handle_only',
+             'repair_control_not_successful_handle_only:'+key)
+    stop=closed['stop']['code'];query=closed['post_stop_query']['code'];name=closed['name_absence_query']
+    need(stop in(0,234)and query in(87,4201),'repair_successful_stop_or_invalidated_handle_not_proven')
+    need(name.get('code')==4201 and name.get('lookup')=='name_QUERY_only'and name.get('name')==REPAIR_SESSION,
+         'repair_independent_private_name_absence_not_proven')
+    basis='owned_handle_NOT_FOUND4201'if query==4201 else'successful_owned_STOP_invalidated_handle87_and_name_NOT_FOUND4201'
+    need(closed.get('absence_basis')==basis,'repair_absence_basis_mismatch')
+    need(closed.get('control_api_reference')==CONTROLTRACE_REFERENCE,'repair_native_API_semantics_source_missing')
+    return {'rule':'repair002_successful_owned_STOP_and_bound_absence','stop_code':stop,'owned_query_code':query,
+        'name_query_code':4201,'config':artifact(config_path),'ready':artifact(ready_path),
+        'service_ready':artifact(service_path),'cleanup_attempt':artifact(attempt_path),'collector_sources':source_refs,
+        'native_API_reference':CONTROLTRACE_REFERENCE}
+
+
 def verify(parse_path,tasks_path,output=None):
     """Read immutable real artifacts and optionally write a new verify receipt."""
     references={}
@@ -347,7 +417,7 @@ def verify(parse_path,tasks_path,output=None):
              <closed['active_end_qpc']<=closed['stop_call_before_qpc']<=closed['stop_call_after_qpc'],
              'collector_interior_QPC_boundaries_not_proven')
         need(closed['etl']['sha256']==references['etl_ref']['sha256'],'collector_ETL_identity_mismatch')
-        need(closed['stop']['code']in(0,234)and closed['post_stop_query']['code']==4201,'owned_trace_stop_or_absence_not_proven')
+        references['collector_cleanup_proof']=verify_collector_cleanup(closed)
         for name in('EventsLost','LogBuffersLost','RealTimeBuffersLost'):
             need(type(closed['stop'].get(name))is int and closed['stop'][name]==0,'collector_loss_or_missing_counter:'+name)
         # The pinned parser predates these readable aliases. Derive them only

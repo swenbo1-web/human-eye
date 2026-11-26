@@ -11,8 +11,10 @@ import uuid
 HERE=Path(__file__).resolve().parent
 RAW=Path('D:/HumanEye/runs/M6-039-INDEPENDENT-PAIR-DUAL-SPAWN/recovery/trace').resolve()
 PYTHON=Path('D:/he_m3_bvh032_private_654c1f69/venv/Scripts/python.exe').resolve()
-SESSION='HumanEye039RecoveryScheduling'
-SESSION_GUID='d301dc39-dca0-4f02-9ab9-039039039039'
+GENERATION='repair_002'
+GENERATION_ROOT=RAW/'generations'/GENERATION
+SESSION='HumanEye039RecoverySchedulingRepair002'
+SESSION_GUID='d301dc39-dca0-4f02-9ab9-039039039002'
 K=C.WinDLL('kernel32',use_last_error=True)
 A=C.WinDLL('advapi32',use_last_error=True)
 
@@ -75,14 +77,57 @@ def properties(etl):
         C.memmove(C.addressof(buf)+offset,encoded,len(encoded))
     return buf,p
 
+def control_properties():
+    """Fresh zeroed native output buffer, with room for both returned strings."""
+    buf=C.create_string_buffer(C.sizeof(PROPERTIES)+8192)
+    p=C.cast(buf,C.POINTER(PROPERTIES));v=p.contents
+    v.Wnode.BufferSize=C.sizeof(buf);v.Wnode.Guid=GUID.of(SESSION_GUID);v.Wnode.Flags=0x00020000
+    v.LoggerNameOffset=C.sizeof(PROPERTIES);v.LogFileNameOffset=C.sizeof(PROPERTIES)+4096
+    # String regions stay zero-filled. QUERY/STOP receive no proposed filename.
+    return buf,p
+
 def control(handle,code):
-    # Fresh output allocation avoids relying on StartTrace-mutated BufferSize.
-    buf,p=properties(RAW/'unused-control-output.etl')
-    p.contents.LogFileNameOffset=0
-    rc=int(A.ControlTraceW(handle,SESSION,p,code))
+    # STOP is permitted only by the successful StartTrace handle. A logger name
+    # is never supplied alongside that handle and is never a STOP fallback.
+    assert isinstance(handle,int) and handle>0 and code in (0,1)
+    buf,p=control_properties()
+    rc=int(A.ControlTraceW(handle,None,p,code))
     row={key:int(getattr(p.contents,key)) for key in ('NumberOfBuffers','FreeBuffers','EventsLost',
         'BuffersWritten','LogBuffersLost','RealTimeBuffersLost')}
-    row.update(code=rc,error=C.FormatError(rc));return row
+    row.update(code=rc,error=C.FormatError(rc),owned_handle=handle,lookup='successful_StartTrace_handle_only',
+        output_logger_offset=int(p.contents.LoggerNameOffset),output_filename_offset=int(p.contents.LogFileNameOffset));return row
+
+def query_name():
+    """Independent read-only absence check. This never acquires ownership."""
+    buf,p=control_properties()
+    rc=int(A.ControlTraceW(0,SESSION,p,0))
+    return {'code':rc,'error':C.FormatError(rc),'lookup':'name_QUERY_only','name':SESSION}
+
+def process_identity(pid,*,image_hash=True):
+    """Read native PID/create-time/image identity without mutating a process."""
+    K.OpenProcess.argtypes=[W.DWORD,W.BOOL,W.DWORD];K.OpenProcess.restype=W.HANDLE
+    K.GetProcessTimes.argtypes=[W.HANDLE]+[C.POINTER(W.FILETIME)]*4;K.GetProcessTimes.restype=W.BOOL
+    K.QueryFullProcessImageNameW.argtypes=[W.HANDLE,W.DWORD,W.LPWSTR,C.POINTER(W.DWORD)];K.QueryFullProcessImageNameW.restype=W.BOOL
+    K.WaitForSingleObject.argtypes=[W.HANDLE,W.DWORD];K.WaitForSingleObject.restype=W.DWORD
+    K.CloseHandle.argtypes=[W.HANDLE];K.CloseHandle.restype=W.BOOL
+    handle=K.OpenProcess(0x1000|0x100000,False,pid)
+    if not handle:
+        error=C.get_last_error()
+        return {'pid':pid,'status':'absent' if error in (87,1168) else 'unknown','error':error}
+    try:
+        created,ended,kernel,user=[W.FILETIME() for _ in range(4)]
+        if not K.GetProcessTimes(handle,C.byref(created),C.byref(ended),C.byref(kernel),C.byref(user)):
+            return {'pid':pid,'status':'unknown','error':C.get_last_error()}
+        size=W.DWORD(32768);name=C.create_unicode_buffer(size.value)
+        if not K.QueryFullProcessImageNameW(handle,0,name,C.byref(size)):
+            return {'pid':pid,'status':'unknown','error':C.get_last_error()}
+        wait=int(K.WaitForSingleObject(handle,0))
+        result={'pid':pid,'status':'running' if wait==258 else 'exited' if wait==0 else 'unknown',
+            'creation_time_100ns':(created.dwHighDateTime<<32)|created.dwLowDateTime,
+            'image_path':str(Path(name.value).resolve()),'native_wait_result':wait}
+        if image_hash:result['image_ref']=pin(name.value)
+        return result
+    finally:K.CloseHandle(handle)
 
 def topology(folder):
     f=K.GetLogicalProcessorInformationEx;f.argtypes=[C.c_int,C.c_void_p,C.POINTER(W.DWORD)];f.restype=W.BOOL

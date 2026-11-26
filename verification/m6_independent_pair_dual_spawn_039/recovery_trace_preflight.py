@@ -14,7 +14,7 @@ def load(name):
     spec=importlib.util.spec_from_file_location('_039_test_'+name,HERE/(name+'.py'))
     obj=importlib.util.module_from_spec(spec);spec.loader.exec_module(obj);return obj
 
-def main():
+def _archived_legacy_main():
     out=RAW/'preflight_001';out.mkdir(parents=True,exist_ok=False)
     reader=load('recovery_trace_etl');collector=load('recovery_trace_collector')
     api=collector.api;checks=[]
@@ -82,5 +82,16 @@ def main():
         'old_empty_etl_parse':parsed,'new_trace_started':False,'privileges_adjusted':False,'RunAs_launched':False,
         'source_refs':{p.name:reader.api.pin(p) for p in HERE.glob('recovery_trace*') if p.is_file()}}
     print(json.dumps(reader.api.save(out/'RESULT.json',final)))
+
+def main():
+    # The original native-reader evidence remains frozen in preflight_001.
+    # Current pre-authorization checks use only the mocked repair harness.
+    import argparse
+    parser=argparse.ArgumentParser();parser.add_argument('--attempt',default='preflight_repair_001')
+    args=parser.parse_args()
+    controls=load('recovery_trace_repair_tests')
+    prior=sys.argv;sys.argv=['repair_controls','--attempt',args.attempt]
+    try:controls.main()
+    finally:sys.argv=prior
 
 if __name__=='__main__':main()
