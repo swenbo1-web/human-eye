@@ -39,7 +39,18 @@
     "delivery_commit": "1799ca02ffe553604db65f8ddc19ae59d5d4a5e4",
     "decision": "not_qualified",
     "review_doc": "docs/M6_INDEPENDENT_PAIR_DUAL_SPAWN_039_REVIEW.md",
-    "next_eligibility": "paused after 039 offline review; retain serial 032 and the 038 product admission finding. No candidate, performance claim, handoff or automatic publication.",
+    "next_eligibility": "paused after 039 offline review and verified user-requested publication; retain serial 032 and the 038 product admission finding. No candidate, performance claim or handoff.",
+    "publication": {
+      "status": "published_remote_ref_verified",
+      "repository": "swenbo1-web/human-eye",
+      "target_ref": "refs/heads/codex/publish-m6-independent-pair-dual-spawn-039",
+      "public_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
+      "published_commit": "716e9e8f7ff87b95f55bf730dee184e77b48a335",
+      "published_tree": "7bc2f584216c88c2bb4a670b55eb5d8a777ef9a2",
+      "published_files": 6,
+      "after_publish": "pause_awaiting_explicit_user_instruction",
+      "learning_task": "f8c220ef-eebe-4de6-a0d7-777f518ebcde"
+    },
     "planning_learning_task": "4a0805df-7916-454a-880f-411bd4892fee",
     "training": 0,
     "maximum_consumers": 0,
@@ -55,7 +66,7 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:5",
-  "last_observed_status": "039 independently reviewed not_qualified. All owned trace paths denied scheduling capture and zero context switches recorded. D48 witness and eight small controls pass; screening and formal tests not run. Paused.",
+  "last_observed_status": "039 reviewed not_qualified and published to the verified GitHub experiment branch at the user's request. Scheduling capture denied, no formal performance. Paused.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -558,6 +569,7 @@
     {
       "cycle_id": "M6-039-INDEPENDENT-PAIR-DUAL-SPAWN",
       "commit": "1799ca02ffe553604db65f8ddc19ae59d5d4a5e4",
+      "public_experiment_commit": "716e9e8f7ff87b95f55bf730dee184e77b48a335",
       "review_doc": "docs/M6_INDEPENDENT_PAIR_DUAL_SPAWN_039_REVIEW.md",
       "evidence": "verification/m6_independent_pair_dual_spawn_039/RESULTS.json@1799ca02ffe553604db65f8ddc19ae59d5d4a5e4",
       "decision": "not_qualified: three owned WPR/ETW routes denied scheduler capture; no physical overlap trace, screening, formal pair or speed measurement. Original 47 D48 invocations, 94 witness memberships and eight two-task controls independently checked. Retain serial 032 and 038 product admission, close and pause."
