@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-039-INDEPENDENT-PAIR-DUAL-SPAWN",
-    "status": "implementation_active_awaiting_callback",
+    "status": "independently_reviewed_not_qualified_trace_permission_paused",
     "dispatch_base": "1421828e8d2660119ed015ea40109700b8623dea",
     "contract_commit": "bc1cc22dadd56912c97ae39f6621f7ca0e98e49d",
     "contract": "docs/M6_INDEPENDENT_PAIR_DUAL_SPAWN_039_TASK.md",
@@ -35,9 +35,11 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_turn_id": "01a2159c-4b58-7a23-8e20-9984cf067a91",
     "implementation_wait_cursor": null,
-    "delivery_root": null,
-    "delivery_commit": null,
-    "next_eligibility": "independently reproduce 039 gates from original traces and timing, classify outcome and pause. Requires further user instruction for any new task, publication or host prototype.",
+    "delivery_root": "verification/m6_independent_pair_dual_spawn_039/",
+    "delivery_commit": "1799ca02ffe553604db65f8ddc19ae59d5d4a5e4",
+    "decision": "not_qualified",
+    "review_doc": "docs/M6_INDEPENDENT_PAIR_DUAL_SPAWN_039_REVIEW.md",
+    "next_eligibility": "paused after 039 offline review; retain serial 032 and the 038 product admission finding. No candidate, performance claim, handoff or automatic publication.",
     "planning_learning_task": "4a0805df-7916-454a-880f-411bd4892fee",
     "training": 0,
     "maximum_consumers": 0,
@@ -53,8 +55,8 @@
   "reviewed_plan_commit": "42efdf0b0b246d6f2c23e2f5eac5fe00bc5d8db5",
   "product_base_commit": "7d42bb939c7881a98fe322c10c216398f6c7aecc",
   "last_wait_cursor": "25a2894c-69c0-42f5-a5c5-d9e4af0729a5:5",
-  "last_observed_status": "039 dispatched once and implementation active per read-thread. Offline pre-authorized pair batches only. 038 product admission unchanged; await completion callback without polling.",
-  "pending_followup": true,
+  "last_observed_status": "039 independently reviewed not_qualified. All owned trace paths denied scheduling capture and zero context switches recorded. D48 witness and eight small controls pass; screening and formal tests not run. Paused.",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-SELECT-001",
@@ -552,6 +554,13 @@
       "review_doc": "docs/M6_NEAREST_WINDOWS_SPAWN_038_REVIEW.md",
       "evidence": "verification/m6_nearest_windows_spawn_038/RESULTS.json@1421828e8d2660119ed015ea40109700b8623dea",
       "decision": "no_go_semantics: 47 and 10 cold precision misses on distinct inputs; the unconditional original admission window is one. 104 successful normal S1 jobs and neither multi-job arm dispatched. Both cold business windows and lifecycles slower. Serial scan budget controls retained; close offline and pause."
+    },
+    {
+      "cycle_id": "M6-039-INDEPENDENT-PAIR-DUAL-SPAWN",
+      "commit": "1799ca02ffe553604db65f8ddc19ae59d5d4a5e4",
+      "review_doc": "docs/M6_INDEPENDENT_PAIR_DUAL_SPAWN_039_REVIEW.md",
+      "evidence": "verification/m6_independent_pair_dual_spawn_039/RESULTS.json@1799ca02ffe553604db65f8ddc19ae59d5d4a5e4",
+      "decision": "not_qualified: three owned WPR/ETW routes denied scheduler capture; no physical overlap trace, screening, formal pair or speed measurement. Original 47 D48 invocations, 94 witness memberships and eight two-task controls independently checked. Retain serial 032 and 038 product admission, close and pause."
     }
   ],
   "model_selection": "Current perception encoder/head not accepted; one evidence-based data/supervision optimization remains. Prepare actual paired corpus first; no new model family.",
