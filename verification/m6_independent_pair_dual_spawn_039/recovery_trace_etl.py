@@ -50,14 +50,15 @@ E.OpenTraceW.argtypes=[C.POINTER(EVENT_TRACE_LOGFILEW)];E.OpenTraceW.restype=C.c
 E.ProcessTrace.argtypes=[C.POINTER(C.c_ulonglong),W.ULONG,C.c_void_p,C.c_void_p];E.ProcessTrace.restype=W.ULONG
 E.CloseTrace.argtypes=[C.c_ulonglong];E.CloseTrace.restype=W.ULONG
 THREAD_GUID='3d6fa8d1-fe05-11d0-9dda-00c04fd7ba7c'
-EVENT_TRACE_GUIDS={'68fdd900-4a3e-11d1-84f4-0000f80464e3','9e814aad-3204-11d2-9a82-006008a86939'}
+LOST_EVENT_GUID='6a399ae0-4bc6-4de9-870b-3657f8947e7e'
 
 def decode_row(row):
     """Version-gated stable payload prefix. PID is never inferred from CSwitch header."""
     provider=row['provider'];op=row['opcode'];body=bytes.fromhex(row['raw_user_data_hex'])
     if provider!=THREAD_GUID:return None,None
     if op==36:
-        if row['version'] not in (2,3,4) or len(body)<24:raise ValueError('unsupported CSwitch version/length')
+        valid=(row['version'] in (2,3,4) and len(body)>=24) or (row['version']==5 and len(body)==28)
+        if not valid:raise ValueError('unsupported CSwitch version/length')
         new,old=struct.unpack_from('<II',body)
         return 'switch',dict(row,new_tid=new,old_tid=old,new_pid=None,old_pid=None)
     if op in (1,2,3,4):
@@ -99,7 +100,7 @@ def parse(etl,output,*,collector=None):
             kind,decoded=decode_row(row)
             if kind:
                 counts[kind]+=1;emit({'switch':'SWITCHES.jsonl','thread':'THREADS.jsonl','ready':'READY_THREADS.jsonl'}[kind],decoded)
-            if row['provider'] in EVENT_TRACE_GUIDS and row['opcode'] in (32,33,34):lost_events.append(row)
+            if row['provider']==LOST_EVENT_GUID and row['opcode'] in (32,33,34):lost_events.append(row)
         except BaseException as exc:errors.append({'callback':'event','type':type(exc).__name__,'message':str(exc),'record_index':counts['records']})
     def on_buffer(pointer):
         try:

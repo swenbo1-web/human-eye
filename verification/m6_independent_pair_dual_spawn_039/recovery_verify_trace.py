@@ -18,8 +18,14 @@ import uuid
 HERE=Path(__file__).resolve().parent
 OUT=Path('D:/HumanEye/runs/M6-039-INDEPENDENT-PAIR-DUAL-SPAWN/recovery/verify')
 THREAD_GUID='3d6fa8d1-fe05-11d0-9dda-00c04fd7ba7c'
+LOST_EVENT_GUID='6a399ae0-4bc6-4de9-870b-3657f8947e7e'
 REPAIR_CONFIG_SHA256='4a2d85555ba6b2b456e6a8c285844b228a6334b2996eff97cb12e1fff4bd8530'
 REPAIR_SESSION='HumanEye039RecoverySchedulingRepair002'
+REPAIR_CLEANUP_REGISTRY={
+    'repair_002':(REPAIR_CONFIG_SHA256,REPAIR_SESSION),
+    'repair_003':('a75d049ce0b568c28f35887b4258cc5bdc78f3c2657fd6f3d44963713f7afcc0',
+                  'HumanEye039RecoverySchedulingRepair003'),
+}
 CONTROLTRACE_REFERENCE='https://learn.microsoft.com/en-us/windows/win32/api/evntrace/nf-evntrace-controltracew'
 
 
@@ -112,7 +118,8 @@ def _source_events(switches,threads,records):
             for key in('qpc','provider','version','opcode','raw_user_data_hex'):
                 need(row.get(key)==raw.get(key),'normalized_event_differs_from_raw_source:'+key)
             need(_provider(row)==THREAD_GUID,'unsupported_scheduler_provider')
-            need(row.get('version')in(2,3,4),'unsupported_thread_or_switch_payload_version')
+            need(row.get('version')in(2,3,4)or(kind=='switch'and row.get('version')==5),
+                 'unsupported_thread_or_switch_payload_version')
             try:header=bytes.fromhex(raw['raw_event_header_hex']);context=bytes.fromhex(raw['buffer_context_hex'])
             except Exception as exc:raise InvalidTrace('missing_or_invalid_raw_event_header')from exc
             need(len(header)==80 and len(context)==4,'raw_event_header_or_buffer_context_size')
@@ -127,7 +134,8 @@ def _source_events(switches,threads,records):
             except Exception as exc:raise InvalidTrace('invalid_scheduler_raw_payload_hex')from exc
             need(len(data)>=8,'short_scheduler_payload')
             if kind=='switch':
-                need(row.get('opcode')==36 and len(data)>=24,'not_a_supported_raw_context_switch')
+                valid_length=(row.get('version')in(2,3,4)and len(data)>=24)or(row.get('version')==5 and len(data)==28)
+                need(row.get('opcode')==36 and valid_length,'not_a_supported_raw_context_switch')
                 new,old=struct.unpack_from('<II',data)
                 need((new,old)==(row.get('new_tid'),row.get('old_tid')),'CSwitch_native_TID_payload_mismatch')
                 for key in('group','cpu'):need(row.get(key)==raw.get(key),'normalized_switch_processor_changed')
@@ -139,8 +147,18 @@ def _source_events(switches,threads,records):
     # No source CSwitch or thread lifecycle record may be silently filtered.
     raw_relevant={i for i,r in by_index.items()if _provider(r)==THREAD_GUID and r.get('opcode')in(1,2,3,4,36)}
     need(seen==raw_relevant,'raw_thread_or_switch_records_omitted_from_parse')
-    lost_guids={'68fdd900-4a3e-11d1-84f4-0000f80464e3','9e814aad-3204-11d2-9a82-006008a86939'}
-    need(not any(_provider(r)in lost_guids and r.get('opcode')in(32,33,34)for r in records),'raw_trace_lost_event_record')
+    # EventTrace opcode32 is an extension event, not Lost_Event. Authenticate
+    # the actual native provider/opcode from each raw header before deciding;
+    # normalized labels cannot hide or fabricate a loss marker.
+    for row in records:
+        try:header=bytes.fromhex(row['raw_event_header_hex'])
+        except Exception as exc:raise InvalidTrace('missing_or_invalid_raw_event_header')from exc
+        need(len(header)==80,'raw_event_header_size')
+        native_provider=str(uuid.UUID(bytes_le=header[24:40]));native_version=header[42];native_opcode=header[45]
+        if native_provider==LOST_EVENT_GUID or _provider(row)==LOST_EVENT_GUID:
+            need((_provider(row),row.get('version'),row.get('opcode'))==(native_provider,native_version,native_opcode),
+                 'loss_marker_label_differs_from_raw_source')
+            need(native_opcode not in(32,33,34),'raw_trace_lost_event_record')
 
 
 def _lifetimes(threads):
@@ -348,13 +366,14 @@ def verify_collector_cleanup(closed):
         need(closed['stop']['code']in(0,234)and closed['post_stop_query']['code']==4201,
              'owned_trace_stop_or_absence_not_proven')
         return {'rule':'archived_v1_strict_stop_and_QUERY4201'}
-    need(generation=='repair_002','unsupported_collector_cleanup_generation')
+    need(generation in REPAIR_CLEANUP_REGISTRY,'unsupported_collector_cleanup_generation')
+    expected_config_sha256,expected_session=REPAIR_CLEANUP_REGISTRY[generation]
     config_path=checked(closed.get('config'));config=read(config_path)
-    need(artifact(config_path)['sha256']==REPAIR_CONFIG_SHA256,'repair_collector_config_not_frozen_identity')
+    need(artifact(config_path)['sha256']==expected_config_sha256,'repair_collector_config_not_frozen_identity')
     need(config.get('schema')=='039-fixed-elevated-trace-service-v2'and config.get('generation')==generation,
          'repair_collector_config_generation_mismatch')
     source_refs={name:artifact(checked(ref))for name,ref in config['sources'].items()}
-    need(closed.get('session_name')==REPAIR_SESSION and closed.get('ownership_acquired')is True
+    need(closed.get('session_name')==expected_session and closed.get('ownership_acquired')is True
          and closed.get('owned_absence_verified')is True,'repair_owned_StartTrace_identity_missing')
     handle=integer(closed.get('handle'),'repair_missing_successful_StartTrace_handle',1)
     directory=Path(closed['directory']).resolve()
@@ -388,12 +407,13 @@ def verify_collector_cleanup(closed):
              'repair_control_not_successful_handle_only:'+key)
     stop=closed['stop']['code'];query=closed['post_stop_query']['code'];name=closed['name_absence_query']
     need(stop in(0,234)and query in(87,4201),'repair_successful_stop_or_invalidated_handle_not_proven')
-    need(name.get('code')==4201 and name.get('lookup')=='name_QUERY_only'and name.get('name')==REPAIR_SESSION,
+    need(name.get('code')==4201 and name.get('lookup')=='name_QUERY_only'and name.get('name')==expected_session,
          'repair_independent_private_name_absence_not_proven')
     basis='owned_handle_NOT_FOUND4201'if query==4201 else'successful_owned_STOP_invalidated_handle87_and_name_NOT_FOUND4201'
     need(closed.get('absence_basis')==basis,'repair_absence_basis_mismatch')
     need(closed.get('control_api_reference')==CONTROLTRACE_REFERENCE,'repair_native_API_semantics_source_missing')
-    return {'rule':'repair002_successful_owned_STOP_and_bound_absence','stop_code':stop,'owned_query_code':query,
+    return {'rule':generation.replace('_','')+'_successful_owned_STOP_and_bound_absence','generation':generation,
+        'stop_code':stop,'owned_query_code':query,
         'name_query_code':4201,'config':artifact(config_path),'ready':artifact(ready_path),
         'service_ready':artifact(service_path),'cleanup_attempt':artifact(attempt_path),'collector_sources':source_refs,
         'native_API_reference':CONTROLTRACE_REFERENCE}
