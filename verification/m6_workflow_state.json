@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-049-R3-FINAL-REPLACEMENT",
-    "status": "implementation_active_final_batch",
+    "status": "closed_independently_qualified_for_existing_BVH_with_existing_Hook",
     "contract": "docs/M6_R3_FINAL_REPLACEMENT_049_TASK.md",
     "contract_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
     "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
@@ -34,8 +34,12 @@
     "implementation_turn_id": "01a21da7-a17c-7f10-a85d-99b14ff0e65e",
     "implementation_start_head": "0c50036f451ef28cdc95f8b1c9e0cb10a0bcd170",
     "planning_learning_task": "131e230b-02a4-456a-aa4f-d56d820994f0",
-    "case": "Final integrated fixes and same-candidate replacement decision against 032. 048 had no relative witness loss; the 045 ordinary 129 coverage loss is still a blocker.",
-    "awaiting_implementation_callback": true,
+    "case": "Final 049 wheel restores 032's ordinary 129 coverage and meets the G60, B02 and regional gates. Internal 032 routing and its measured G508 cost are documented.",
+    "implementation_delivery_commit": "a5323d6df54ddcbd953b132a305ba9eb2d4db304",
+    "independent_review_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
+    "review_doc": "docs/M6_R3_FINAL_REPLACEMENT_049_REVIEW.md",
+    "candidate_version": "9.7.2+k049final",
+    "awaiting_implementation_callback": false,
     "official_replacement_activated": false,
     "terminal_after_independent_review": true
   },
@@ -293,12 +297,21 @@
     "review_doc": "docs/M3_BVH_WORK_CREDIT_032_REVIEW.md",
     "next_eligibility": "only on a release decision, qualify real scale.opt.r1 to b32g delta and current rollback before activation"
   },
-  "reviewed_plan_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
+  "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:97",
-  "last_observed_status": "The existing implementation chat has started final batch 049. Its completion callback triggers independent verification and a final verdict only.",
+  "last_wait_cursor": "3dd725fa-dd05-423b-90d0-1f02a7ac2c89:1",
+  "last_observed_status": "The implementation chat delivered 049 and is idle. Independent verification has concluded; the R3 replacement study is closed, with no formal activation or follow-up batch.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-049-R3-FINAL-REPLACEMENT",
+      "commit": "a5323d6df54ddcbd953b132a305ba9eb2d4db304",
+      "review_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
+      "review_doc": "docs/M6_R3_FINAL_REPLACEMENT_049_REVIEW.md",
+      "decision": "Final wheel can replace 032 for its existing BVH functions with existing desktop Hook commands kept in place. 84/84 fixed inputs match 032. Six paired G60/B02 business medians improved 82.49%/71.33%. G508 nearest fell back completely, D48 warm was slower in one observation. The running product was not switched.",
+      "evidence": "verification/m6_r3_final_replacement_049_review/RESULTS.json",
+      "candidate_sha256": "308dd624cb4916b28bbe2decae87ac0a80d05dfad793da5afecebc65ac698964"
+    },
     {
       "cycle_id": "M6-048-R3-WITNESS-PARITY",
       "commit": "0c50036f451ef28cdc95f8b1c9e0cb10a0bcd170",
@@ -1170,9 +1183,10 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "048 has passed fixed-input verification. The outstanding ordinary 129 regression triggers one final consolidated 049 candidate and independent decision. No automatic follow-up is authorized after the verdict; a changed desktop Hook requires its own actual entry evidence.",
+    "status": "Final R3 BVH replacement qualification passed for 049 with existing Hook registrations. Research loop closed; formal activation is a separate decision.",
     "M6_overall_complete": false,
-    "new_task_dispatched": true,
+    "r3_replacement_cycle_complete": true,
+    "new_task_dispatched": false,
     "timer_or_polling": false
   },
   "decision_020_history": {
