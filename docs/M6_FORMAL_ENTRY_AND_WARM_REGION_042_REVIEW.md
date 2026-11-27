@@ -8,7 +8,13 @@
 
 两个独立 Blender GUI 先后使用本机端口 48142 并正常退出。对照原生产协议、两次原生队列 ping 和前后快照，12 个网格均保持原几何。G60 距离查询的 11 个候选都有有效距离，最近对象为 `Peer_000`，距离 0.0030000059049562493 米，点对和方向与 041 原件一致。手工提示产生一次实际观察，动态请求标识与审计匹配。两条工具完成命令分别接收同一份真实只读回包，额外几何读取均为零。
 
-五次原生发现中，三个项目都收到工作区未信任的警告，各自生效的项目 Hook 为零；两次隔离用户层镜像仅证明四条定义能被宿主解析。真实桌面自动派发、首次工具调用前的上下文交付、自动去重、完整计时和在途取消仍待验。用户需在 Codex 桌面打开 H0、H1，审阅各自项目来源的两条命令。OFF 只需按宿主提示确认工作区。真实项目清单、只读工具来源和其他 Human Eye 注册会在正式运行前重新核对。[原生审阅与恢复指引](C:/Users/Administrator/.codex/worktrees/m6-model-selection/hefe/verification/m6_entry_warm_region_042/entry_final/RESUME.md) · [OpenAI 官方说明](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
+五次原生发现中，三个项目都收到工作区未信任的警告，各自生效的项目 Hook 为零。两次隔离用户层镜像证明四条定义能被宿主解析。真实桌面自动派发、首次工具调用前的上下文交付、自动去重、完整计时和在途取消仍待验。实施者提供了 H0、H1 和 OFF 的一般恢复步骤，实际运行前需要核对项目清单、只读工具来源和其他 Human Eye 注册。下节记录这台机器的实际界面。[实施者的恢复指引](C:/Users/Administrator/.codex/worktrees/m6-model-selection/hefe/verification/m6_entry_warm_region_042/entry_final/RESUME.md) · [OpenAI 官方说明](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
+
+### 代理审阅与本机界面核查
+
+用户随后将四条定义的审阅交给复核者。四条均通过。复核者调用随桌面安装的正常启动器打开 H0，并实际从当前中文桌面的个人资料菜单进入设置。在搜索框输入 `Hooks` 时界面显示“未找到结果”，该次打开的配置页面也没有可见的 Hook 审阅按钮。上述通用桌面菜单说明在这个界面未复现。
+
+随包命令行版本为 `0.171.0-alpha.13.2`。首次交互启动提示后台包不完整，按其原生指引改用 `--no-daemon` 后抵达 H0 的文件夹信任页。它提示会保存对整个工作区的信任，并允许其中配置在模型请求之外运行代码。复核者退出该页，核对本批命令行进程已结束，当前用户配置中三个试验目录的项目授权条目为零。本批可交付四条命令的技术审阅、G60 直接证据及局部几何结论，正式桌面效果和等待时间留为未测。[本机审阅记录](../verification/m6_entry_warm_region_042_review/HOST_REVIEW_ACCESS_042.json)
 
 ## Yanyite 的实际使用成本
 
