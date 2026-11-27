@@ -1,6 +1,14 @@
 # M6-042　局部退化与 Codex 入口独立验收
 
-**Yanyite 完整暖读退化未稳定复现，局部项结案。** 在同一选区的离线回放中，R3 确有一项小而可重复的求解开销。Codex 入口目前只通过了注册发现，正式自动派发与用户等待时间仍待验。[研究合同](M6_FORMAL_ENTRY_AND_WARM_REGION_042_TASK.md) · [独立复算明细](../verification/m6_entry_warm_region_042_review/INDEPENDENT_042.json)
+**Yanyite 完整暖读退化未稳定复现，局部项结案。** 同一选区的离线回放仍可重复测到约 1.53 毫秒求解开销。Codex 的最终实验配置、G60 直连和两条工具完成事件的手工验证已通过独立复核，真实自动派发与用户等待时间待桌面审阅后验收。[研究合同](M6_FORMAL_ENTRY_AND_WARM_REGION_042_TASK.md) · [局部复算明细](../verification/m6_entry_warm_region_042_review/INDEPENDENT_042.json) · [最终入口复核明细](../verification/m6_entry_warm_region_042_review/ENTRY_PREPARATION_042.json)
+
+## 桌面审阅前的最终核查
+
+补件提交为 `462318268437a33587ce620630d066e721764d5f`。我逐字节核验了 18 个 Git 文件，重算了新增 228 件原件的摘要，共 2,099,538 字节。H0 的两条 PowerShell 命令分别解码后，与 H1 的直接调用使用相同的 Python、R3 启动器、事件和连接文件。三个项目的 MCP 配置字节相同，向模型公开的 Human Eye 工具只有 `human_eye_connection_status`。工具完成事件只匹配该工具的规范全名。OFF 的 Human Eye 事件列表为空。[复核程序](../verification/m6_entry_warm_region_042_review/review_entry_preparation.py)
+
+两个独立 Blender GUI 先后使用本机端口 48142 并正常退出。对照原生产协议、两次原生队列 ping 和前后快照，12 个网格均保持原几何。G60 距离查询的 11 个候选都有有效距离，最近对象为 `Peer_000`，距离 0.0030000059049562493 米，点对和方向与 041 原件一致。手工提示产生一次实际观察，动态请求标识与审计匹配。两条工具完成命令分别接收同一份真实只读回包，额外几何读取均为零。
+
+五次原生发现中，三个项目都收到工作区未信任的警告，各自生效的项目 Hook 为零；两次隔离用户层镜像仅证明四条定义能被宿主解析。真实桌面自动派发、首次工具调用前的上下文交付、自动去重、完整计时和在途取消仍待验。用户需在 Codex 桌面打开 H0、H1，审阅各自项目来源的两条命令。OFF 只需按宿主提示确认工作区。真实项目清单、只读工具来源和其他 Human Eye 注册会在正式运行前重新核对。[原生审阅与恢复指引](C:/Users/Administrator/.codex/worktrees/m6-model-selection/hefe/verification/m6_entry_warm_region_042/entry_final/RESUME.md) · [OpenAI 官方说明](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
 ## Yanyite 的实际使用成本
 
@@ -23,7 +31,7 @@
 
 完整入口的宿主采集配对差中位为 −4.2836 ms，逐请求扣除这段后，其余业务的差值中位为 +1.3792 ms。这解释了局部回放变慢可以与整段暖读更快同时出现。按合同，没有进入补丁、补丁后的编辑失效测试和 G60 修补回归。
 
-## Codex 原生注册与待验项
+## 首次交付的 Codex 注册记录
 
 桌面包内后端 `0.171.0-alpha.13.2` 和独立 CLI 后端 `0.152.1` 在各自独立 app-server 模式下原生列出了 H0/H1。原协议共四组发现探针，每个只发起初始化和 Hook 清单查询。实际返回的是两套隔离**用户层**定义，均已启用且 `untrusted`。宿主另发原生警告，说明当前项目层在工作区获信任前停用。两个后端对同一臂共用同一隔离配置，不能计为四份不同定义。
 
