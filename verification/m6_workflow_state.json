@@ -23,8 +23,25 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
+    "id": "M6-044-R3-FRESH-BUDGET",
+    "status": "implementation_active",
+    "contract": "docs/M6_R3_FRESH_BUDGET_044_TASK.md",
+    "contract_commit": "3fe87bcf50bad31866ebeaf53272d1796dd62a6f",
+    "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
+    "r3": "119327bbb4e645c5de3bfbc0d30259736b9a2677",
+    "candidate_source_sha256": "b8c8bcd770a17f422789d3034bef608f4ada7aba90293397b83e3524b5a9402e",
+    "implementation_host_id": "local",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_turn_id": "01a21ce8-4784-7970-9f44-fcc237f9e23c",
+    "implementation_start_head": "d54054f2792012aee8cc17ff9e949379720675ad",
+    "planning_learning_task": "b1818ff1-95c7-483e-880e-34e5b188ece6",
+    "case": "Fixed independent 96/12 assembly Object_01 to Object_02 and at most one near-limit input with a fresh full budget. Determine public reachability of the diagnostic remaining-credit difference.",
+    "awaiting_implementation_callback": true,
+    "official_replacement_activated": false
+  },
+  "prior_cycle_043": {
     "id": "M6-043-R3-REGION-ATTRIBUTION",
-    "status": "implementation_active_after_independent_work_attribution",
+    "status": "contract_pass_independently_reviewed_release_evaluation_continues",
     "contract": "docs/M6_R3_REGION_REPLACEMENT_043_TASK.md",
     "contract_commit": "46ae148425541e11280812b0a85a3de72d8f45b7",
     "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
@@ -40,7 +57,13 @@
     "independent_diagnostic_sha256": "b3470b3833c1a88af838fb48fc5e9e6ff1321611bf162bf4ea8deedee9671575",
     "case": "042 Yanyite high region; 12 work-count conditions. R3 exact calls 32, zero-bound heap ties in enqueue order 16, positive-bound-only ties 32; all public geometry fields agree.",
     "candidate": "Only change heap tie order at exact zero for strictly nested world root boxes with no coordinate shift; leave initial descent and other paths intact.",
-    "awaiting_implementation_callback": true,
+    "implementation_commit": "d54054f2792012aee8cc17ff9e949379720675ad",
+    "review_commit": "3fe87bcf50bad31866ebeaf53272d1796dd62a6f",
+    "review": "docs/M6_R3_REGION_REPLACEMENT_043_REVIEW.md",
+    "independent_review": "verification/m6_bvh_region_attribution_043_review/INDEPENDENT_DELIVERY_043.json",
+    "supplemental_credit_control": "verification/m6_bvh_region_attribution_043_review/REMAINING_CREDIT_043.json",
+    "open_findings": ["Precharged low region: B known and C unknown; normal requests start from zero.", "G60 client's close clock includes wire archival after wait and reader join.", "043 real cross-family case did not activate C."],
+    "awaiting_implementation_callback": false,
     "official_replacement_activated": false
   },
   "prior_cycle_042": {
@@ -160,12 +183,19 @@
     "review_doc": "docs/M3_BVH_WORK_CREDIT_032_REVIEW.md",
     "next_eligibility": "only on a release decision, qualify real scale.opt.r1 to b32g delta and current rollback before activation"
   },
-  "reviewed_plan_commit": "c7c00d98289fad46e71a4278db7b7a4ea5858d5d",
+  "reviewed_plan_commit": "3fe87bcf50bad31866ebeaf53272d1796dd62a6f",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:84",
-  "last_observed_status": "The existing implementation chat accepted 043. Fixed-input timing, conditional ordinary Blender qualification, and independent replacement review await the implementation callback.",
+  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:86",
+  "last_observed_status": "The existing implementation chat accepted 044 and confirmed it is inspecting the ordinary request and native geometry. Await its completion callback.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-043-R3-REGION-ATTRIBUTION",
+      "commit": "d54054f2792012aee8cc17ff9e949379720675ad",
+      "review_commit": "3fe87bcf50bad31866ebeaf53272d1796dd62a6f",
+      "review_doc": "docs/M6_R3_REGION_REPLACEMENT_043_REVIEW.md",
+      "decision": "contract passed; 044 public fresh-budget qualification required for the 043 candidate"
+    },
     {
       "cycle_id": "M6-SELECT-001",
       "commit": "12d46730b94e758c3c426f5c0d3122a40eecad9e",
@@ -696,6 +726,16 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-044-R3-FRESH-BUDGET",
+    "contract_commit": "3fe87bcf50bad31866ebeaf53272d1796dd62a6f",
+    "accepted": true,
+    "attempts": 1,
+    "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "turn_id": "01a21ce8-4784-7970-9f44-fcc237f9e23c",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_042_history": {
     "cycle_id": "M6-042-ENTRY-WARM-REGION",
     "contract_commit": "c7c00d98289fad46e71a4278db7b7a4ea5858d5d",
     "accepted": true,
@@ -935,6 +975,12 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
+    "status": "044 fresh-budget qualification active; G60 lifecycle disaggregation and 042 formal Hook evaluation are open",
+    "M6_overall_complete": false,
+    "new_task_dispatched": true,
+    "timer_or_polling": false
+  },
+  "decision_020_history": {
     "status": "020_closed_until_left_right_correspondence_and_stable_depth_are_resolved",
     "M6_overall_complete": false,
     "new_task_dispatched": false,
