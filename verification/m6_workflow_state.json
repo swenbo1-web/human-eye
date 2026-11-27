@@ -23,8 +23,24 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-047-R3-COVERAGE-DOMAIN",
+    "id": "M6-048-R3-WITNESS-PARITY",
     "status": "implementation_active",
+    "contract": "docs/M6_R3_WITNESS_PARITY_048_TASK.md",
+    "contract_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
+    "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
+    "r3_corrected_source_sha256": "b8c8bcd770a17f422789d3034bef608f4ada7aba90293397b83e3524b5a9402e",
+    "implementation_host_id": "local",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_turn_id": "01a21d84-f688-71b0-af24-a847658ccd9b",
+    "implementation_start_head": "568cbf023125cea2a7c2e57270cec31956435458",
+    "planning_learning_task": "d0361632-b0ad-478b-9438-35314506abd9",
+    "case": "Compare canonical native witnesses and actual published fields where individual budgets are sufficient. Offline only.",
+    "awaiting_implementation_callback": true,
+    "official_replacement_activated": false
+  },
+  "prior_cycle_047": {
+    "id": "M6-047-R3-COVERAGE-DOMAIN",
+    "status": "independently_reviewed_conditional_work_coverage",
     "contract": "docs/M6_R3_COVERAGE_DOMAIN_047_TASK.md",
     "contract_commit": "a303b53c8c69ef2ac24283bc515888dc5fd0cdbd",
     "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
@@ -36,7 +52,9 @@
     "implementation_start_head": "c010b07be6352b1f15e39fd2c8227a05bb7690cd",
     "planning_learning_task": "58c6696a-95d9-411c-b71c-a5493857c9d0",
     "case": "Offline pre-solve coverage proof using existing A/C paths, limits and real archive workloads. No new candidate or router.",
-    "awaiting_implementation_callback": true,
+    "implementation_commit": "568cbf023125cea2a7c2e57270cec31956435458",
+    "review_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
+    "awaiting_implementation_callback": false,
     "official_replacement_activated": false
   },
   "prior_cycle_046": {
@@ -247,12 +265,19 @@
     "review_doc": "docs/M3_BVH_WORK_CREDIT_032_REVIEW.md",
     "next_eligibility": "only on a release decision, qualify real scale.opt.r1 to b32g delta and current rollback before activation"
   },
-  "reviewed_plan_commit": "a303b53c8c69ef2ac24283bc515888dc5fd0cdbd",
+  "reviewed_plan_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:92",
-  "last_observed_status": "The existing implementation chat started 047 after one dispatch. Await its callback.",
+  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:94",
+  "last_observed_status": "The existing implementation chat started 048 after one dispatch. Await its completion callback.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-047-R3-COVERAGE-DOMAIN",
+      "commit": "568cbf023125cea2a7c2e57270cec31956435458",
+      "review_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
+      "review_doc": "docs/M6_R3_COVERAGE_DOMAIN_047_REVIEW.md",
+      "decision": "Per-pair work and narrow bounds verified. All 11 Target pairs have exact positive input separation along existing matrix axes. Other 55 historically give zero. The rounded-point rejection is shared by A/C. The 129 cross-version coverage loss remains. Keep 032 as default."
+    },
     {
       "cycle_id": "M6-046-R3-PREVIOUS-WITNESS",
       "commit": "c010b07be6352b1f15e39fd2c8227a05bb7690cd",
@@ -811,6 +836,16 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-048-R3-WITNESS-PARITY",
+    "contract_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
+    "accepted": true,
+    "attempts": 1,
+    "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "turn_id": "01a21d84-f688-71b0-af24-a847658ccd9b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_047_history": {
     "cycle_id": "M6-047-R3-COVERAGE-DOMAIN",
     "contract_commit": "a303b53c8c69ef2ac24283bc515888dc5fd0cdbd",
     "accepted": true,
@@ -1090,7 +1125,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "046 numerical gate failed and D is closed. 047 examines the pre-solve coverage of unchanged A/C without a second candidate. 042 desktop Hook evaluation is separate and open.",
+    "status": "047 establishes per-pair budget bounds. 048 checks whether upstream native-witness selection introduces a relative A/C coverage or evidence difference. 032 remains the default and 042 desktop Hook evaluation is separate.",
     "M6_overall_complete": false,
     "new_task_dispatched": true,
     "timer_or_polling": false
