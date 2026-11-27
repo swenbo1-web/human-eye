@@ -23,8 +23,25 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-045-R3-REPLACEMENT-ENTRY",
+    "id": "M6-046-R3-PREVIOUS-WITNESS",
     "status": "implementation_active",
+    "contract": "docs/M6_R3_PREVIOUS_WITNESS_046_TASK.md",
+    "contract_commit": "7beb04ad3e5a546911396b3043d8e49b19a3bcfc",
+    "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
+    "r3": "119327bbb4e645c5de3bfbc0d30259736b9a2677",
+    "candidate_base_source_sha256": "b8c8bcd770a17f422789d3034bef608f4ada7aba90293397b83e3524b5a9402e",
+    "implementation_host_id": "local",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_turn_id": "01a21d33-1389-7a21-8625-7deb262900b1",
+    "implementation_start_head": "83897bc2fa626bc86a141e3e63fff3c9f59ab75a",
+    "planning_learning_task": "8f74746b-c4fd-48f8-ba10-ddd9cbdd0fa6",
+    "case": "One bounded candidate reusing an already observed previous witness direction, ordinary coverage and same-budget cost, a preregistered independent family, G60 and Yanyite entry costs.",
+    "awaiting_implementation_callback": true,
+    "official_replacement_activated": false
+  },
+  "prior_cycle_045": {
+    "id": "M6-045-R3-REPLACEMENT-ENTRY",
+    "status": "independently_confirmed_coverage_loss_and_G60_cost_pass",
     "contract": "docs/M6_R3_REPLACEMENT_ENTRY_045_TASK.md",
     "contract_commit": "3e9e06ea381d3ad3669f7ac14e5ba25e4ba245f0",
     "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
@@ -36,7 +53,11 @@
     "implementation_start_head": "126f7fe0f77a4220fc639055caa3c959fffb1c26",
     "planning_learning_task": "cf0ccb06-be80-43a7-bea0-608697ca8cd7",
     "case": "One 129-by-129 analytic fixture against 032 and two R3 versions; six ordinary G60 triples separating process creation/exit, business and client wire archival.",
-    "awaiting_implementation_callback": true,
+    "implementation_commit": "83897bc2fa626bc86a141e3e63fff3c9f59ab75a",
+    "review_commit": "7beb04ad3e5a546911396b3043d8e49b19a3bcfc",
+    "review": "docs/M6_R3_REPLACEMENT_ENTRY_045_REVIEW.md",
+    "independent_review": "verification/m6_r3_replacement_entry_045_review/INDEPENDENT_045.json",
+    "awaiting_implementation_callback": false,
     "official_replacement_activated": false
   },
   "prior_cycle_044": {
@@ -205,12 +226,19 @@
     "review_doc": "docs/M3_BVH_WORK_CREDIT_032_REVIEW.md",
     "next_eligibility": "only on a release decision, qualify real scale.opt.r1 to b32g delta and current rollback before activation"
   },
-  "reviewed_plan_commit": "3e9e06ea381d3ad3669f7ac14e5ba25e4ba245f0",
+  "reviewed_plan_commit": "7beb04ad3e5a546911396b3043d8e49b19a3bcfc",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:88",
-  "last_observed_status": "The existing implementation chat accepted 045 and confirmed it will measure coverage at 129 and instrument ordinary G60 product exit versus archive timing.",
+  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:90",
+  "last_observed_status": "The existing implementation chat started 046 after one dispatch. Await its callback.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-045-R3-REPLACEMENT-ENTRY",
+      "commit": "83897bc2fa626bc86a141e3e63fff3c9f59ab75a",
+      "review_commit": "7beb04ad3e5a546911396b3043d8e49b19a3bcfc",
+      "review_doc": "docs/M6_R3_REPLACEMENT_ENTRY_045_REVIEW.md",
+      "decision": "Keep 032 by default. B/C each lost one known ordinary query. C/A G60 business and process time fell 83.13% and 67.37%. Fixed 045 first/second witness directions independently give 16640/0 strict geometric exclusions at the observed current upper."
+    },
     {
       "cycle_id": "M6-044-R3-FRESH-BUDGET",
       "commit": "126f7fe0f77a4220fc639055caa3c959fffb1c26",
@@ -755,6 +783,16 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-046-R3-PREVIOUS-WITNESS",
+    "contract_commit": "7beb04ad3e5a546911396b3043d8e49b19a3bcfc",
+    "accepted": true,
+    "attempts": 1,
+    "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "turn_id": "01a21d33-1389-7a21-8625-7deb262900b1",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_045_history": {
     "cycle_id": "M6-045-R3-REPLACEMENT-ENTRY",
     "contract_commit": "3e9e06ea381d3ad3669f7ac14e5ba25e4ba245f0",
     "accepted": true,
@@ -1014,7 +1052,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "045 release compatibility and lifecycle qualification active. 042 formal Hook evaluation is separate and open.",
+    "status": "045 coverage regression confirmed. 046 tests one previous-witness directional proof. 042 desktop Hook evaluation is separate and open.",
     "M6_overall_complete": false,
     "new_task_dispatched": true,
     "timer_or_polling": false
