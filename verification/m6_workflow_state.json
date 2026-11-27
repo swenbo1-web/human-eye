@@ -23,8 +23,34 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
+    "id": "M6-049-R3-FINAL-REPLACEMENT",
+    "status": "implementation_active_final_batch",
+    "contract": "docs/M6_R3_FINAL_REPLACEMENT_049_TASK.md",
+    "contract_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
+    "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
+    "r3_corrected_source_sha256": "b8c8bcd770a17f422789d3034bef608f4ada7aba90293397b83e3524b5a9402e",
+    "implementation_host_id": "local",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_turn_id": "01a21da7-a17c-7f10-a85d-99b14ff0e65e",
+    "implementation_start_head": "0c50036f451ef28cdc95f8b1c9e0cb10a0bcd170",
+    "planning_learning_task": "131e230b-02a4-456a-aa4f-d56d820994f0",
+    "case": "Final integrated fixes and same-candidate replacement decision against 032. 048 had no relative witness loss; the 045 ordinary 129 coverage loss is still a blocker.",
+    "awaiting_implementation_callback": true,
+    "official_replacement_activated": false,
+    "terminal_after_independent_review": true
+  },
+  "r3_replacement_stop_rule": {
+    "last_authorized_automatic_cycle": "M6-049-R3-FINAL-REPLACEMENT",
+    "formal_candidates": 1,
+    "subsequent_automatic_cycles": 0,
+    "on_delivery": "Independently recompute and give a binary default-BVH replacement decision. State the actual scope, retained 032 paths, cost, failure and any material missing evidence. Then close this optimization loop.",
+    "on_unmet_gate_or_missing_critical_evidence": "Do not recommend replacing 032. Deliver the findings and end the loop.",
+    "on_pass": "Recommend the qualified candidate and end the loop. Release activation is separate.",
+    "no_polling": true
+  },
+  "prior_cycle_048": {
     "id": "M6-048-R3-WITNESS-PARITY",
-    "status": "implementation_active",
+    "status": "independently_verified_fixed_input_witness_parity",
     "contract": "docs/M6_R3_WITNESS_PARITY_048_TASK.md",
     "contract_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
     "baseline": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
@@ -35,7 +61,9 @@
     "implementation_start_head": "568cbf023125cea2a7c2e57270cec31956435458",
     "planning_learning_task": "d0361632-b0ad-478b-9438-35314506abd9",
     "case": "Compare canonical native witnesses and actual published fields where individual budgets are sufficient. Offline only.",
-    "awaiting_implementation_callback": true,
+    "implementation_commit": "0c50036f451ef28cdc95f8b1c9e0cb10a0bcd170",
+    "review_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
+    "awaiting_implementation_callback": false,
     "official_replacement_activated": false
   },
   "prior_cycle_047": {
@@ -265,12 +293,19 @@
     "review_doc": "docs/M3_BVH_WORK_CREDIT_032_REVIEW.md",
     "next_eligibility": "only on a release decision, qualify real scale.opt.r1 to b32g delta and current rollback before activation"
   },
-  "reviewed_plan_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
+  "reviewed_plan_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:94",
-  "last_observed_status": "The existing implementation chat started 048 after one dispatch. Await its completion callback.",
+  "last_wait_cursor": "fff5e6dc-9939-47b8-b230-9591f9b80abb:97",
+  "last_observed_status": "The existing implementation chat has started final batch 049. Its completion callback triggers independent verification and a final verdict only.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-048-R3-WITNESS-PARITY",
+      "commit": "0c50036f451ef28cdc95f8b1c9e0cb10a0bcd170",
+      "review_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
+      "review_doc": "docs/M6_R3_WITNESS_PARITY_048_REVIEW.md",
+      "decision": "79/79 paired cases matched. A fresh exact check established the minimum and canonical rows for all 76 ordered G60 inputs. 24 ordinary replies and 924 work dictionaries matched. The archived ordinary 129 case still loses coverage relative to 032 and triggers the final consolidation."
+    },
     {
       "cycle_id": "M6-047-R3-COVERAGE-DOMAIN",
       "commit": "568cbf023125cea2a7c2e57270cec31956435458",
@@ -836,6 +871,16 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-049-R3-FINAL-REPLACEMENT",
+    "contract_commit": "4929a0c147e78c71f965b8d688174352266cf89f",
+    "accepted": true,
+    "attempts": 1,
+    "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "turn_id": "01a21da7-a17c-7f10-a85d-99b14ff0e65e",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_048_history": {
     "cycle_id": "M6-048-R3-WITNESS-PARITY",
     "contract_commit": "fc36530cdedd3db65ee55010b7f2a90a89fa87d6",
     "accepted": true,
@@ -1125,7 +1170,7 @@
     "review_commit": "5eac02e8ea1fa2fa300e70608946ff9c637dc3ca"
   },
   "next_step_decision": {
-    "status": "047 establishes per-pair budget bounds. 048 checks whether upstream native-witness selection introduces a relative A/C coverage or evidence difference. 032 remains the default and 042 desktop Hook evaluation is separate.",
+    "status": "048 has passed fixed-input verification. The outstanding ordinary 129 regression triggers one final consolidated 049 candidate and independent decision. No automatic follow-up is authorized after the verdict; a changed desktop Hook requires its own actual entry evidence.",
     "M6_overall_complete": false,
     "new_task_dispatched": true,
     "timer_or_polling": false
