@@ -1,0 +1,32 @@
+--- a/human_eye_plugin/live_spatial_mcp.py
++++ b/human_eye_plugin/live_spatial_mcp.py
+@@ -405,6 +405,9 @@
+     'inputSchema': {'type': 'object', 'properties': {
+         'target': copy.deepcopy(SELECTOR_SCHEMA)},
+         'required': ['target'], 'additionalProperties': False}}]
++
++_SURFACE_NEAREST_TOOL_SCHEMA = next(
++    tool for tool in SPATIAL_TASK_TOOLS_SCHEMA if tool['name'] == 'human_eye_surface_nearest')
+ 
+ 
+ def _spatial_task_query(arguments):
+@@ -2607,7 +2610,7 @@
+ 
+     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
+         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
+-        if spatial_task != self.spatial_task_only:
++        if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
+             raise ValueError('Tool not exposed by this server mode: ' + name)
+         scoped_query = _validate_arguments(name, arguments,
+                                            source_region_measurement=self.source_region_measurement)
+@@ -2763,7 +2766,9 @@
+         elif method == "ping":
+             result = {}
+         elif method == "tools/list":
+-            tools = copy.deepcopy(SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else LIVE_MCP_TOOLS_SCHEMA)
++            schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
++                      [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])
++            tools = copy.deepcopy(schema)
+             if self.source_region_measurement:
+                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
+                 _enable_scoped_measurement_schema(observe)
