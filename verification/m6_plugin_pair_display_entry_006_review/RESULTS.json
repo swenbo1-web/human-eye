@@ -1,0 +1,245 @@
+{
+  "files": {
+    "commit": "07a5d0013dd6b14629af4ed808efea80ba8ba703",
+    "files": 16,
+    "raw_files": 426,
+    "raw_bytes": 15612531,
+    "manifest": "90e79662cbd837ad6c834a8393daca9673dfd5293a4d5fada7a33aa951fa561a"
+  },
+  "sources": {
+    "9.7.2+k049ne002": {
+      "source_sha256": "656130e8a19803ca6b56f376bd45e3a19f90cc3381929e277653a8be948424f8",
+      "wheel_sha256": "6a1c971da66c968e160ac034707c2f4e564545c6867b60e9d23ef42d93107a3c",
+      "runtime_sources": 145
+    },
+    "9.7.2+k049ne002mm006": {
+      "source_sha256": "3227b50f63de0af593184e9426b4afb437b879a13379e27e1e0168caac62ec8d",
+      "wheel_sha256": "7b5c445c5ba0aecd7c48e2a438bfc471d89597ebe7ddfe94e36c24368a49f96c",
+      "runtime_sources": 145
+    }
+  },
+  "direct_plugin_replays": {
+    "A": {
+      "archived_slots": [
+        {
+          "slot": "s01",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s02",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s03",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s04",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s05",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s06",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s07",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s08",
+          "matches_historical_model_B": false
+        }
+      ],
+      "six_name_expectation_test": 1
+    },
+    "B": {
+      "archived_slots": [
+        {
+          "slot": "s01",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s02",
+          "matches_historical_model_B": true
+        },
+        {
+          "slot": "s03",
+          "matches_historical_model_B": true
+        },
+        {
+          "slot": "s04",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s05",
+          "matches_historical_model_B": true
+        },
+        {
+          "slot": "s06",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s07",
+          "matches_historical_model_B": false
+        },
+        {
+          "slot": "s08",
+          "matches_historical_model_B": true
+        }
+      ],
+      "six_name_expectation_test": 1
+    }
+  },
+  "ordinary_blender": {
+    "A": {
+      "calls": {
+        "cold": {
+          "request_bytes": 271,
+          "response_bytes": 1667,
+          "elapsed_ns": 58646600,
+          "blender_capture_ns": 56343400,
+          "encode_ns": 35100,
+          "surface_solves": 1,
+          "work_units": 49,
+          "result_cache_hit": false
+        },
+        "repeat": {
+          "request_bytes": 271,
+          "response_bytes": 1667,
+          "elapsed_ns": 53284400,
+          "blender_capture_ns": 52065900,
+          "encode_ns": 37900,
+          "surface_solves": 0,
+          "work_units": 0,
+          "result_cache_hit": true
+        }
+      },
+      "scene_reads": 2,
+      "complete_ns": 4135666600,
+      "clean_processes": 3
+    },
+    "B": {
+      "calls": {
+        "cold": {
+          "request_bytes": 271,
+          "response_bytes": 1693,
+          "elapsed_ns": 108646600,
+          "blender_capture_ns": 105964200,
+          "encode_ns": 65700,
+          "surface_solves": 1,
+          "work_units": 49,
+          "result_cache_hit": false
+        },
+        "repeat": {
+          "request_bytes": 271,
+          "response_bytes": 1693,
+          "elapsed_ns": 50472300,
+          "blender_capture_ns": 48803100,
+          "encode_ns": 66000,
+          "surface_solves": 0,
+          "work_units": 0,
+          "result_cache_hit": true
+        }
+      },
+      "scene_reads": 2,
+      "complete_ns": 6976019600,
+      "clean_processes": 3
+    }
+  },
+  "historical_checks": {
+    "controls_per_arm": 24,
+    "eligible_controls": [
+      "zero",
+      "negative_signed_zero",
+      "smallest_positive_binary64",
+      "under_one_mm",
+      "largest_safe_product",
+      "overflow_decimal_integer_text",
+      "whole_number",
+      "measured_among_partial_facts"
+    ],
+    "scan_cases": [
+      [
+        "below",
+        0
+      ],
+      [
+        "equal",
+        1
+      ],
+      [
+        "above",
+        1
+      ],
+      [
+        "zero_touching",
+        1
+      ],
+      [
+        "tiny_equal",
+        1
+      ]
+    ],
+    "scan_comparisons": 15,
+    "regressions_per_arm": 30,
+    "prior_failure": "verification.test_live_spatial_mcp.LiveSpatialMCPTests.test_tool_list_preserves_three_tools_and_adds_bounded_goal"
+  },
+  "prior_049": {
+    "source_sha256": "7075c79b8aff6821e3cb37882b7123be2728cbf38972f34b93e05ef8afa8e50c",
+    "ordinary_catalog": [
+      "human_eye_scene_observe",
+      "human_eye_transform",
+      "human_eye_connection_status",
+      "human_eye_clearance_segment",
+      "human_eye_arm_twist_observe"
+    ]
+  },
+  "archived_partial_queries": {
+    "M6-R3-NEAREST-ANSWER-002-R2/runtime/formal_001": {
+      "sessions": 8,
+      "sessions_with_nearest": 8,
+      "incomplete": []
+    },
+    "M6-PLUGIN-FIRST-ANSWER-001/runtime/formal_001": {
+      "sessions": 20,
+      "sessions_with_nearest": 20,
+      "incomplete": [
+        {
+          "slot": "s19",
+          "status": "partial",
+          "unresolved": [
+            "Miku_686"
+          ],
+          "further_calls": 4
+        },
+        {
+          "slot": "s20",
+          "status": "partial",
+          "unresolved": [
+            "Miku_686"
+          ],
+          "further_calls": 3
+        }
+      ]
+    },
+    "M6-PLUGIN-NEAREST-ENTRY-002/consumer/live_001": {
+      "sessions": 1,
+      "sessions_with_nearest": 1,
+      "incomplete": []
+    },
+    "M6-PLUGIN-NEAREST-GUIDANCE-003/runtime/formal_001": {
+      "sessions": 10,
+      "sessions_with_nearest": 7,
+      "incomplete": []
+    },
+    "M6-PLUGIN-PAIR-DISPLAY-005/runtime/formal_001": {
+      "sessions": 8,
+      "sessions_with_nearest": 0,
+      "incomplete": []
+    }
+  }
+}
