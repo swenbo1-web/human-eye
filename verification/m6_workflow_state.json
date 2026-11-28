@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-R3-NEAREST-ANSWER-002-R2",
-    "status": "dispatched_implementation_active",
+    "status": "closed_model_access_and_quality_pass_wait_benefit_failed",
     "contract": "docs/M6_R3_NEAREST_ANSWER_002_R2_TASK.md",
     "contract_commit": "c72ff65c5fbb7ccb36b3818156615c5f1d1337c6",
     "implementation_start_head": "0cb4c32bcaf6d841232c1d839ed04424b77b2976",
@@ -34,8 +34,15 @@
     "baseline_source_sha256": "7075c79b8aff6821e3cb37882b7123be2728cbf38972f34b93e05ef8afa8e50c",
     "candidate_source_sha256": "3cbff5e191efcd7ef58c9e154afd2780e64615f2e2637c25075b4d8dd8473be6",
     "private_score_sha256": "38dba7909243e65ffc9b83ce670677e23f6795c66979db07c82018a42e648613",
-    "awaiting_implementation_callback": true,
-    "automatic_transport_retests_after_this": 0
+    "awaiting_implementation_callback": false,
+    "automatic_transport_retests_after_this": 0,
+    "implementation_commit": "0fdbf065bf6efc6a648d950172cd322838f9dc18",
+    "review_doc": "docs/M6_R3_NEAREST_ANSWER_002_R2_REVIEW.md",
+    "independent_results": "verification/m6_r3_nearest_answer_002_r2_review/RESULTS.json",
+    "quality_matched_pairs": 4,
+    "faster_pairs": 1,
+    "median_fraction_saved": -0.11975816731349243,
+    "product_qualified": false
   },
   "prior_r3_nearest_answer_002_r1": {
     "id": "M6-R3-NEAREST-ANSWER-002-R1",
@@ -387,10 +394,16 @@
   },
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "2844de1a-94a1-41c8-b9b0-4f609aaf56c1:12",
-  "last_observed_status": "R1 independently reviewed. The existing implementer has acknowledged the final isolated three-tool R2 recovery and two real preflights before the four natural-language pairs. Await its callback.",
+  "last_wait_cursor": "2844de1a-94a1-41c8-b9b0-4f609aaf56c1:13",
+  "last_observed_status": "R2 reviewed and closed: all ten formal answers grounded and correct. Candidate faster only on D48, paired median time increased 11.98%. Nine rejected requests in seven sessions used the same unsupported nested target field. Retain serial desktop 049. No pending experiment, callback or automatic retest.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-R3-NEAREST-ANSWER-002-R2",
+      "commit": "0fdbf065bf6efc6a648d950172cd322838f9dc18",
+      "review_doc": "docs/M6_R3_NEAREST_ANSWER_002_R2_REVIEW.md",
+      "decision": "Two successful grounded preflights and four quality-matched formal pairs. Candidate wins 1/4, below required 3/4, median saving -11.9758%. Tool wait across four tasks fell from 10.57 s to 3.06 s, complete answer wait rose from 147.31 s to 166.28 s. Keep 049 and close the automatic consumer-recovery line."
+    },
     {
       "cycle_id": "M6-R3-NEAREST-ANSWER-002-R1",
       "commit": "0cb4c32bcaf6d841232c1d839ed04424b77b2976",
