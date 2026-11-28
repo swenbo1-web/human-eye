@@ -8,7 +8,7 @@ import time
 
 import numpy as np
 
-from .active_observation import cross, fingerprint, subtract, vector
+from .active_observation import clip_convex, cross, fingerprint, signed_area, subtract, vector
 from .active_observation_host import CAMERA_DIRECTIONS
 from .active_observation_images import _meshes_from_objects
 from .attention_raster import _SPARSE_GRID_SIZE, select_sparse_attention_view
@@ -31,6 +31,8 @@ _FOCUS_APERTURE_FACE_LIMIT = 4096
 _FOCUS_APERTURE_EDGE_LIMIT = 512
 _FOCUS_APERTURE_LOOP_LIMIT = 32
 _FOCUS_APERTURE_VIEW_LIMIT = 16
+_FOCUS_THICK_CREASE_LIMIT = 1024
+_FOCUS_THICK_RIM_LIMIT = 16
 
 
 def _scaled_cross(points):
@@ -514,6 +516,267 @@ def _focus_aperture_directions(prepared, normal, mask, old_poses, face_count, wo
     return directions
 
 
+@dataclass
+class _ThickApertureRim:
+    patch: int
+    indices: list
+    points: np.ndarray
+    normal: np.ndarray
+    side_faces: set
+
+
+def _thick_rim_normal(points, exterior):
+    # Validate a convex hole against the actual incident triangles. Outer
+    # patch perimeters have their incident triangles inside instead.
+    base = points[0]
+    local = points - base
+    extent = np.max(np.abs(local))
+    if extent <= 0:
+        return None
+    local /= extent
+    ring = (exterior - base) / extent
+    normal = np.sum(np.cross(local, np.roll(local, -1, axis=0)), axis=0)
+    length = np.linalg.norm(normal)
+    if length <= 1e-10:
+        return None
+    normal /= length
+    if np.any(np.abs(local @ normal) > 1e-6) or np.any(np.abs(ring @ normal) > 1e-6):
+        return None
+    edge = np.roll(local, -1, axis=0) - local
+    if np.any(np.linalg.norm(edge, axis=1) < 1e-10):
+        return None
+    exterior_side = np.cross(edge, ring - local) @ normal
+    vertex_side = np.cross(edge[:, None, :], local[None, :, :] - local[:, None, :]) @ normal
+    # A tessellated straight rim may have intermediate vertices rounded
+    # slightly inboard or outboard by the evaluated mesh format.
+    if np.any(exterior_side >= -1e-10) or np.any(vertex_side < -1e-6):
+        return None
+    return normal
+
+
+def _thick_mouth_pairs(mesh, stats, check_budget):
+    """Find two convex cap rims joined by one intervening shell component."""
+    faces = mesh.faces
+    incidence = {}
+    for offset in range(0, len(faces), 128):
+        check_budget('focus_thick_aperture_edges')
+        block = faces[offset:offset + 128]
+        stats['scanned_faces'] += len(block)
+        stats['scanned_edges'] += 3 * len(block)
+        for row, (a, b, c) in enumerate(block.tolist(), offset):
+            for i, j, other in ((a, b, c), (b, c, a), (c, a, b)):
+                incidence.setdefault((min(i, j), max(i, j)), []).append((row, other))
+    if any(i == j or len(rows) != 2 for (i, j), rows in incidence.items()):
+        return []
+    delta = mesh.vertices[faces[:, 1:]] - mesh.vertices[faces[:, :1]]
+    scale = np.max(np.abs(delta), axis=(1, 2))
+    if np.any(scale <= 0):
+        return []
+    delta /= scale[:, None, None]
+    normals = np.cross(delta[:, 0], delta[:, 1])
+    lengths = np.linalg.norm(normals, axis=1)
+    if np.any(lengths <= 1e-10):
+        return []
+    normals /= lengths[:, None]
+    adjacency = [[] for _ in faces]
+    flat = [[] for _ in faces]
+    creases = []
+    for edge, ((a, oa), (b, ob)) in incidence.items():
+        adjacency[a].append(b)
+        adjacency[b].append(a)
+        if abs(np.dot(normals[a], normals[b])) >= 1. - 1e-12:
+            flat[a].append(b)
+            flat[b].append(a)
+        else:
+            creases.append((edge, a, b, oa, ob))
+    stats['crease_edges'] += len(creases)
+    if stats['crease_edges'] > _FOCUS_THICK_CREASE_LIMIT:
+        stats['state'] = 'crease_limit'
+        return []
+
+    def components(graph, excluded):
+        labels = {}
+        for start in range(len(graph)):
+            if start in labels or start in excluded:
+                continue
+            check_budget('focus_thick_aperture_components')
+            labels[start] = start
+            pending = [start]
+            visited = 0
+            while pending:
+                if visited % 128 == 0:
+                    check_budget('focus_thick_aperture_component_faces')
+                visited += 1
+                for other in graph[pending.pop()]:
+                    if other not in labels and other not in excluded:
+                        labels[other] = start
+                        pending.append(other)
+        return labels
+
+    patch = components(flat, set())
+    borders = {}
+    opposite = {}
+    for edge, a, b, oa, ob in creases:
+        if patch[a] == patch[b]:
+            continue
+        for face, other, exterior in ((a, b, oa), (b, a, ob)):
+            borders.setdefault(patch[face], {})[edge] = exterior
+            opposite.setdefault(patch[face], {})[edge] = other
+    rims = []
+    for label, boundary in borders.items():
+        for indices, points, exterior in _aperture_boundary_loops(mesh, boundary, check_budget):
+            normal = _thick_rim_normal(points, exterior)
+            if normal is None:
+                continue
+            stats['rims'] += 1
+            if stats['rims'] > _FOCUS_THICK_RIM_LIMIT:
+                stats['state'] = 'rim_limit'
+                return []
+            others = opposite[label]
+            side_faces = {others[tuple(sorted((a, b)))]
+                          for a, b in zip(indices, indices[1:] + indices[:1])}
+            rims.append(_ThickApertureRim(label, indices, points, normal, side_faces))
+    if len(rims) < 2:
+        return []
+    cap_labels = {rim.patch for rim in rims}
+    walls = components(adjacency, {face for face, label in patch.items() if label in cap_labels})
+    joined = {}
+    for rim in rims:
+        component_ids = {walls.get(face) for face in rim.side_faces}
+        if len(component_ids) == 1 and None not in component_ids:
+            joined.setdefault(component_ids.pop(), []).append(rim)
+    pairs = []
+    for rims in joined.values():
+        if len(rims) == 2 and rims[0].patch != rims[1].patch:
+            pairs.append(tuple(rims))
+    return pairs
+
+
+def _thick_aperture_overlap(first, second, target):
+    """Project both mouth polygons from the target onto one common ray plane."""
+    plane = first.normal
+    if abs(np.dot(plane, second.normal)) < 1. - 1e-12:
+        return []
+    a, b = first.points - target, second.points - target
+    extent = max(np.max(np.abs(a)), np.max(np.abs(b)))
+    if extent <= 0:
+        return []
+    a /= extent
+    b /= extent
+    if np.dot(a[0], plane) < 0:
+        plane = -plane
+    depth_a, depth_b = a @ plane, b @ plane
+    if min(np.min(depth_a), np.min(depth_b)) <= 1e-8:
+        return []
+    if np.max(depth_a) > np.max(depth_b):
+        first, second, a, b, depth_a, depth_b = second, first, b, a, depth_b, depth_a
+    if np.min(depth_b) - np.max(depth_a) <= 1e-6:
+        return []
+    edge = a[1] - a[0]
+    tangent = edge - np.dot(edge, plane) * plane
+    tangent /= np.linalg.norm(tangent)
+    basis = np.column_stack((tangent, np.cross(plane, tangent)))
+    depth = float(np.mean(depth_a))
+
+    def projected(points, heights):
+        polygon = tuple(map(tuple, ((points @ basis) * (depth / heights[:, None])).tolist()))
+        return polygon if signed_area(polygon) > 0 else polygon[::-1]
+
+    first_polygon, second_polygon = projected(a, depth_a), projected(b, depth_b)
+    low = np.maximum(np.min(first_polygon, axis=0), np.min(second_polygon, axis=0))
+    high = np.minimum(np.max(first_polygon, axis=0), np.max(second_polygon, axis=0))
+    if np.any(high <= low):
+        return []
+    rectangle = ((low[0], low[1]), (high[0], low[1]), (high[0], high[1]), (low[0], high[1]))
+    # Intersect all actual oriented rim half-planes even for a near-collinear
+    # vertex whose rounding makes the original loop slightly concave.
+    shared = clip_convex(clip_convex(rectangle, first_polygon), second_polygon)
+    area = signed_area(shared)
+    if area <= 1e-12:
+        return []
+    corners = np.asarray(shared)
+    centre = np.mean(corners, axis=0)
+    first_corner = corners[np.argmax(np.linalg.norm(corners - centre, axis=1))]
+    second_corner = corners[np.argmax(np.linalg.norm(corners - first_corner, axis=1))]
+    result = []
+    for xy in (centre, (centre + first_corner) / 2., (centre + second_corner) / 2.):
+        ray = depth * plane + basis @ xy
+        ray /= np.linalg.norm(ray)
+        points = [target + ray * (np.dot(rim.points[0] - target, rim.normal) / np.dot(ray, rim.normal))
+                  for rim in (first, second)]
+        result.append((area / depth ** 2, ray, first, second, *points))
+    return result
+
+
+def _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, stats, check_budget):
+    if face_count > _FOCUS_APERTURE_FACE_LIMIT:
+        stats['state'] = 'geometry_limit'
+        return []
+    vertices = prepared.region_mesh.vertices
+    target = (vertices / len(vertices)).sum(axis=0)
+    proposals = []
+    for index, (mesh, visible) in enumerate(zip(prepared.meshes, mask, strict=True)):
+        if not visible:
+            continue
+        try:
+            with np.errstate(over='raise', invalid='raise', divide='raise'):
+                pairs = _thick_mouth_pairs(mesh, stats, check_budget)
+                if stats['state'] in ('crease_limit', 'rim_limit'):
+                    return []
+                stats['mouth_pairs'] += len(pairs)
+                for a, b in pairs:
+                    check_budget('focus_thick_aperture_projection')
+                    samples = _thick_aperture_overlap(a, b, target)
+                    stats['compatible_pairs'] += bool(samples)
+                    proposals.extend((*proposal, index) for proposal in samples)
+        except FloatingPointError:
+            continue
+    directions = []
+    existing = [np.asarray(pose['target_to_eye_unit']) for pose in poses]
+    for _, ray, near, far, near_point, far_point, index in sorted(proposals, key=lambda item: -item[0]):
+        if np.dot(ray, normal) <= 1e-8 or any(np.linalg.norm(ray - eye) <= 1e-12 for eye in existing):
+            continue
+        name = f'THICK_APERTURE_{len(directions)}'
+        directions.append((name, ray.tolist()))
+        existing.append(ray)
+        stats['candidates'][name] = {'object_index': index, 'near_vertex_indices': near.indices,
+                                     'far_vertex_indices': far.indices, 'near_point_world_m': near_point.tolist(),
+                                     'far_point_world_m': far_point.tolist()}
+        if len(directions) == _FOCUS_APERTURE_VIEW_LIMIT:
+            break
+    if directions:
+        stats['state'] = 'proposed'
+    else:
+        stats['state'] = 'no_shared_projection' if stats['mouth_pairs'] else 'no_supported_mouth_pair'
+    stats['proposed_directions'] = len(directions)
+    return directions
+
+
+def _probe_thick_aperture(prepared, normal, mask, poses, face_count, bounds, stats, probe, check_budget):
+    started = time.perf_counter_ns()
+    check_budget('focus_before_thick_aperture_proposal')
+    directions = _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, stats, check_budget)
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    check_budget('focus_after_thick_aperture_proposal')
+    if not directions:
+        return {}
+    started = time.perf_counter_ns()
+    try:
+        cameras = _observation_target_cameras(prepared.region_mesh.vertices.tolist(), bounds,
+                                              directions=directions)['views']
+    except BlenderHostError:
+        stats['state'] = 'camera_unavailable'
+        votes = {}
+    else:
+        votes = probe(cameras)
+        poses.extend(cameras)
+        stats['state'] = 'sampled' if len(votes) == len(cameras) else 'probe_incomplete'
+    stats['probe_ns'] = time.perf_counter_ns() - started
+    stats['probe_views'] = len(votes)
+    stats['probe_samples'] = len(votes) * _SPARSE_GRID_SIZE ** 2
+    return votes
+
+
 def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     started = time.perf_counter_ns()
     check_budget('focus_before_side_probe')
@@ -534,6 +797,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     aperture = dict(state='not_attempted', scanned_faces=0, boundary_edges=0, loops=0,
                     proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0,
                     probe_ns=0, candidates={})
+    thick = dict(state='not_attempted', scanned_faces=0, scanned_edges=0, crease_edges=0, rims=0,
+                 mouth_pairs=0, compatible_pairs=0, proposed_directions=0, probe_views=0, probe_samples=0,
+                 proposal_ns=0, probe_ns=0, candidates={})
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -602,6 +868,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                             poses.extend(aperture_poses)
                             votes.update(aperture_votes)
                         aperture['probe_ns'] = time.perf_counter_ns() - probe_started
+                    if aperture['state'] in ('sampled', 'no_supported_opening') and not any(votes.values()):
+                        votes.update(_probe_thick_aperture(prepared, normal, mask, poses, face_count,
+                                                          bounds, thick, probe, check_budget))
             elif any(votes.values()):
                 tilt_state = 'baseline_supported'
             else:
@@ -610,14 +879,19 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                reason = 'aperture_probe_ahead' if chosen.startswith('APERTURE_') else 'side_probe_ahead'
+                if chosen.startswith('THICK_APERTURE_'):
+                    reason = 'thick_aperture_probe_ahead'
+                else:
+                    reason = 'aperture_probe_ahead' if chosen.startswith('APERTURE_') else 'side_probe_ahead'
             else:
                 reason = 'normal_kept' if 'NORMAL' in votes else 'normal_probe_unavailable'
     check_budget('focus_after_side_probe')
     samples_per_view = _SPARSE_GRID_SIZE ** 2
     work.update(focus_view_probe_views=len(votes), focus_view_probe_samples=len(votes) * samples_per_view,
                 focus_tilt_probe_views=len(tilt_votes), focus_tilt_probe_samples=len(tilt_votes) * samples_per_view,
-                focus_aperture_probe_views=aperture['probe_views'], focus_aperture_probe_samples=aperture['probe_samples'])
+                focus_aperture_probe_views=aperture['probe_views'], focus_aperture_probe_samples=aperture['probe_samples'],
+                focus_thick_aperture_probe_views=thick['probe_views'],
+                focus_thick_aperture_probe_samples=thick['probe_samples'])
     stages['focus_view_direction_selection'] = {
         **_interval(started), 'votes': votes, 'grid_size': _SPARSE_GRID_SIZE,
         'directions_world': {pose['name']: pose['target_to_eye_unit'] for pose in poses},
@@ -629,6 +903,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                  'fallback_state': tilt_state, 'inclinations_deg': [angle for angle, _ in _FOCUS_TILT_LAYERS],
                  'elapsed_ns': tilt_elapsed},
         'aperture': aperture,
+        'thick_aperture': thick,
     }
     return alternative, retry_normal
 
@@ -664,7 +939,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                     focus_component_face_scans=0, focus_component_rows=0, focus_component_value_bytes=0,
                     focus_view_probe_views=0, focus_view_probe_samples=0,
                     focus_tilt_probe_views=0, focus_tilt_probe_samples=0,
-                    focus_aperture_probe_views=0, focus_aperture_probe_samples=0)
+                    focus_aperture_probe_views=0, focus_aperture_probe_samples=0,
+                    focus_thick_aperture_probe_views=0, focus_thick_aperture_probe_samples=0)
 
     def select():
         started = time.perf_counter_ns()
