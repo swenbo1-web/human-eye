@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-R3-PAIR-PARALLEL-001",
-    "status": "dispatched_implementation_active",
+    "status": "closed_single_family_offline_gain_keep_desktop_serial",
     "contract": "docs/M6_R3_PAIR_PARALLEL_001_TASK.md",
     "contract_commit": "0aba514da0941c179078d7e894cf7979e60a52a7",
     "baseline_source_sha256": "7075c79b8aff6821e3cb37882b7123be2728cbf38972f34b93e05ef8afa8e50c",
@@ -32,7 +32,11 @@
     "implementation_start_head": "a5323d6df54ddcbd953b132a305ba9eb2d4db304",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_turn_id": "01a220bc-dd26-7b72-bde6-1e52ed3a1789",
-    "awaiting_implementation_callback": true
+    "awaiting_implementation_callback": false,
+    "implementation_commit": "5cb8ed919eedffecde5e7b1fb9218957dd7a1539",
+    "review_doc": "docs/M6_R3_PAIR_PARALLEL_001_REVIEW.md",
+    "independent_results": "verification/m6_r3_pair_parallel_001_review/RESULTS.json",
+    "product_qualified": false
   },
   "prior_cycle_049": {
     "id": "M6-049-R3-FINAL-REPLACEMENT",
@@ -332,9 +336,15 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "2844de1a-94a1-41c8-b9b0-4f609aaf56c1:6",
-  "last_observed_status": "The existing M6 implementation chat is running the user-approved residual pair study on the fixed 049 distribution. Independent review follows the implementation callback.",
+  "last_observed_status": "Independent review complete. One frozen G508 batch saved 31.73% on two workers. Current ordinary R3 stays serial; there is no second qualifying family or ordinary dual-worker timing. This study is closed.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-R3-PAIR-PARALLEL-001",
+      "commit": "5cb8ed919eedffecde5e7b1fb9218957dd7a1539",
+      "review_doc": "docs/M6_R3_PAIR_PARALLEL_001_REVIEW.md",
+      "decision": "One G508 offline A/S1/S2 group returned the same 11 answers, target order, witnesses and work. S2 reduced elapsed time from 5.098 s to 3.481 s. The current query can unconditionally admit only one pair at a time. Retain serial R3 and separate winner-only research from the full measured-coverage contract."
+    },
     {
       "cycle_id": "M6-049-R3-FINAL-REPLACEMENT",
       "commit": "a5323d6df54ddcbd953b132a305ba9eb2d4db304",
