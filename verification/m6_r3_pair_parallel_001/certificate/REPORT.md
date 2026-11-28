@@ -1,0 +1,20 @@
+# M3/045 isolated serial exclusion and independent certificates
+
+The actual cold-nearest lists remain **11 full pair facts for G508 and 47 for D48**.  The selected M3/045 B3 proof preserves the exact champion/ties while leaving only two ordinary F049 solves in each family.  It does **not** preserve the original retained-pair distance coverage and is therefore a separate research comparator.  The qualified original production serial arm is not replaced.
+
+| Captured first cold nearest | Full-reference actual solve calls | B3 actual residual calls / strict exclusions | Full-reference loop | B3 loop | Proof only | Source setup |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| G508 | 11 | 2 / 9 | 4592.9478 ms | 788.0819 ms | 0.5378 ms | 2.4105 ms |
+| D48 | 47 | 2 / 45 | 510.6373 ms | 18.7815 ms | 0.7638 ms | 3.7782 ms |
+
+These are single descriptive offline full-reference-then-B3 runs, not a formal speed comparison.  The current actual order first measures `Competing_001`, then encounters the true `Peer_000` at ordinal 4 (G508) or 14 (D48).  Historical045 order/costs are not substituted.  G508 residual solve windows were 266.3198 and 517.8529 ms; D48 residuals were 4.4091 and 8.8486 ms.  Complete pair-by-pair results and source-array hashes are in the raw arm files indexed by `RESULTS.json`.
+
+The exact helper is frozen commit `4e67b42ff5833451c846a15abd4bd8488e8df019`, `surface_batch_preproof.py` SHA256 `74b13309e652f1aa77a50cb54da869bd46e8c13960cf7308716214668c1bfe66`.  Its B3 mechanism first tries referenced root AABB separation, then exact incumbent-axis intervals with a target memo.  All 54 actual exclusions were axis proofs.  The helper is unmodified; a disclosed capture adapter and the installed F049 single-pair solver replace the historical full batch runtime.
+
+`exact_certificate.py` imports no product code.  It promotes the actual frozen binary64 coordinates to rational values, checks the returned exact witness against the original native triangle rows (including closed degenerate hulls), verifies its squared norm equals the actual exact rank, and recomputes every referenced-vertex interval from source.  Each certificate establishes `true_pair_squared >= independent_lower_squared > actual_legal_upper_squared >= final_best_squared`; equality is retained.  It never manufactures a measured pair distance from a strict exclusion.  Exact champion and ties match for both families.  Every one of the 58 full-reference replay result/Work dictionaries equals the original actual diagnostic feed, as do all four research residual results/Work dictionaries.
+
+Original per-pair F Work constants and solver paths are unchanged.  Extra045 proof work is separately counted, and the replay callback is one new offline30s absolute window, not the original live admission callback or credit settlement.  Thus this adapter also makes no original-entry budget equivalence claim.  No GUI, service, Blender asset, production config, cache/state file or installed package was changed.  Only the original cold-nearest lists were executed; scan/warm/local/alternate-family checks are outside this certificate scope.
+
+The 24 small proof controls pass, including exact equality, one-ULP strictness, signed axes, native degenerate membership, forged receipts and callback propagation.  They make zero product-kernel calls.  `controls_001` and the post-verifier-refinement `controls_002` receipts are retained.  `controls_001`'s 84.733ms interval was reported to the serial owner for overlap accounting rather than replacing any measured slot.  Actual comparisons ran only in the explicit exclusive certificate window, which was released immediately after both families completed.
+
+Reproduction: use the pinned F049 dependency interpreter with `-I -B -X utf8`, then run `compare.py CORRELATED_PAIR_BUNDLE.json fresh_output --run` once per family.  `summarize.py` only reads the saved receipts and recomputes the index; it performs no solver calls.  Raw originals are under `D:/HumanEye/runs/M6-R3-PAIR-PARALLEL-001/certificate/{G508,D48}/attempt_001/`.
