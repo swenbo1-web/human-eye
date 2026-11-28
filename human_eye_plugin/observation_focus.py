@@ -26,6 +26,7 @@ _FOCUS_COMPONENT_VALUE_BYTES_LIMIT = 1024
 _FOCUS_COMPONENT_SCOPE = 'one_target_vertex_connected_component_to_reference_whole_object'
 _FOCUS_PROBE_FACE_LIMIT = 16_384
 _FOCUS_PROBE_VERTEX_LIMIT = 65_536
+_FOCUS_TILT_LAYERS = ((22.5, "TILT_SHALLOW"), (67.5, "TILT_STEEP"))
 
 
 def _scaled_cross(points):
@@ -319,9 +320,9 @@ def _select_nearest_surface(captured, binding, object_index, task_region, ordere
     return task
 
 
-def _focus_side_directions(normal, scene_eye):
-    # Place eight candidates at a fixed 45-degree tilt around the surface
-    # normal. The least-aligned world axis gives a stable, nonsingular basis.
+def _focus_side_directions(normal, scene_eye, *, prefix='SIDE', tangent_scale=1.):
+    # The least-aligned world axis gives a stable, nonsingular basis.
+    # A unit tangent offset gives the original 45-degree ring.
     normal = np.asarray(normal)
     axis = np.eye(3)[np.argmin(np.abs(normal))]
     tangent = axis - normal * np.dot(normal, axis)
@@ -332,9 +333,9 @@ def _focus_side_directions(normal, scene_eye):
                 (-1, 0), (-diagonal, -diagonal), (0, -1), (diagonal, -diagonal))
     directions = []
     for i, (x, y) in enumerate(headings):
-        direction = normal + x * tangent + y * bitangent
+        direction = normal + (tangent_scale * x) * tangent + (tangent_scale * y) * bitangent
         if np.linalg.norm(direction / np.linalg.norm(direction) - scene_eye) > 1e-12:
-            directions.append((f'SIDE_{i}', direction.tolist()))
+            directions.append((f'{prefix}_{i}', direction.tolist()))
     return directions
 
 
@@ -351,6 +352,17 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     votes = {}
     chosen = 'NORMAL'
     alternative = None
+    baseline_votes = 0
+    tilt_votes = {}
+    tilt_elapsed = 0
+    tilt_state = 'not_attempted'
+
+    def probe(views):
+        _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
+            object_index=prepared.object_index, source_triangle_indices=prepared.source_triangle_indices,
+            check_budget=check_budget)
+        return counts
+
     if face_count > _FOCUS_PROBE_FACE_LIMIT or vertex_count > _FOCUS_PROBE_VERTEX_LIMIT:
         reason = 'probe_geometry_limit'
     else:
@@ -364,9 +376,34 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
             reason = 'probe_camera_unavailable'
         else:
             poses.extend(sides['views'])
-            _, votes = select_sparse_attention_view(prepared.meshes, poses, object_mask=mask,
-                object_index=prepared.object_index, source_triangle_indices=prepared.source_triangle_indices,
-                check_budget=check_budget)
+            votes = probe(poses)
+            baseline_votes = len(votes)
+            if len(votes) == len(poses) and not any(votes.values()):
+                # Bisect the 0–45 and 45–90 intervals once. The 16-pose
+                # fallback uses the same display mask and no additional raster.
+                tilt_started = time.perf_counter_ns()
+                check_budget('focus_before_tilt_probe')
+                tilt_directions = [
+                    candidate
+                    for angle, label in _FOCUS_TILT_LAYERS
+                    for candidate in _focus_side_directions(normal, scene['target_to_eye_unit'],
+                        prefix=label, tangent_scale=math.tan(math.radians(angle)))
+                ]
+                try:
+                    tilted = _observation_target_cameras(prepared.region_mesh.vertices.tolist(), bounds,
+                                                         directions=tilt_directions)['views']
+                except BlenderHostError:
+                    tilt_state = 'camera_unavailable'
+                else:
+                    tilt_votes = probe(tilted)
+                    poses.extend(tilted)
+                    votes.update(tilt_votes)
+                    tilt_state = 'sampled' if len(tilt_votes) == len(tilted) else 'probe_incomplete'
+                tilt_elapsed = time.perf_counter_ns() - tilt_started
+            elif any(votes.values()):
+                tilt_state = 'baseline_supported'
+            else:
+                tilt_state = 'baseline_incomplete'
             if 'NORMAL' in votes:
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
@@ -375,13 +412,19 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
             else:
                 reason = 'normal_kept' if 'NORMAL' in votes else 'normal_probe_unavailable'
     check_budget('focus_after_side_probe')
-    work.update(focus_view_probe_views=len(votes), focus_view_probe_samples=len(votes) * _SPARSE_GRID_SIZE ** 2)
+    samples_per_view = _SPARSE_GRID_SIZE ** 2
+    work.update(focus_view_probe_views=len(votes), focus_view_probe_samples=len(votes) * samples_per_view,
+                focus_tilt_probe_views=len(tilt_votes), focus_tilt_probe_samples=len(tilt_votes) * samples_per_view)
     stages['focus_view_direction_selection'] = {
         **_interval(started), 'votes': votes, 'grid_size': _SPARSE_GRID_SIZE,
         'directions_world': {pose['name']: pose['target_to_eye_unit'] for pose in poses},
         'chosen_candidate': chosen, 'reason': reason, 'normal_already_sampled': not retry_normal,
         'displayed_face_count': face_count, 'all_vertex_count': vertex_count,
         'vote_semantics': 'predicted_target_owned_sample_centres',
+        'tilt': {'baseline_views': baseline_votes, 'baseline_samples': baseline_votes * samples_per_view,
+                 'fallback_views': len(tilt_votes), 'fallback_samples': len(tilt_votes) * samples_per_view,
+                 'fallback_state': tilt_state, 'inclinations_deg': [angle for angle, _ in _FOCUS_TILT_LAYERS],
+                 'elapsed_ns': tilt_elapsed},
     }
     return alternative, retry_normal
 
@@ -415,7 +458,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
     if nearest:
         work.update(surface_pair_count=0, surface_pair_cache_hit=False,
                     focus_component_face_scans=0, focus_component_rows=0, focus_component_value_bytes=0,
-                    focus_view_probe_views=0, focus_view_probe_samples=0)
+                    focus_view_probe_views=0, focus_view_probe_samples=0,
+                    focus_tilt_probe_views=0, focus_tilt_probe_samples=0)
 
     def select():
         started = time.perf_counter_ns()
