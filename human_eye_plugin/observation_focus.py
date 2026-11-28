@@ -27,6 +27,10 @@ _FOCUS_COMPONENT_SCOPE = 'one_target_vertex_connected_component_to_reference_who
 _FOCUS_PROBE_FACE_LIMIT = 16_384
 _FOCUS_PROBE_VERTEX_LIMIT = 65_536
 _FOCUS_TILT_LAYERS = ((22.5, "TILT_SHALLOW"), (67.5, "TILT_STEEP"))
+_FOCUS_APERTURE_FACE_LIMIT = 4096
+_FOCUS_APERTURE_EDGE_LIMIT = 512
+_FOCUS_APERTURE_LOOP_LIMIT = 32
+_FOCUS_APERTURE_VIEW_LIMIT = 16
 
 
 def _scaled_cross(points):
@@ -339,6 +343,177 @@ def _focus_side_directions(normal, scene_eye, *, prefix='SIDE', tangent_scale=1.
     return directions
 
 
+def _aperture_boundary_loops(mesh, boundary, check_budget):
+    """Yield simple index cycles with the opposite vertex of each incident face."""
+    neighbours = {}
+    for a, b in boundary:
+        neighbours.setdefault(a, []).append(b)
+        neighbours.setdefault(b, []).append(a)
+    visited = set()
+    for start in sorted(neighbours):
+        if start in visited:
+            continue
+        check_budget('focus_aperture_boundary_component')
+        component, pending = {start}, [start]
+        while pending:
+            for vertex in neighbours[pending.pop()]:
+                if vertex not in component:
+                    component.add(vertex)
+                    pending.append(vertex)
+        visited.update(component)
+        if not 3 <= len(component) <= _FOCUS_APERTURE_LOOP_LIMIT or any(
+                len(neighbours[vertex]) != 2 for vertex in component):
+            continue
+        loop, exterior = [start], []
+        prev, vertex = start, min(neighbours[start])
+        while vertex != start:
+            loop.append(vertex)
+            exterior.append(boundary[tuple(sorted((prev, vertex)))])
+            following = next(v for v in neighbours[vertex] if v != prev)
+            prev, vertex = vertex, following
+        exterior.append(boundary[tuple(sorted((prev, start)))])
+        yield loop, mesh.vertices[loop], mesh.vertices[exterior]
+
+
+def _aperture_interior_points(boundary, exterior):
+    """Find a few interior points of a planar opening with an exterior face ring."""
+    base = boundary[0]
+    local = boundary - base
+    scale = np.max(np.abs(local))
+    if scale <= 0:
+        return []
+    local /= scale
+    outside = (exterior - base) / scale
+    normal = np.sum(np.cross(local, np.roll(local, -1, axis=0)), axis=0)
+    drop = int(np.argmax(np.abs(normal)))
+    if abs(normal[drop]) < 1e-10:
+        return []
+    normal /= abs(normal[drop])
+    if np.any(np.abs(local @ normal) > 1e-6) or np.any(np.abs(outside @ normal) > 1e-6):
+        return []
+
+    axes = sorted((i for i in range(3) if i != drop), key=lambda i: -np.ptp(local[:, i]))
+    start = local[:, axes]
+    end = np.roll(start, -1, axis=0)
+    edge = end - start
+    squared = np.sum(edge * edge, axis=1)
+    epsilon = 1e-10
+    if np.any(squared < epsilon ** 2):
+        return []
+    twice_area = np.sum(start[:, 0] * end[:, 1] - start[:, 1] * end[:, 0])
+    exterior_delta = outside[:, axes] - start
+    exterior_side = edge[:, 0] * exterior_delta[:, 1] - edge[:, 1] * exterior_delta[:, 0]
+    if np.any(np.sign(twice_area) * exterior_side >= -epsilon):
+        # An ordinary sheet perimeter has its incident faces on the inside.
+        return []
+
+    delta = start[None, :, :] - start[:, None, :]
+    side = edge[:, None, 0] * delta[:, :, 1] - edge[:, None, 1] * delta[:, :, 0]
+    next_side = np.roll(side, -1, axis=1)
+    straddles = ((np.minimum(side, next_side) <= epsilon)
+                 & (np.maximum(side, next_side) >= -epsilon))
+    low, high = np.minimum(start, end), np.maximum(start, end)
+    overlap = (np.maximum(low[:, None, :], low[None, :, :])
+               <= np.minimum(high[:, None, :], high[None, :, :]) + epsilon).all(axis=2)
+    crossing = np.triu(straddles & straddles.T & overlap, k=2)
+    crossing[0, -1] = False
+    if crossing.any():
+        return []
+
+    levels = np.unique(start[:, 1])
+    samples = []
+    for middle in (levels[:-1] + levels[1:]) * .5:
+        crosses = (start[:, 1] > middle) != (end[:, 1] > middle)
+        intersections = np.sort(start[crosses, 0] + edge[crosses, 0] *
+            ((middle - start[crosses, 1]) / edge[crosses, 1]))
+        if len(intersections) % 2:
+            return []
+        for left, right in intersections.reshape(-1, 2):
+            if right - left <= 2 * epsilon:
+                continue
+            for part in (.5, .25, .75):
+                point = np.array([left + part * (right - left), middle])
+                distance = point - start
+                projection = np.clip(np.sum(distance * edge, axis=1) / squared, 0., 1.)
+                residual = distance - projection[:, None] * edge
+                clearance = float(np.min(np.sum(residual * residual, axis=1))) ** .5
+                if clearance > epsilon:
+                    samples.append((clearance, point))
+
+    chosen = []
+    result = []
+    for clearance, point in sorted(samples, key=lambda row: -row[0]):
+        if any(np.linalg.norm(point - previous) <= radius for radius, previous in chosen):
+            continue
+        chosen.append((clearance, point))
+        point_plane = np.zeros(3)
+        point_plane[axes] = point
+        point_plane[drop] = -np.dot(point, normal[axes]) / normal[drop]
+        result.append((clearance * scale, base + point_plane * scale))
+        if len(chosen) == 3:
+            break
+    return result
+
+
+def _focus_aperture_directions(prepared, normal, mask, old_poses, face_count, work, check_budget):
+    if face_count > _FOCUS_APERTURE_FACE_LIMIT:
+        work['state'] = 'geometry_limit'
+        return []
+    vertices = prepared.region_mesh.vertices
+    target = (vertices / len(vertices)).sum(axis=0)
+    proposals = []
+    for index, (mesh, visible) in enumerate(zip(prepared.meshes, mask, strict=True)):
+        if not visible:
+            continue
+        incidence = {}
+        for offset in range(0, len(mesh.faces), 128):
+            check_budget('focus_aperture_edges')
+            block = mesh.faces[offset:offset + 128]
+            work['scanned_faces'] += len(block)
+            for a, b, c in block.tolist():
+                for i, j, opposite in ((a, b, c), (b, c, a), (c, a, b)):
+                    key = (min(i, j), max(i, j))
+                    count, _ = incidence.get(key, (0, None))
+                    incidence[key] = (count + 1, opposite)
+        boundary = {edge: other for edge, (count, other) in incidence.items() if count == 1}
+        work['boundary_edges'] += len(boundary)
+        if work['boundary_edges'] > _FOCUS_APERTURE_EDGE_LIMIT:
+            work['state'] = 'boundary_limit'
+            return []
+        if any(count > 2 or edge[0] == edge[1] for edge, (count, _) in incidence.items()):
+            continue
+        for indices, loop, exterior in _aperture_boundary_loops(mesh, boundary, check_budget):
+            work['loops'] += 1
+            try:
+                with np.errstate(over='raise', invalid='raise', divide='raise'):
+                    for clearance, point in _aperture_interior_points(loop, exterior):
+                        direction = point - target
+                        maximum = np.max(np.abs(direction))
+                        if maximum <= 0:
+                            continue
+                        unit = direction / maximum
+                        unit /= np.linalg.norm(unit)
+                        if np.dot(unit, normal) <= 1e-8:
+                            continue
+                        proposals.append((clearance / maximum, unit, index, indices, point))
+            except FloatingPointError:
+                continue
+    existing = [np.asarray(pose['target_to_eye_unit']) for pose in old_poses]
+    directions = []
+    for _, unit, index, indices, point in sorted(proposals, key=lambda row: -row[0]):
+        if any(np.linalg.norm(unit - pose) <= 1e-12 for pose in existing):
+            continue
+        name = f'APERTURE_{len(directions)}'
+        directions.append((name, unit.tolist()))
+        existing.append(unit)
+        work['candidates'][name] = {'object_index': index, 'boundary_vertex_indices': indices,
+                                    'point_world_m': point.tolist()}
+        if len(directions) == _FOCUS_APERTURE_VIEW_LIMIT:
+            break
+    work['state'] = 'proposed' if directions else 'no_supported_opening'
+    return directions
+
+
 def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     started = time.perf_counter_ns()
     check_budget('focus_before_side_probe')
@@ -356,6 +531,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     tilt_votes = {}
     tilt_elapsed = 0
     tilt_state = 'not_attempted'
+    aperture = dict(state='not_attempted', scanned_faces=0, boundary_edges=0, loops=0,
+                    proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0,
+                    probe_ns=0, candidates={})
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -400,6 +578,30 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                     votes.update(tilt_votes)
                     tilt_state = 'sampled' if len(tilt_votes) == len(tilted) else 'probe_incomplete'
                 tilt_elapsed = time.perf_counter_ns() - tilt_started
+                if tilt_state == 'sampled' and not any(votes.values()):
+                    proposal_started = time.perf_counter_ns()
+                    check_budget('focus_before_aperture_proposal')
+                    apertures = _focus_aperture_directions(prepared, normal, mask, poses, face_count,
+                                                         aperture, check_budget)
+                    aperture['proposal_ns'] = time.perf_counter_ns() - proposal_started
+                    aperture['proposed_directions'] = len(apertures)
+                    check_budget('focus_after_aperture_proposal')
+                    if apertures:
+                        probe_started = time.perf_counter_ns()
+                        try:
+                            aperture_poses = _observation_target_cameras(
+                                prepared.region_mesh.vertices.tolist(), bounds, directions=apertures)['views']
+                        except BlenderHostError:
+                            aperture['state'] = 'camera_unavailable'
+                        else:
+                            aperture_votes = probe(aperture_poses)
+                            aperture['probe_views'] = len(aperture_votes)
+                            aperture['probe_samples'] = len(aperture_votes) * _SPARSE_GRID_SIZE ** 2
+                            aperture['state'] = ('sampled' if len(aperture_votes) == len(aperture_poses)
+                                                 else 'probe_incomplete')
+                            poses.extend(aperture_poses)
+                            votes.update(aperture_votes)
+                        aperture['probe_ns'] = time.perf_counter_ns() - probe_started
             elif any(votes.values()):
                 tilt_state = 'baseline_supported'
             else:
@@ -408,13 +610,14 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                reason = 'side_probe_ahead'
+                reason = 'aperture_probe_ahead' if chosen.startswith('APERTURE_') else 'side_probe_ahead'
             else:
                 reason = 'normal_kept' if 'NORMAL' in votes else 'normal_probe_unavailable'
     check_budget('focus_after_side_probe')
     samples_per_view = _SPARSE_GRID_SIZE ** 2
     work.update(focus_view_probe_views=len(votes), focus_view_probe_samples=len(votes) * samples_per_view,
-                focus_tilt_probe_views=len(tilt_votes), focus_tilt_probe_samples=len(tilt_votes) * samples_per_view)
+                focus_tilt_probe_views=len(tilt_votes), focus_tilt_probe_samples=len(tilt_votes) * samples_per_view,
+                focus_aperture_probe_views=aperture['probe_views'], focus_aperture_probe_samples=aperture['probe_samples'])
     stages['focus_view_direction_selection'] = {
         **_interval(started), 'votes': votes, 'grid_size': _SPARSE_GRID_SIZE,
         'directions_world': {pose['name']: pose['target_to_eye_unit'] for pose in poses},
@@ -425,6 +628,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                  'fallback_views': len(tilt_votes), 'fallback_samples': len(tilt_votes) * samples_per_view,
                  'fallback_state': tilt_state, 'inclinations_deg': [angle for angle, _ in _FOCUS_TILT_LAYERS],
                  'elapsed_ns': tilt_elapsed},
+        'aperture': aperture,
     }
     return alternative, retry_normal
 
@@ -459,7 +663,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
         work.update(surface_pair_count=0, surface_pair_cache_hit=False,
                     focus_component_face_scans=0, focus_component_rows=0, focus_component_value_bytes=0,
                     focus_view_probe_views=0, focus_view_probe_samples=0,
-                    focus_tilt_probe_views=0, focus_tilt_probe_samples=0)
+                    focus_tilt_probe_views=0, focus_tilt_probe_samples=0,
+                    focus_aperture_probe_views=0, focus_aperture_probe_samples=0)
 
     def select():
         started = time.perf_counter_ns()
