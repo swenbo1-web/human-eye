@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-PAIR-DISPLAY-005",
-    "status": "dispatched_real_pair_units_four_pairs",
+    "status": "closed_one_observed_paired_unit_correction",
     "contract": "docs/M6_PLUGIN_PAIR_DISPLAY_005_TASK.md",
     "contract_commit": "e0d2e3190daa8e65bccc052f915873bb8a6e87f8",
     "implementation_start_head": "da5f3d0de7ef66d8358a8d045f2cb0b327370ab8",
@@ -34,7 +34,18 @@
     "millimetre_task_pairs": 3,
     "metre_control_pairs": 1,
     "model_sessions_maximum": 8,
-    "awaiting_implementation_callback": true
+    "awaiting_implementation_callback": false,
+    "implementation_turn_id": "01a22335-b72f-7141-8505-3af6aef57b27",
+    "implementation_commit": "ee8faa2622a8cb5c0458164cb0ff0eb54758d37d",
+    "review_doc": "docs/M6_PLUGIN_PAIR_DISPLAY_005_REVIEW.md",
+    "independent_results": "verification/m6_plugin_pair_display_005_review/RESULTS.json",
+    "correct_first_and_final_A": 3,
+    "correct_first_and_final_B": 4,
+    "formal_pairs": 4,
+    "comparable_time_pairs": 3,
+    "first_correct_paired_median_earlier_ns": 34758000,
+    "extra_model_visible_bytes": 124,
+    "extra_scene_reads": 0
   },
   "prior_plugin_redundant_target_004": {
     "id": "M6-PLUGIN-REDUNDANT-TARGET-004",
@@ -488,10 +499,16 @@
   },
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "2844de1a-94a1-41c8-b9b0-4f609aaf56c1:14",
-  "last_observed_status": "005 assigned once to the established implementer. Await callback after the four pair-unit comparisons.",
+  "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:2",
+  "last_observed_status": "005 independently accepted. One private native plugin entry integration prepared.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-PLUGIN-PAIR-DISPLAY-005",
+      "commit": "ee8faa2622a8cb5c0458164cb0ff0eb54758d37d",
+      "review_doc": "docs/M6_PLUGIN_PAIR_DISPLAY_005_REVIEW.md",
+      "decision": "One replicated X1 metre-to-millimetre error in A, corrected in B. Identical pair facts and one real scene read in every slot. No material change in comparable first-answer time. Accept for isolated plugin engineering."
+    },
     {
       "cycle_id": "M6-PLUGIN-REDUNDANT-TARGET-004",
       "commit": "da5f3d0de7ef66d8358a8d045f2cb0b327370ab8",
