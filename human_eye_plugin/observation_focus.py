@@ -33,6 +33,8 @@ _FOCUS_APERTURE_LOOP_LIMIT = 32
 _FOCUS_APERTURE_VIEW_LIMIT = 16
 _FOCUS_THICK_CREASE_LIMIT = 1024
 _FOCUS_THICK_RIM_LIMIT = 16
+_FOCUS_CHANNEL_SECTION_LIMIT = 12
+_FOCUS_CHANNEL_FACE_VISIT_LIMIT = 32_768
 
 
 def _scaled_cross(points):
@@ -554,7 +556,7 @@ def _thick_rim_normal(points, exterior):
     return normal
 
 
-def _thick_mouth_pairs(mesh, stats, check_budget):
+def _thick_mouth_pairs(mesh, stats, check_budget, *, with_wall_faces=False):
     """Find two convex cap rims joined by one intervening shell component."""
     faces = mesh.faces
     incidence = {}
@@ -646,9 +648,14 @@ def _thick_mouth_pairs(mesh, stats, check_budget):
         if len(component_ids) == 1 and None not in component_ids:
             joined.setdefault(component_ids.pop(), []).append(rim)
     pairs = []
-    for rims in joined.values():
+    wall_rows = {}
+    if with_wall_faces:
+        for face, component in walls.items():
+            wall_rows.setdefault(component, []).append(face)
+    for component, rims in joined.items():
         if len(rims) == 2 and rims[0].patch != rims[1].patch:
-            pairs.append(tuple(rims))
+            pair = tuple(rims)
+            pairs.append((*pair, wall_rows[component]) if with_wall_faces else pair)
     return pairs
 
 
@@ -708,7 +715,8 @@ def _thick_aperture_overlap(first, second, target):
     return result
 
 
-def _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, stats, check_budget):
+def _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, stats, check_budget,
+                                     *, channels=None):
     if face_count > _FOCUS_APERTURE_FACE_LIMIT:
         stats['state'] = 'geometry_limit'
         return []
@@ -720,15 +728,17 @@ def _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, 
             continue
         try:
             with np.errstate(over='raise', invalid='raise', divide='raise'):
-                pairs = _thick_mouth_pairs(mesh, stats, check_budget)
+                pairs = _thick_mouth_pairs(mesh, stats, check_budget, with_wall_faces=channels is not None)
                 if stats['state'] in ('crease_limit', 'rim_limit'):
                     return []
                 stats['mouth_pairs'] += len(pairs)
-                for a, b in pairs:
+                for pair in pairs:
                     check_budget('focus_thick_aperture_projection')
-                    samples = _thick_aperture_overlap(a, b, target)
+                    samples = _thick_aperture_overlap(*pair[:2], target)
                     stats['compatible_pairs'] += bool(samples)
                     proposals.extend((*proposal, index) for proposal in samples)
+                    if samples and channels is not None:
+                        channels.append((index, *pair))
         except FloatingPointError:
             continue
     directions = []
@@ -752,13 +762,217 @@ def _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, 
     return directions
 
 
-def _probe_thick_aperture(prepared, normal, mask, poses, face_count, bounds, stats, probe, check_budget):
+def _probe_thick_aperture(prepared, normal, mask, poses, face_count, bounds, stats, probe, check_budget,
+                          *, channels=None):
     started = time.perf_counter_ns()
     check_budget('focus_before_thick_aperture_proposal')
-    directions = _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, stats, check_budget)
+    directions = _focus_thick_aperture_directions(prepared, normal, mask, poses, face_count, stats,
+                                                  check_budget, channels=channels)
     stats['proposal_ns'] = time.perf_counter_ns() - started
     check_budget('focus_after_thick_aperture_proposal')
     if not directions:
+        return {}
+    started = time.perf_counter_ns()
+    try:
+        cameras = _observation_target_cameras(prepared.region_mesh.vertices.tolist(), bounds,
+                                              directions=directions)['views']
+    except BlenderHostError:
+        stats['state'] = 'camera_unavailable'
+        votes = {}
+    else:
+        votes = probe(cameras)
+        poses.extend(cameras)
+        stats['state'] = 'sampled' if len(votes) == len(cameras) else 'probe_incomplete'
+    stats['probe_ns'] = time.perf_counter_ns() - started
+    stats['probe_views'] = len(votes)
+    stats['probe_samples'] = len(votes) * _SPARSE_GRID_SIZE ** 2
+    return votes
+
+
+def _channel_section(vertices, triangles, axis, heights, level, check_budget):
+    """Recover one bounded cycle from the actual connected wall triangles."""
+    tolerance = 1e-6
+    neighbours = {}
+    points = {}
+    for ordinal, face in enumerate(triangles.tolist()):
+        if ordinal % 128 == 0:
+            check_budget('focus_channel_throat_slice_faces')
+        offsets = heights[face] - level
+        on_plane = np.abs(offsets) <= tolerance
+        if on_plane.all():
+            return None
+        segment = {}
+        for i, j in ((0, 1), (1, 2), (2, 0)):
+            a, b = face[i], face[j]
+            if on_plane[i]:
+                segment[(a, a)] = vertices[a] - offsets[i] * axis
+            if not on_plane[i] and not on_plane[j] and (offsets[i] > 0) != (offsets[j] > 0):
+                lo, hi = sorted((a, b))
+                ratio = (level - heights[lo]) / (heights[hi] - heights[lo])
+                segment[(lo, hi)] = vertices[lo] + ratio * (vertices[hi] - vertices[lo])
+        if len(segment) == 2:
+            a, b = segment
+            neighbours.setdefault(a, set()).add(b)
+            neighbours.setdefault(b, set()).add(a)
+            points.update(segment)
+        if len(points) > _FOCUS_APERTURE_LOOP_LIMIT:
+            return None
+    if len(points) < 3 or any(len(adjacent) != 2 for adjacent in neighbours.values()):
+        return None
+    start = min(points)
+    ordered = [start]
+    previous, current = start, min(neighbours[start])
+    while current != start:
+        ordered.append(current)
+        new = next(v for v in neighbours[current] if v != previous)
+        previous, current = current, new
+    if len(ordered) != len(points):
+        return None
+    return [list(edge) for edge in ordered], np.asarray([points[key] for key in ordered])
+
+
+def _channel_projected_region(polygons, axis, depth):
+    """Intersect the interior half-planes of the ordered channel sections."""
+    edge = polygons[0][1] - polygons[0][0]
+    tangent = edge - np.dot(edge, axis) * axis
+    tangent /= np.linalg.norm(tangent)
+    basis = np.column_stack((tangent, np.cross(axis, tangent)))
+    projected = []
+    for polygon in polygons:
+        flat = (polygon @ basis) * (depth / (polygon @ axis)[:, None])
+        boundary = tuple(map(tuple, flat.tolist()))
+        area = signed_area(boundary)
+        if abs(area) <= 1e-12:
+            return basis, ()
+        if area < 0:
+            flat = flat[::-1]
+            boundary = boundary[::-1]
+        delta = flat[None, :, :] - flat[:, None, :]
+        edges = np.roll(flat, -1, axis=0) - flat
+        side = edges[:, None, 0] * delta[:, :, 1] - edges[:, None, 1] * delta[:, :, 0]
+        extent = np.max(np.ptp(flat, axis=0))
+        if np.any(side < -1e-6 * extent ** 2):
+            return basis, ()
+        projected.append(boundary)
+    low = np.max([np.min(p, axis=0) for p in projected], axis=0)
+    high = np.min([np.max(p, axis=0) for p in projected], axis=0)
+    if np.any(high <= low):
+        return basis, ()
+    shared = ((low[0], low[1]), (high[0], low[1]), (high[0], high[1]), (low[0], high[1]))
+    for boundary in projected:
+        shared = clip_convex(shared, boundary)
+    return basis, shared
+
+
+def _channel_path(mesh, first, second, rows, target, path, stats, check_budget):
+    """Propose sight lines by clipping both mouths and every admitted interior cut."""
+    triangles = mesh.faces[rows]
+    used = np.unique(triangles)
+    scale = np.max(np.abs(mesh.vertices[used] - target))
+    if scale <= 0:
+        return []
+    vertices = (mesh.vertices - target) / scale
+    axis = first.normal
+    if np.dot(vertices[first.indices[0]], axis) < 0:
+        axis = -axis
+    heights = vertices @ axis
+    if heights[first.indices[0]] > heights[second.indices[0]]:
+        first, second = second, first
+    low, high = np.max(heights[first.indices]), np.min(heights[second.indices])
+    near_centre = float(np.mean(heights[first.indices]))
+    path.update(near_vertex_indices=first.indices, far_vertex_indices=second.indices, normal_world=axis.tolist())
+    tolerance = 1e-6
+    if low <= tolerance or high - low <= 2 * tolerance or (
+            np.min(heights[used]) < np.min(heights[first.indices]) - tolerance
+            or np.max(heights[used]) > np.max(heights[second.indices]) + tolerance):
+        return []
+    groups = []
+    for height in np.unique(heights[used]):
+        if low + tolerance < height < high - tolerance:
+            if groups and height - groups[-1][0] <= tolerance:
+                groups[-1].append(height)
+            else:
+                groups.append([height])
+    if not groups or len(groups) > _FOCUS_CHANNEL_SECTION_LIMIT:
+        path['state'] = 'section_limit' if groups else 'no_interior_station'
+        return []
+    levels = [float(np.mean(group)) for group in groups]
+    polygons = [vertices[first.indices]]
+    for level in levels:
+        check_budget('focus_channel_throat_slice')
+        if stats['scanned_faces'] + len(triangles) > _FOCUS_CHANNEL_FACE_VISIT_LIMIT:
+            stats['state'] = 'face_visit_limit'
+            return []
+        stats['scanned_faces'] += len(triangles)
+        stats['section_planes'] += 1
+        result = _channel_section(vertices, triangles, axis, heights, level, check_budget)
+        if result is None:
+            return []
+        edges, polygon = result
+        polygons.append(polygon)
+        path['sections'].append({'plane_point_world_m': (target + scale * polygon[0]).tolist(),
+                                 'boundary_source_edges': edges})
+    polygons.append(vertices[second.indices])
+    basis, shared = _channel_projected_region(polygons, axis, near_centre)
+    area = signed_area(shared)
+    if area <= 1e-12:
+        path['state'] = 'no_shared_projection'
+        return []
+    path['state'] = 'compatible'
+    corners = np.asarray(shared)
+    centre = np.mean(corners, axis=0)
+    end_a = corners[np.argmax(np.linalg.norm(corners - centre, axis=1))]
+    end_b = corners[np.argmax(np.linalg.norm(corners - end_a, axis=1))]
+    proposals = []
+    for xy in (centre, (centre + end_a) / 2., (centre + end_b) / 2.):
+        ray = near_centre * axis + basis @ xy
+        ray /= np.linalg.norm(ray)
+        ends = [(target + ray * (np.dot(rim.points[0] - target, rim.normal) / np.dot(ray, rim.normal))).tolist()
+                for rim in (first, second)]
+        section_points = [(target + ray * (scale * level / np.dot(ray, axis))).tolist() for level in levels]
+        proposals.append((area / near_centre ** 2, ray, *ends, section_points))
+    return proposals
+
+
+def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, probe, check_budget):
+    started = time.perf_counter_ns()
+    check_budget('focus_before_channel_throat_proposal')
+    stats['channels'] = len(channels)
+    vertices = prepared.region_mesh.vertices
+    target = (vertices / len(vertices)).sum(axis=0)
+    proposals = []
+    for index, first, second, rows in channels:
+        path = dict(object_index=index, sections=[], state='unsupported_section')
+        stats['paths'].append(path)
+        try:
+            with np.errstate(over='raise', invalid='raise', divide='raise'):
+                found = _channel_path(prepared.meshes[index], first, second, rows, target, path, stats, check_budget)
+        except FloatingPointError:
+            continue
+        if stats['state'] == 'face_visit_limit':
+            stats['proposal_ns'] = time.perf_counter_ns() - started
+            return {}
+        stats['compatible_channels'] += bool(found)
+        proposals.extend((*row, len(stats['paths']) - 1) for row in found)
+    directions = []
+    existing = [np.asarray(pose['target_to_eye_unit']) for pose in poses]
+    for _, ray, near, far, sections, path_id in sorted(proposals, key=lambda row: -row[0]):
+        if np.dot(ray, normal) <= 1e-8 or any(np.linalg.norm(ray - eye) <= 1e-12 for eye in existing):
+            continue
+        name = f'CHANNEL_THROAT_{len(directions)}'
+        directions.append((name, ray.tolist()))
+        existing.append(ray)
+        stats['candidates'][name] = dict(path_index=path_id, object_index=stats['paths'][path_id]['object_index'],
+                                         near_point_world_m=near, far_point_world_m=far,
+                                         section_points_world_m=sections)
+        if len(directions) == _FOCUS_APERTURE_VIEW_LIMIT:
+            break
+    stats['proposed_directions'] = len(directions)
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    check_budget('focus_after_channel_throat_proposal')
+    if not directions:
+        stats['state'] = ('no_shared_projection' if any(path['state'] == 'no_shared_projection' for path in stats['paths'])
+                          else 'no_supported_sections')
         return {}
     started = time.perf_counter_ns()
     try:
@@ -800,6 +1014,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     thick = dict(state='not_attempted', scanned_faces=0, scanned_edges=0, crease_edges=0, rims=0,
                  mouth_pairs=0, compatible_pairs=0, proposed_directions=0, probe_views=0, probe_samples=0,
                  proposal_ns=0, probe_ns=0, candidates={})
+    throat = dict(state='not_attempted', channels=0, scanned_faces=0, section_planes=0, compatible_channels=0,
+                  proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0, probe_ns=0,
+                  paths=[], candidates={})
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -869,8 +1086,12 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                             votes.update(aperture_votes)
                         aperture['probe_ns'] = time.perf_counter_ns() - probe_started
                     if aperture['state'] in ('sampled', 'no_supported_opening') and not any(votes.values()):
+                        channels = []
                         votes.update(_probe_thick_aperture(prepared, normal, mask, poses, face_count,
-                                                          bounds, thick, probe, check_budget))
+                                                          bounds, thick, probe, check_budget, channels=channels))
+                        if thick['state'] == 'sampled' and not any(votes.values()):
+                            votes.update(_probe_channel_throat(prepared, normal, poses, bounds, channels,
+                                                               throat, probe, check_budget))
             elif any(votes.values()):
                 tilt_state = 'baseline_supported'
             else:
@@ -879,7 +1100,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                if chosen.startswith('THICK_APERTURE_'):
+                if chosen.startswith('CHANNEL_THROAT_'):
+                    reason = 'channel_throat_probe_ahead'
+                elif chosen.startswith('THICK_APERTURE_'):
                     reason = 'thick_aperture_probe_ahead'
                 else:
                     reason = 'aperture_probe_ahead' if chosen.startswith('APERTURE_') else 'side_probe_ahead'
@@ -891,7 +1114,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 focus_tilt_probe_views=len(tilt_votes), focus_tilt_probe_samples=len(tilt_votes) * samples_per_view,
                 focus_aperture_probe_views=aperture['probe_views'], focus_aperture_probe_samples=aperture['probe_samples'],
                 focus_thick_aperture_probe_views=thick['probe_views'],
-                focus_thick_aperture_probe_samples=thick['probe_samples'])
+                focus_thick_aperture_probe_samples=thick['probe_samples'],
+                focus_channel_throat_probe_views=throat['probe_views'],
+                focus_channel_throat_probe_samples=throat['probe_samples'])
     stages['focus_view_direction_selection'] = {
         **_interval(started), 'votes': votes, 'grid_size': _SPARSE_GRID_SIZE,
         'directions_world': {pose['name']: pose['target_to_eye_unit'] for pose in poses},
@@ -904,6 +1129,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                  'elapsed_ns': tilt_elapsed},
         'aperture': aperture,
         'thick_aperture': thick,
+        'channel_throat': throat,
     }
     return alternative, retry_normal
 
@@ -940,7 +1166,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                     focus_view_probe_views=0, focus_view_probe_samples=0,
                     focus_tilt_probe_views=0, focus_tilt_probe_samples=0,
                     focus_aperture_probe_views=0, focus_aperture_probe_samples=0,
-                    focus_thick_aperture_probe_views=0, focus_thick_aperture_probe_samples=0)
+                    focus_thick_aperture_probe_views=0, focus_thick_aperture_probe_samples=0,
+                    focus_channel_throat_probe_views=0, focus_channel_throat_probe_samples=0)
 
     def select():
         started = time.perf_counter_ns()
