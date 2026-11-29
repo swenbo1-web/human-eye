@@ -73,6 +73,7 @@ _FOCUS_OCCLUDER_MESH_FACE_LIMIT = 4096
 _FOCUS_OCCLUDER_COMPONENT_FACE_LIMIT = 256
 _FOCUS_OCCLUDER_SUPPORT_LIMIT = 24_576
 _FOCUS_OCCLUDER_VIEW_LIMIT = 4
+_FOCUS_OCCLUDER_PATCH_ROW_LIMIT = 1024
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -2695,7 +2696,7 @@ def _occluder_frame_seeds(prepared, mask, scene_frame, stats, check_budget):
     return seeds
 
 
-def _occluder_component(seed, faces, incidence, check_budget):
+def _occluder_component(seed, faces, incidence, check_budget, *, allowed=None):
     queue = [seed]
     visited = {seed}
     for row in queue:
@@ -2707,7 +2708,7 @@ def _occluder_component(seed, faces, incidence, check_budget):
             if len(adjacent) > 2:
                 raise _SideChannelLimit('nonmanifold_component')
             for other in adjacent:
-                if other in visited:
+                if other in visited or allowed is not None and other not in allowed:
                     continue
                 if len(queue) >= _FOCUS_OCCLUDER_COMPONENT_FACE_LIMIT:
                     raise _SideChannelLimit('component_face_limit')
@@ -2716,7 +2717,7 @@ def _occluder_component(seed, faces, incidence, check_budget):
     return queue
 
 
-def _occluder_support_rays(mesh, faces, component, targets, normal, path, stats, check_budget):
+def _occluder_support_rays(mesh, faces, component, targets, normal, path, stats, check_budget, *, incidence=None):
     indices = sorted({i for face in component for i in faces[face]})
     points = {i: vector(mesh.vertices[i].tolist()) for i in indices}
     _side_channel_check_coordinates((*points.values(), *targets, normal))
@@ -2732,6 +2733,7 @@ def _occluder_support_rays(mesh, faces, component, targets, normal, path, stats,
     # which an ordinary triangulation diagonal does not satisfy.
     seen = set()
     rays = []
+    patch_faces = set(component) if incidence is not None else None
     for row in component:
         for a, b in _side_channel_sides(faces[row]):
             edge = tuple(sorted((a, b)))
@@ -2739,7 +2741,8 @@ def _occluder_support_rays(mesh, faces, component, targets, normal, path, stats,
                 continue
             seen.add(edge)
             outside = cross(subtract(points[edge[1]], points[edge[0]]), normal)
-            if not any(outside):
+            tangent_extent = max(map(abs, outside))
+            if not tangent_extent or incidence is not None and tangent_extent <= guard:
                 continue
             check_budget('focus_occluder_support_edge')
             if stats['support_checks'] + len(points) > _FOCUS_OCCLUDER_SUPPORT_LIMIT:
@@ -2769,6 +2772,9 @@ def _occluder_support_rays(mesh, faces, component, targets, normal, path, stats,
                           outward_world_exact=list(map(str, outside)), required_lateral_exact=str(delta),
                           lateral_guard_exact=str(lateral_guard), target_lateral_width_exact=str(hi - lo),
                           proposed_ray_world_exact=list(map(str, direction)))
+            if incidence is not None:
+                detail.update(edge_incident_patch_source_indices=[n for n in incidence[edge] if n in patch_faces],
+                              edge_incident_component_source_indices=incidence[edge])
             rays.append((score, ray, outside, height, delta + lateral_guard, detail))
     path['state'] = 'support_edges' if rays else 'no_supporting_exterior_edge'
     return rays
@@ -2790,6 +2796,7 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
     forward = vector(normal)
     targets = tuple(map(vector, prepared.region_mesh.vertices.tolist()))
     proposals = []
+    patch_sources = []
     try:
         seeds = _occluder_frame_seeds(prepared, mask, scene_frame, stats, check_budget)
     except (ArithmeticError, _SideChannelLimit):
@@ -2820,8 +2827,96 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
                 path['source_triangle_indices'] = component
                 rays = _occluder_support_rays(mesh, faces, component, targets, forward, path, stats, check_budget)
                 proposals.extend((*row, index) for row in rays)
+                if path['state'] == 'no_strict_axial_clearance':
+                    patch_sources.append((index, faces, incidence, rows))
             except (ArithmeticError, _SideChannelLimit) as error:
                 path['state'] = str(error)
+    alternative = _probe_occluder_rays(prepared, normal, mask, bounds, poses, forward, proposals,
+                                      samples_used, stats, started, check_budget, limit=_FOCUS_OCCLUDER_VIEW_LIMIT)
+    remaining_views = _FOCUS_OCCLUDER_VIEW_LIMIT - stats['nominated_directions']
+    used = samples_used + stats['edge_local_samples']
+    if (alternative is None and patch_sources and remaining_views > 0
+            and _FOCUS_LOCALIZED_SAMPLE_LIMIT - used >= _MIN_SURFACE_PIXELS):
+        alternative = _focus_occluder_patch_view(
+            prepared, normal, mask, bounds, poses, forward, targets, patch_sources, stats,
+            used, remaining_views, check_budget)
+        if alternative is not None:
+            stats['state'] = 'matched'
+            stats['selected_candidate'] = alternative['name']
+    stats.update(_interval(started))
+    work.update(focus_occluder_frame_points=len(stats['frame_points']),
+                focus_occluder_support_checks=stats['support_checks'],
+                focus_occluder_edge_probe_samples=stats['edge_local_samples'])
+    if 'patch_fallback' in stats:
+        work['focus_occluder_patch_probe_samples'] = stats['patch_fallback']['edge_local_samples']
+    return alternative, stats
+
+
+def _focus_occluder_patch_view(prepared, normal, mask, bounds, poses, forward, targets, sources, whole,
+                               samples_used, view_limit, check_budget):
+    check_budget('focus_before_occluder_patch')
+    started = time.perf_counter_ns()
+    stats = dict(schema='strict-forward-seed-patch-v1', state='no_supported_patch', components=[], candidates={},
+                 rows_checked=0, row_check_limit=_FOCUS_OCCLUDER_PATCH_ROW_LIMIT, view_limit=view_limit,
+                 scanlines_checked=whole['scanlines_checked'], support_checks=whole['support_checks'],
+                 previous_local_samples=samples_used, edge_local_samples=0)
+    whole['patch_fallback'] = stats
+    proposals = []
+    target_plane = max(dot(forward, point) for point in targets)
+    for parent_index, faces, incidence, seeds in sources:
+        parent = whole['components'][parent_index]
+        owner = parent['object_index']
+        mesh = prepared.meshes[owner]
+        component = parent['source_triangle_indices']
+        if stats['rows_checked'] + len(component) > _FOCUS_OCCLUDER_PATCH_ROW_LIMIT:
+            stats['components'].append(dict(object_index=owner, parent_component_index=parent_index, state='row_limit'))
+            continue
+        guard = Fraction(parent['axial_guard_exact'])
+        keep = set()
+        projection = {}
+        for row in component:
+            check_budget('focus_occluder_patch_classification')
+            stats['rows_checked'] += 1
+            for vertex in faces[row]:
+                if vertex not in projection:
+                    projection[vertex] = dot(forward, vector(mesh.vertices[vertex].tolist()))
+            if all(projection[v] - target_plane > guard for v in faces[row]):
+                keep.add(row)
+        visited = set()
+        for seed, sample_index in seeds.items():
+            if seed not in keep or seed in visited:
+                continue
+            patch = dict(object_index=owner, parent_component_index=parent_index,
+                         seed_source_triangle_index=seed, frame_point_index=sample_index,
+                         classification_guard_exact=str(guard), target_plane_support_exact=str(target_plane))
+            index = len(stats['components'])
+            stats['components'].append(patch)
+            try:
+                connected = _occluder_component(seed, faces, incidence, check_budget, allowed=keep)
+            except _SideChannelLimit as error:
+                patch['state'] = str(error)
+                break
+            visited.update(connected)
+            patch['source_triangle_indices'] = connected
+            try:
+                rays = _occluder_support_rays(mesh, faces, connected, targets, forward, patch, stats, check_budget,
+                                               incidence=incidence)
+                proposals.extend((*ray, index) for ray in rays)
+            except (ArithmeticError, _SideChannelLimit) as error:
+                patch['state'] = str(error)
+    old_cameras = [entry['pose'] for entry in whole['candidates'].values()]
+    alternative = _probe_occluder_rays(prepared, normal, mask, bounds, [*poses, *old_cameras], forward, proposals,
+                                      samples_used, stats, started, check_budget, prefix='OCCLUDER_PATCH', limit=view_limit)
+    whole['scanlines_checked'] = stats['scanlines_checked']
+    whole['support_checks'] = stats['support_checks']
+    whole['edge_local_samples'] += stats['edge_local_samples']
+    stats.update(_interval(started))
+    check_budget('focus_after_occluder_patch')
+    return alternative
+
+
+def _probe_occluder_rays(prepared, normal, mask, bounds, poses, forward, proposals, samples_used, stats, started,
+                         check_budget, *, limit, prefix='OCCLUDER_EDGE'):
     checks = {}
     directions = []
     existing = [np.asarray(pose['target_to_eye_unit']) for pose in poses]
@@ -2829,12 +2924,13 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
         unit = np.asarray(ray) / math.hypot(*ray)
         if np.dot(unit, normal) <= 1e-8 or any(np.linalg.norm(unit - old) <= 1e-12 for old in existing):
             continue
-        name = f'OCCLUDER_EDGE_{len(directions)}'
+        name = f'{prefix}_{len(directions)}'
         directions.append((name, ray))
         existing.append(unit)
         checks[name] = (outward, height, clearance, detail, index)
-        if len(directions) == _FOCUS_OCCLUDER_VIEW_LIMIT:
+        if len(directions) == limit:
             break
+    stats['nominated_directions'] = len(directions)
     trials = []
     localized = dict(state='insufficient', samples_checked=samples_used, sample_ns=0, selected_candidate=None)
     if directions:
@@ -2874,11 +2970,7 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
         stats['selected_candidate'] = chosen
         if chosen:
             alternative = stats['candidates'][chosen]['pose']
-    stats.update(_interval(started))
-    work.update(focus_occluder_frame_points=len(stats['frame_points']),
-                focus_occluder_support_checks=stats['support_checks'],
-                focus_occluder_edge_probe_samples=stats['edge_local_samples'])
-    return alternative, stats
+    return alternative
 
 
 def _focus_second_view(prepared, normal, display, work, stages, check_budget, *, reference_index, scene_frame=None):
