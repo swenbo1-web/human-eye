@@ -1,0 +1,507 @@
+{
+  "cases": {
+    "rail_panel": {
+      "asset": "rail",
+      "arguments": {
+        "query": {
+          "mode": "active_observation"
+        },
+        "task_instruction": "观察世界轴外包为2×2×0米的水平板，量测它与世界负X侧最近的一根外包为1×11×6米的导轨之间的表面间隙。",
+        "include_image": true,
+        "response_detail": "full"
+      },
+      "expected": {
+        "focal_candidates": [
+          "M21"
+        ],
+        "reference_candidates": [
+          "M12",
+          "M13"
+        ],
+        "status": "resolved",
+        "target": "M21",
+        "winners": [
+          "M13"
+        ],
+        "distance_squared_m2": "1/4",
+        "distances_squared_m2": {
+          "M12": "729/4",
+          "M13": "1/4"
+        },
+        "bbox_lower_squared_m2": {
+          "M12": "729/4",
+          "M13": "1/4"
+        },
+        "nearest_source_pairs": {
+          "M13": [
+            [
+              0,
+              6
+            ],
+            [
+              2,
+              6
+            ],
+            [
+              3,
+              6
+            ]
+          ]
+        },
+        "minimum_m": 0.5
+      },
+      "installed_explicit_control": {
+        "status": "complete",
+        "source_pixels": 16216,
+        "witness": {
+          "distance_m": 0.5,
+          "exact_squared_m2": "1/4",
+          "nearest_source_pair": [
+            0,
+            6
+          ],
+          "valid_source_pairs": [
+            [
+              0,
+              6
+            ],
+            [
+              2,
+              6
+            ],
+            [
+              3,
+              6
+            ]
+          ],
+          "actual_points_m": [
+            [
+              31.5,
+              2.0,
+              3.0
+            ],
+            [
+              31.0,
+              2.0,
+              3.0
+            ]
+          ]
+        },
+        "png": "e59a0761a2986a8d46b7c473fa7e22b10b6a5075f1a71dc8f53924d9e73d8bd2",
+        "rasters": 1,
+        "RX_sha256": "9e86faa42b5411b5e2729ad00a53fd511b4abcaaf332adde9b8c97295f772212"
+      }
+    },
+    "rail_floor": {
+      "asset": "rail",
+      "arguments": {
+        "query": {
+          "mode": "active_observation"
+        },
+        "task_instruction": "观察水平平板中实际投影占地面积最大的那块板，量测它与世界正X侧最近的一根导轨之间的间隙。导轨的世界轴外包尺寸为1×11×6米。",
+        "include_image": true,
+        "response_detail": "full"
+      },
+      "expected": {
+        "focal_candidates": [
+          "M05"
+        ],
+        "reference_candidates": [
+          "M12",
+          "M13"
+        ],
+        "status": "resolved",
+        "target": "M05",
+        "winners": [
+          "M12"
+        ],
+        "distance_squared_m2": "1",
+        "distances_squared_m2": {
+          "M12": "1",
+          "M13": "196"
+        },
+        "bbox_lower_squared_m2": {
+          "M12": "1",
+          "M13": "196"
+        },
+        "nearest_source_pairs": {
+          "M12": [
+            [
+              2,
+              0
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              4
+            ],
+            [
+              2,
+              5
+            ],
+            [
+              2,
+              8
+            ],
+            [
+              2,
+              10
+            ],
+            [
+              2,
+              11
+            ]
+          ]
+        },
+        "minimum_m": 1.0
+      },
+      "installed_explicit_control": {
+        "status": "complete",
+        "source_pixels": 1848,
+        "witness": {
+          "distance_m": 1.0,
+          "exact_squared_m2": "1",
+          "nearest_source_pair": [
+            2,
+            0
+          ],
+          "valid_source_pairs": [
+            [
+              2,
+              0
+            ],
+            [
+              2,
+              1
+            ],
+            [
+              2,
+              4
+            ],
+            [
+              2,
+              5
+            ],
+            [
+              2,
+              8
+            ],
+            [
+              2,
+              10
+            ],
+            [
+              2,
+              11
+            ]
+          ],
+          "actual_points_m": [
+            [
+              16.0,
+              -5.5,
+              0.0
+            ],
+            [
+              17.0,
+              -5.5,
+              0.0
+            ]
+          ]
+        },
+        "png": "c0cb2ea70c8337412d5a365cc760924daf9f5ab48e0a82dc66f9b43e254f4d13",
+        "rasters": 1,
+        "RX_sha256": "3c518b5935a585e4fe49722ba5ffbed6d3f983304136b1754e7eda5a3279be5d"
+      }
+    },
+    "rail_none": {
+      "asset": "rail",
+      "arguments": {
+        "query": {
+          "mode": "active_observation"
+        },
+        "task_instruction": "观察世界轴外包为2×2×0米的水平板，查找它世界正X侧最近的外包为1×11×6米的导轨，量测两者的表面间隙。",
+        "include_image": true,
+        "response_detail": "full"
+      },
+      "expected": {
+        "focal_candidates": [
+          "M21"
+        ],
+        "reference_candidates": [],
+        "status": "unmatched_reference"
+      }
+    },
+    "assembly_panel": {
+      "asset": "assembly",
+      "arguments": {
+        "query": {
+          "mode": "active_observation"
+        },
+        "task_instruction": "观察世界轴外包为380×22×130毫米的板件，检查它与正Y一侧最近的140×40×120毫米构件的表面间隙。尺寸容差为0.01毫米。",
+        "include_image": true,
+        "response_detail": "full"
+      },
+      "expected": {
+        "focal_candidates": [
+          "N23"
+        ],
+        "reference_candidates": [
+          "N15",
+          "N16",
+          "N18"
+        ],
+        "status": "resolved",
+        "target": "N23",
+        "winners": [
+          "N15"
+        ],
+        "distance_squared_m2": "7870417633214525/288230376151711744",
+        "distances_squared_m2": {
+          "N15": "7870417633214525/288230376151711744",
+          "N16": "3788283862210395/36028797018963968",
+          "N18": "5297170162341407/36028797018963968"
+        },
+        "bbox_lower_squared_m2": {
+          "N15": "7870417633214525/288230376151711744",
+          "N16": "3788283862210395/36028797018963968",
+          "N18": "5297170162341407/36028797018963968"
+        },
+        "nearest_source_pairs": {
+          "N15": [
+            [
+              7,
+              8
+            ],
+            [
+              7,
+              13
+            ],
+            [
+              7,
+              16
+            ],
+            [
+              7,
+              17
+            ],
+            [
+              7,
+              20
+            ],
+            [
+              7,
+              21
+            ],
+            [
+              7,
+              24
+            ],
+            [
+              7,
+              25
+            ],
+            [
+              7,
+              28
+            ],
+            [
+              7,
+              29
+            ],
+            [
+              8,
+              8
+            ],
+            [
+              8,
+              13
+            ],
+            [
+              8,
+              16
+            ],
+            [
+              8,
+              17
+            ],
+            [
+              8,
+              20
+            ],
+            [
+              8,
+              21
+            ],
+            [
+              8,
+              24
+            ],
+            [
+              8,
+              25
+            ],
+            [
+              8,
+              28
+            ],
+            [
+              8,
+              29
+            ]
+          ]
+        },
+        "minimum_m": 0.16524526156037914
+      },
+      "installed_explicit_control": {
+        "status": "complete",
+        "source_pixels": 26273,
+        "witness": {
+          "distance_m": 0.16524526156037914,
+          "exact_squared_m2": "7870417633214525/288230376151711744",
+          "nearest_source_pair": [
+            7,
+            8
+          ],
+          "valid_source_pairs": [
+            [
+              7,
+              8
+            ],
+            [
+              7,
+              13
+            ],
+            [
+              7,
+              16
+            ],
+            [
+              7,
+              17
+            ],
+            [
+              7,
+              20
+            ],
+            [
+              7,
+              21
+            ],
+            [
+              7,
+              24
+            ],
+            [
+              7,
+              25
+            ],
+            [
+              7,
+              28
+            ],
+            [
+              7,
+              29
+            ],
+            [
+              8,
+              8
+            ],
+            [
+              8,
+              13
+            ],
+            [
+              8,
+              16
+            ],
+            [
+              8,
+              17
+            ],
+            [
+              8,
+              20
+            ],
+            [
+              8,
+              21
+            ],
+            [
+              8,
+              24
+            ],
+            [
+              8,
+              25
+            ],
+            [
+              8,
+              28
+            ],
+            [
+              8,
+              29
+            ]
+          ],
+          "actual_points_m": [
+            [
+              -0.23000001162290573,
+              -0.20899999886751175,
+              0.4649999737739563
+            ],
+            [
+              -0.23000001162290573,
+              -0.04999999888241291,
+              0.42000001296401024
+            ]
+          ]
+        },
+        "png": "162fa41f115c282a99a233156cb24ba4386fa35ffc3a344b89aadab6e7d744f8",
+        "rasters": 2,
+        "RX_sha256": "8bbe6535591c99e705462d18c7a5380bf27d34d5286fe9db0b2aaeca2f31b999"
+      }
+    },
+    "rail_literal_square": {
+      "asset": "rail",
+      "arguments": {
+        "query": {
+          "mode": "active_observation"
+        },
+        "task_instruction": "请测量世界坐标中边长为2米的水平正方形板和它负X侧最近的一根外包尺寸为1×11×6米的导轨之间的距离。",
+        "include_image": true,
+        "response_detail": "full"
+      },
+      "expected": {
+        "status": "no_literal_square",
+        "clarification_acceptable": true
+      }
+    }
+  },
+  "rail_shape_proof": {
+    "horizontal_positive_extents": 5,
+    "xy_box_area_m2": {
+      "M06": "1/64",
+      "M02": "1/64",
+      "M05": "1024",
+      "M07": "9/256",
+      "M21": "4"
+    },
+    "verified_xy_material_m2": {
+      "M05": "448",
+      "M21": "7/4"
+    },
+    "pairwise_positive_triangle_overlaps": 0,
+    "literal_two_metre_filled_square_requires_area_m2": "4",
+    "notes": "Measured M21 has an L-shaped material footprint. M05 is an open-centre rectangular ring. Other horizontal objects have projected bounding area below 4 m2."
+  },
+  "assets": {
+    "rail": "f5469ae84503fdad436f2d6dd86efaa6666f1af1fb80ef9b38af15cbc1ece8ce",
+    "assembly": "91129d2e82749162bd0c9f4b232be10bd74d422be53c73e248325c0894b14a85"
+  },
+  "rail_rx_sha256": "1b5c0076e51c014c08df50e22d1d2c2790fdb5d6aeb064e5e9a9c524cc62f26e",
+  "assembly_capture_sha256": "8924d9839352fa018ebf23a7972e4196c189a498d4e1989a05041f128fa9b816"
+}
