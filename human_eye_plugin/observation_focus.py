@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from fractions import Fraction
 import json
 import math
 import time
 
 import numpy as np
 
-from .active_observation import clip_convex, clip_halfspace, cross, fingerprint, signed_area, subtract, vector
+from .active_observation import clip_convex, clip_halfspace, cross, dot, fingerprint, signed_area, subtract, vector
 from .active_observation_host import CAMERA_DIRECTIONS
 from .active_observation_images import _meshes_from_objects
 from .attention_raster import _SPARSE_GRID_SIZE, select_sparse_attention_view
@@ -35,6 +36,13 @@ _FOCUS_THICK_CREASE_LIMIT = 1024
 _FOCUS_THICK_RIM_LIMIT = 16
 _FOCUS_CHANNEL_SECTION_LIMIT = 12
 _FOCUS_CHANNEL_FACE_VISIT_LIMIT = 32_768
+_FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
+_FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
+_FOCUS_SIDE_CHANNEL_FRAGMENT_LIMIT = 64
+_FOCUS_SIDE_CHANNEL_VERTEX_LIMIT = 64
+_FOCUS_SIDE_CHANNEL_COORDINATE_BITS = 1024
+_FOCUS_SIDE_CHANNEL_RAY_LIMIT = 4
+_FOCUS_SIDE_CHANNEL_CLEARANCE = Fraction(1, 1 << 30)
 
 
 def _scaled_cross(points):
@@ -889,7 +897,7 @@ def _channel_boundary_kernel(boundaries, shared, check_budget):
     return shared
 
 
-def _channel_projected_region(polygons, axis, depth, *, path, check_budget):
+def _channel_projected_region(polygons, axis, depth, *, path, check_budget, empty_kernel=None):
     """Intersect the interior half-planes of the ordered channel sections."""
     edge = polygons[0][1] - polygons[0][0]
     tangent = edge - np.dot(edge, axis) * axis
@@ -928,13 +936,27 @@ def _channel_projected_region(polygons, axis, depth, *, path, check_budget):
     if concave_sections:
         path.update(projection_rule='ordered_boundary_kernel', concave_sections=concave_sections)
         shared = _channel_boundary_kernel(projected, shared, check_budget)
+        if shared == () and empty_kernel is not None:
+            empty_kernel.extend(projected)
     else:
         for boundary in projected:
             shared = clip_convex(shared, boundary)
     return basis, shared
 
 
-def _channel_path(mesh, first, second, rows, target, path, stats, check_budget):
+@dataclass
+class _SideChannelInput:
+    channel_path_index: int
+    near: _ThickApertureRim
+    far: _ThickApertureRim
+    rows: list
+    axis: np.ndarray
+    basis: np.ndarray
+    levels_world: list
+    projected_sections: list
+
+
+def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, side_inputs):
     """Propose sight lines by clipping both mouths and every admitted interior cut."""
     triangles = mesh.faces[rows]
     used = np.unique(triangles)
@@ -983,12 +1005,17 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget):
         path['sections'].append({'plane_point_world_m': (target + scale * polygon[0]).tolist(),
                                  'boundary_source_edges': edges})
     polygons.append(vertices[second.indices])
-    basis, shared = _channel_projected_region(polygons, axis, near_centre, path=path, check_budget=check_budget)
+    empty_kernel = []
+    basis, shared = _channel_projected_region(polygons, axis, near_centre, path=path,
+                                             check_budget=check_budget, empty_kernel=empty_kernel)
     if shared is None:
         return []
     area = signed_area(shared)
     if area <= 1e-12:
         path['state'] = 'no_shared_projection'
+        if empty_kernel:
+            side_inputs.append(_SideChannelInput(len(stats['paths']) - 1, first, second, sorted(rows),
+                                                axis, basis, [scale * level for level in levels], empty_kernel))
         return []
     path['state'] = 'compatible'
     corners = np.asarray(shared)
@@ -1006,7 +1033,7 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget):
     return proposals
 
 
-def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, probe, check_budget):
+def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, probe, check_budget, side_inputs):
     started = time.perf_counter_ns()
     check_budget('focus_before_channel_throat_proposal')
     stats['channels'] = len(channels)
@@ -1018,7 +1045,8 @@ def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, prob
         stats['paths'].append(path)
         try:
             with np.errstate(over='raise', invalid='raise', divide='raise'):
-                found = _channel_path(prepared.meshes[index], first, second, rows, target, path, stats, check_budget)
+                found = _channel_path(prepared.meshes[index], first, second, rows, target, path, stats,
+                                      check_budget, side_inputs)
         except FloatingPointError:
             continue
         if stats['state'] == 'face_visit_limit':
@@ -1063,6 +1091,265 @@ def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, prob
     return votes
 
 
+class _SideChannelLimit(Exception):
+    """An incomplete side-channel search cannot contribute a candidate ray."""
+
+
+def _side_channel_clip(polygon, distances):
+    result = clip_halfspace(polygon, distances)
+    result = tuple(point for i, point in enumerate(result) if point != result[i - 1])
+    if len(result) > _FOCUS_SIDE_CHANNEL_VERTEX_LIMIT:
+        raise _SideChannelLimit('vertex_limit')
+    _side_channel_check_coordinates(result)
+    return result
+
+
+def _side_channel_check_coordinates(points):
+    if any(max(q.numerator.bit_length(), q.denominator.bit_length()) > _FOCUS_SIDE_CHANNEL_COORDINATE_BITS
+           for point in points for q in point):
+        raise _SideChannelLimit('coordinate_limit')
+
+
+def _side_channel_sides(polygon):
+    return zip(polygon, polygon[1:] + polygon[:1], strict=True)
+
+
+def _side_channel_turn(a, b, p):
+    return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+
+def _side_channel_kernel_empty(boundaries, check_budget):
+    """Reject an inset-only miss by testing outward-relaxed original half-planes."""
+    sections = [tuple(tuple(Fraction(float(value)) for value in point) for point in rim) for rim in boundaries]
+    margin = _FOCUS_SIDE_CHANNEL_CLEARANCE
+    bounds = [(min(c), max(c)) for c in zip(*sections[0], strict=True)]
+    low, high = zip(*bounds, strict=True)
+    window = ((low[0] - margin, low[1] - margin), (high[0] + margin, low[1] - margin),
+              (high[0] + margin, high[1] + margin), (low[0] - margin, high[1] + margin))
+    for outline in sections:
+        check_budget('focus_side_channel_kernel_check')
+        _side_channel_check_coordinates(outline)
+        for a, b in _side_channel_sides(outline):
+            padding = margin * max(abs(b[0] - a[0]), abs(b[1] - a[1]))
+            window = _side_channel_clip(window, tuple(_side_channel_turn(a, b, p) + padding for p in window))
+            if not window:
+                return True
+    return False
+
+
+def _side_channel_projection(ray, dual):
+    height = dot(ray, dual[2])
+    if height <= 0:
+        raise ArithmeticError('nonpositive_channel_height')
+    point = dot(ray, dual[0]) / height, dot(ray, dual[1]) / height
+    _side_channel_check_coordinates((point,))
+    return point
+
+
+def _side_channel_subtract(cell, wall):
+    shared = cell
+    for a, b in _side_channel_sides(wall):
+        shared = _side_channel_clip(shared, tuple(_side_channel_turn(a, b, p) for p in shared))
+        if signed_area(shared) <= 0:
+            return [cell]
+    if signed_area(shared) == signed_area(cell):
+        return []
+    pieces = []
+    remaining = cell
+    for a, b in _side_channel_sides(wall):
+        distances = tuple(_side_channel_turn(a, b, p) for p in remaining)
+        outside = _side_channel_clip(remaining, tuple(-d for d in distances))
+        if signed_area(outside) > 0:
+            pieces.append(outside)
+        remaining = _side_channel_clip(remaining, distances)
+    return pieces
+
+
+def _side_channel_clearance2(point, a, b):
+    return _side_channel_turn(a, b, point) ** 2 / ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2)
+
+
+def _side_channel_blocked(point, wall, edge_on):
+    threshold = _FOCUS_SIDE_CHANNEL_CLEARANCE
+    if edge_on:
+        # A nearly coincident ray cannot use a projected edge as clearance.
+        return all(min(axis) - threshold <= x <= max(axis) + threshold
+                   for x, axis in zip(point, zip(*wall, strict=True), strict=True))
+    return not any(_side_channel_turn(a, b, point) < 0 and _side_channel_clearance2(point, a, b) > threshold ** 2
+                   for a, b in _side_channel_sides(wall))
+
+
+def _side_channel_blocks(mesh, source, target, path, stats, check_budget):
+    if not _side_channel_kernel_empty(source.projected_sections, check_budget):
+        path['state'] = 'kernel_empty_unproved'
+        return [], (), ()
+    path['kernel_state'] = 'empty_proved'
+    if stats['wall_rows_admitted'] + len(source.rows) > _FOCUS_SIDE_CHANNEL_WALL_LIMIT:
+        raise _SideChannelLimit('wall_limit')
+    stats['wall_rows_admitted'] += len(source.rows)
+    faces = mesh.faces[source.rows].tolist()
+    counts = {}
+    for face in faces:
+        for a, b in _side_channel_sides(face):
+            key = tuple(sorted((a, b)))
+            counts[key] = counts.get(key, 0) + 1
+    rim_edges = {tuple(sorted((a, b))) for rim in (source.near, source.far)
+                 for a, b in _side_channel_sides(rim.indices)}
+    if (len(rim_edges) != len(source.near.indices) + len(source.far.indices)
+            or any(count not in (1, 2) for count in counts.values())
+            or {edge for edge, count in counts.items() if count == 1} != rim_edges):
+        path['state'] = 'unsupported_wall_boundary'
+        return [], (), ()
+
+    u, v = map(vector, source.basis.T.tolist())
+    n = vector(source.axis.tolist())
+    dual = cross(v, n), cross(n, u), cross(u, v)
+    origin = vector(target.tolist())
+    angular, walls = {}, []
+    for face in faces:
+        check_budget('focus_side_channel_wall_projection')
+        for index in face:
+            if index not in angular:
+                angular[index] = _side_channel_projection(subtract(vector(mesh.vertices[index].tolist()), origin), dual)
+        wall = tuple(angular[i] for i in face)
+        area = signed_area(wall)
+        walls.append((wall if area >= 0 else wall[::-1], area == 0))
+        path['projected_wall_triangles'] += 1
+        path['edge_on_triangles'] += area == 0
+        stats['projected_wall_triangles'] += 1
+    near = tuple(angular[i] for i in source.near.indices)
+    far = tuple(angular[i] for i in source.far.indices)
+    near = near if signed_area(near) > 0 else near[::-1]
+    far = far if signed_area(far) > 0 else far[::-1]
+    # Both old certified rims are convex within numeric tolerance. Start with a
+    # true bounding rectangle and use only their actual oriented boundaries.
+    x, y = zip(*near, strict=True)
+    block = ((min(x), min(y)), (max(x), min(y)), (max(x), max(y)), (min(x), max(y)))
+    for boundary in (near, far):
+        for a, b in _side_channel_sides(boundary):
+            block = _side_channel_clip(block, tuple(_side_channel_turn(a, b, p) for p in block))
+    blocks = [block] if signed_area(block) > 0 else []
+    path['peak_blocks'] = len(blocks)
+    for wall, edge_on in walls:
+        check_budget('focus_side_channel_wall_subtraction')
+        if not blocks:
+            break
+        if edge_on:
+            continue
+        remaining = []
+        for cell in blocks:
+            if stats['cell_triangle_checks'] % 16 == 0:
+                check_budget('focus_side_channel_split_cells')
+            if stats['cell_triangle_checks'] >= _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT:
+                raise _SideChannelLimit('cell_check_limit')
+            stats['cell_triangle_checks'] += 1
+            path['cell_triangle_checks'] += 1
+            remaining.extend(_side_channel_subtract(cell, wall))
+            path['peak_blocks'] = max(path['peak_blocks'], len(remaining))
+            if len(remaining) > _FOCUS_SIDE_CHANNEL_FRAGMENT_LIMIT:
+                raise _SideChannelLimit('fragment_limit')
+        blocks = remaining
+    path['final_blocks'] = len(blocks)
+    path['state'] = 'open_blocks' if blocks else 'no_open_block'
+    return blocks, walls, dual
+
+
+def _side_channel_rays(blocks, walls, dual, source, target, check_budget):
+    margin2 = _FOCUS_SIDE_CHANNEL_CLEARANCE ** 2
+    ranked = []
+    for ordinal, cell in enumerate(blocks):
+        check_budget('focus_side_channel_rank_block')
+        centre = tuple(sum(values) / len(cell) for values in zip(*cell, strict=True))
+        clearance = min(_side_channel_clearance2(centre, a, b) for a, b in _side_channel_sides(cell))
+        if clearance > margin2:
+            ranked.append((clearance, ordinal, centre))
+    candidates = []
+    for _, ordinal, centre in sorted(ranked, key=lambda row: -row[0]):
+        check_budget('focus_side_channel_validate_direction')
+        cell = blocks[ordinal]
+        ray = source.axis + source.basis @ np.asarray(centre, dtype=float)
+        ray /= np.linalg.norm(ray)
+        rounded = _side_channel_projection(vector(ray.tolist()), dual)
+        if any(_side_channel_turn(a, b, rounded) <= 0 for a, b in _side_channel_sides(cell)):
+            continue
+        clearance = min(_side_channel_clearance2(rounded, a, b) for a, b in _side_channel_sides(cell))
+        if clearance <= margin2 or any(_side_channel_blocked(rounded, wall, edge_on) for wall, edge_on in walls):
+            continue
+        ends = [(target + ray * (np.dot(rim.points[0] - target, rim.normal) / np.dot(ray, rim.normal))).tolist()
+                for rim in (source.near, source.far)]
+        sections = [(target + ray * (level / np.dot(ray, source.axis))).tolist() for level in source.levels_world]
+        candidates.append((clearance, ray, dict(block_index=ordinal, angular_block_area=float(signed_area(cell)),
+                          angular_clearance=math.sqrt(float(clearance)), near_point_world_m=ends[0],
+                          far_point_world_m=ends[1], section_points_world_m=sections)))
+        if len(candidates) >= _FOCUS_SIDE_CHANNEL_RAY_LIMIT:
+            break
+    return candidates
+
+
+def _probe_side_channel(prepared, normal, poses, bounds, side_inputs, throat_paths, remaining, probe, check_budget):
+    check_budget('focus_before_side_channel_proposal')
+    started = time.perf_counter_ns()
+    stats = dict(method='exact_projected_wall_subtraction', state='no_open_block',
+                 minimum_angular_clearance=float(_FOCUS_SIDE_CHANNEL_CLEARANCE),
+                 paths=[], candidates={}, wall_rows_admitted=0, projected_wall_triangles=0, cell_triangle_checks=0,
+                 proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0, probe_ns=0)
+    vertices = prepared.region_mesh.vertices
+    target = (vertices / len(vertices)).sum(axis=0)
+    proposals = []
+    for source in side_inputs:
+        index = throat_paths[source.channel_path_index]['object_index']
+        path = dict(channel_path_index=source.channel_path_index, object_index=index,
+                    state='unsupported_projection', kernel_state='unproved', wall_source_triangle_indices=source.rows,
+                    projected_wall_triangles=0, edge_on_triangles=0, peak_blocks=0, final_blocks=0, cell_triangle_checks=0)
+        stats['paths'].append(path)
+        try:
+            with np.errstate(over='raise', invalid='raise', divide='raise'):
+                blocks, walls, dual = _side_channel_blocks(prepared.meshes[index], source, target, path, stats, check_budget)
+                rows = _side_channel_rays(blocks, walls, dual, source, target, check_budget)
+        except _SideChannelLimit as error:
+            stats['state'] = path['state'] = str(error)
+            stats['proposal_ns'] = time.perf_counter_ns() - started
+            return {}, stats
+        except (FloatingPointError, ArithmeticError):
+            path['state'] = 'unsupported_projection'
+            continue
+        path_index = len(stats['paths']) - 1
+        proposals.extend((clearance, ray, dict(data, path_index=path_index, object_index=index))
+                         for clearance, ray, data in rows)
+    existing = [np.asarray(pose['target_to_eye_unit']) for pose in poses]
+    directions = []
+    for _, ray, data in sorted(proposals, key=lambda row: -row[0]):
+        if np.dot(ray, normal) <= 1e-8 or any(np.linalg.norm(ray - eye) <= 1e-12 for eye in existing):
+            continue
+        name = f'SIDE_CHANNEL_{len(directions)}'
+        directions.append((name, ray.tolist()))
+        existing.append(ray)
+        stats['candidates'][name] = data
+        if len(directions) >= remaining:
+            break
+    stats['proposed_directions'] = len(directions)
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    check_budget('focus_after_side_channel_proposal')
+    if not directions:
+        if any(path['state'] != 'no_open_block' for path in stats['paths']):
+            stats['state'] = 'no_supported_direction'
+        return {}, stats
+    started = time.perf_counter_ns()
+    try:
+        cameras = _observation_target_cameras(vertices.tolist(), bounds, directions=directions)['views']
+    except BlenderHostError:
+        stats['state'] = 'camera_unavailable'
+        votes = {}
+    else:
+        votes = probe(cameras)
+        poses.extend(cameras)
+        stats['state'] = 'sampled' if len(votes) == len(cameras) else 'probe_incomplete'
+    stats['probe_ns'] = time.perf_counter_ns() - started
+    stats['probe_views'] = len(votes)
+    stats['probe_samples'] = len(votes) * _SPARSE_GRID_SIZE ** 2
+    return votes, stats
+
+
 def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     started = time.perf_counter_ns()
     check_budget('focus_before_side_probe')
@@ -1089,6 +1376,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     throat = dict(state='not_attempted', channels=0, scanned_faces=0, section_planes=0, compatible_channels=0,
                   proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0, probe_ns=0,
                   paths=[], candidates={})
+    side_channel = None
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -1162,8 +1450,16 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                         votes.update(_probe_thick_aperture(prepared, normal, mask, poses, face_count,
                                                           bounds, thick, probe, check_budget, channels=channels))
                         if thick['state'] == 'sampled' and not any(votes.values()):
+                            side_inputs = []
                             votes.update(_probe_channel_throat(prepared, normal, poses, bounds, channels,
-                                                               throat, probe, check_budget))
+                                                               throat, probe, check_budget, side_inputs))
+                            remaining = _FOCUS_APERTURE_VIEW_LIMIT - throat['probe_views']
+                            if (side_inputs and remaining > 0 and not any(votes.values())
+                                    and throat['state'] in ('sampled', 'no_shared_projection')):
+                                side_votes, side_channel = _probe_side_channel(
+                                    prepared, normal, poses, bounds, side_inputs, throat['paths'],
+                                    remaining, probe, check_budget)
+                                votes.update(side_votes)
             elif any(votes.values()):
                 tilt_state = 'baseline_supported'
             else:
@@ -1172,7 +1468,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                if chosen.startswith('CHANNEL_THROAT_'):
+                if chosen.startswith('SIDE_CHANNEL_'):
+                    reason = 'side_channel_probe_ahead'
+                elif chosen.startswith('CHANNEL_THROAT_'):
                     reason = 'channel_throat_probe_ahead'
                 elif chosen.startswith('THICK_APERTURE_'):
                     reason = 'thick_aperture_probe_ahead'
@@ -1203,6 +1501,10 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
         'thick_aperture': thick,
         'channel_throat': throat,
     }
+    if side_channel is not None:
+        stages['focus_view_direction_selection']['side_channel'] = side_channel
+        work.update(focus_side_channel_probe_views=side_channel['probe_views'],
+                    focus_side_channel_probe_samples=side_channel['probe_samples'])
     return alternative, retry_normal
 
 
