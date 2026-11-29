@@ -74,6 +74,11 @@ _FOCUS_OCCLUDER_COMPONENT_FACE_LIMIT = 256
 _FOCUS_OCCLUDER_SUPPORT_LIMIT = 24_576
 _FOCUS_OCCLUDER_VIEW_LIMIT = 4
 _FOCUS_OCCLUDER_PATCH_ROW_LIMIT = 1024
+_FOCUS_CROSS_PLANE_FACE_LIMIT = 512
+_FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT = 4096
+_FOCUS_CROSS_PLANE_CELL_LIMIT = 64
+_FOCUS_CROSS_PLANE_VIEW_LIMIT = 3
+_FOCUS_CROSS_PLANE_SLOPE_LIMIT = 16
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -2850,6 +2855,13 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
         if alternative is not None:
             stats['state'] = 'matched'
             stats['selected_candidate'] = alternative['name']
+    used = samples_used + stats['edge_local_samples']
+    if alternative is None and _FOCUS_LOCALIZED_SAMPLE_LIMIT - used >= _MIN_SURFACE_PIXELS:
+        alternative = _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets, stats,
+                                                  used, check_budget)
+        if alternative is not None:
+            stats['state'] = 'matched'
+            stats['selected_candidate'] = alternative['name']
     stats.update(_interval(started))
     work.update(focus_occluder_frame_points=len(stats['frame_points']),
                 focus_occluder_support_checks=stats['support_checks'],
@@ -2858,6 +2870,8 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
         work['focus_occluder_patch_probe_samples'] = stats['patch_fallback']['edge_local_samples']
     if 'continuation' in stats:
         work['focus_occluder_continuation_probe_samples'] = stats['continuation']['edge_local_samples']
+    if 'cross_plane' in stats:
+        work['focus_occluder_cross_plane_probe_samples'] = stats['cross_plane']['edge_local_samples']
     return alternative, stats
 
 
@@ -3079,6 +3093,184 @@ def _focus_occluder_continuation(prepared, mask, bounds, forward, targets, whole
         whole['scanlines_checked'] = stats['scanlines_checked']
         stats.update(_interval(started))
     return None
+
+
+def _cross_plane_evidence(whole):
+    frame = [dict(object_index=path['object_index'], source_triangle_index=path['seed_source_triangle_index'],
+                  frame_point_index=path['frame_point_index'])
+             for path in whole['components'] if path['state'] == 'no_strict_axial_clearance']
+    later = [dict(preceding_stage=lead['preceding_stage'], preceding_candidate=lead['preceding_candidate'],
+                  preceding_batch_index=lead['preceding_batch_index'], sample_range=lead['sample_range'],
+                  object_index=lead['object_index'], source_triangle_index=lead['source_triangle_index'])
+             for lead in whole.get('continuation', {}).get('attempts', ())
+             if lead['state'] == 'seed_crosses_target_plane']
+    return dict(first_frame=frame, later_probe=later)
+
+
+def _cross_plane_basis(forward):
+    i = min(range(3), key=lambda axis: abs(forward[axis]))
+    unit = tuple(Fraction(axis == i) for axis in range(3))
+    tangent = cross(forward, unit)
+    tangent = tuple(x / max(map(abs, tangent)) for x in tangent)
+    bitangent = cross(forward, tangent)
+    bitangent = tuple(x / max(map(abs, bitangent)) for x in bitangent)
+    return tangent, bitangent, forward
+
+
+def _cross_plane_shadow(points, anchor, basis, window):
+    p, q, r = (subtract(p, anchor) for p in points)
+    if max(dot(basis[2], ray) for ray in (p, q, r)) <= 0:
+        return 'behind_anchor', (), ()
+    p_q = cross(p, q)
+    determinant = dot(p_q, r)
+    if determinant == 0:
+        # A ray not lying in this plane meets it only at the anchor.
+        # Keep the original plane for the rounded-ray ambiguity check.
+        plane = cross(subtract(q, p), subtract(r, p))
+        return 'anchor_plane', (), (plane,) if any(plane) else ()
+    sign = 1 if determinant > 0 else -1
+    planes = tuple(tuple(sign * x for x in n) for n in (cross(q, r), cross(r, p), p_q))
+    _side_channel_check_coordinates(planes)
+    outline = window
+    for plane in planes:
+        a, b, c = (dot(axis, plane) for axis in basis)
+        outline = _side_channel_clip(outline, tuple(a * x + b * y + c for x, y in outline))
+        if not outline:
+            break
+    return 'angular_shadow' if signed_area(outline) > 0 else 'outside_chart', outline, planes
+
+
+def _cross_plane_cells(prepared, mask, evidence, anchor, basis, stats, check_budget):
+    # The witness starts this fallback, but every displayed original triangle
+    # can constrain the search, including unselected faces of the target.
+    first = [row['object_index'] for row in (*evidence['first_frame'], *evidence['later_probe'])]
+    owners = [i for i in dict.fromkeys((*first, *range(len(mask)))) if mask[i]]
+    stats['input_faces'] = sum(len(prepared.meshes[i].faces) for i in owners)
+    if stats['input_faces'] > _FOCUS_CROSS_PLANE_FACE_LIMIT:
+        raise _SideChannelLimit('face_limit')
+    extent = Fraction(_FOCUS_CROSS_PLANE_SLOPE_LIMIT)
+    window = ((-extent, -extent), (extent, -extent), (extent, extent), (-extent, extent))
+    cells = [window]
+    camera_planes = []
+    for owner in owners:
+        mesh = prepared.meshes[owner]
+        points = {}
+        for source, face in enumerate(mesh.faces):
+            check_budget('focus_occluder_cross_plane_source')
+            stats['faces_scanned'] += 1
+            for vertex in map(int, face):
+                if vertex not in points:
+                    points[vertex] = vector(mesh.vertices[vertex].tolist())
+                    _side_channel_check_coordinates((points[vertex],))
+            state, shadow, planes = _cross_plane_shadow(tuple(points[int(v)] for v in face), anchor, basis, window)
+            stats['source_rows'].append([owner, source, state])
+            if planes:
+                camera_planes.append(planes)
+            if state != 'angular_shadow':
+                continue
+            stats['shadow_faces'] += 1
+            xlo, xhi = min(p[0] for p in shadow), max(p[0] for p in shadow)
+            ylo, yhi = min(p[1] for p in shadow), max(p[1] for p in shadow)
+            pending = []
+            for cell in cells:
+                check_budget('focus_occluder_cross_plane_cell')
+                if stats['cell_checks'] >= _FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT:
+                    raise _SideChannelLimit('cell_check_limit')
+                stats['cell_checks'] += 1
+                if (max(p[0] for p in cell) < xlo or min(p[0] for p in cell) > xhi
+                        or max(p[1] for p in cell) < ylo or min(p[1] for p in cell) > yhi):
+                    pending.append(cell)
+                else:
+                    pending.extend(_side_channel_subtract(cell, shadow))
+                if len(pending) > _FOCUS_CROSS_PLANE_CELL_LIMIT:
+                    raise _SideChannelLimit('cell_limit')
+            cells = pending
+            stats['peak_cells'] = max(stats['peak_cells'], len(cells))
+            if not cells:
+                return (), camera_planes
+    return sorted(cells, key=signed_area, reverse=True), camera_planes
+
+
+def _cross_plane_camera_clear(ray, camera_planes, stats, check_budget):
+    # The rounded camera must strictly miss all original triangle cones.
+    # Their finite-window clip points are never reported as mesh edges.
+    for planes in camera_planes:
+        check_budget('focus_occluder_cross_plane_camera')
+        stats['camera_shadow_checks'] += 1
+        values = [dot(plane, ray) for plane in planes]
+        guards = [sum(map(abs, plane)) / (1 << 36) for plane in planes]
+        if len(planes) == 1:
+            if abs(values[0]) <= guards[0]:
+                return False
+        elif all(value >= -guard for value, guard in zip(values, guards, strict=True)):
+            return False
+    return True
+
+
+def _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets, whole, samples_used, check_budget):
+    evidence = _cross_plane_evidence(whole)
+    if not any(evidence.values()):
+        return None
+    check_budget('focus_before_occluder_cross_plane')
+    started = time.perf_counter_ns()
+    stats = dict(schema='observed-cross-plane-angular-v1', evidence=evidence, state='no_open_cell',
+                 face_limit=_FOCUS_CROSS_PLANE_FACE_LIMIT, cell_check_limit=_FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT,
+                 cell_limit=_FOCUS_CROSS_PLANE_CELL_LIMIT, view_limit=_FOCUS_CROSS_PLANE_VIEW_LIMIT,
+                 slope_limit=_FOCUS_CROSS_PLANE_SLOPE_LIMIT, faces_scanned=0, shadow_faces=0, cell_checks=0,
+                 peak_cells=1, final_cells=0, camera_shadow_checks=0, source_rows=[], candidates={},
+                 previous_local_samples=samples_used, edge_local_samples=0,
+                 scanlines_checked=whole['scanlines_checked'])
+    whole['cross_plane'] = stats
+    trials = []
+    try:
+        basis = _cross_plane_basis(forward)
+        anchor = tuple(sum(axis) / len(targets) for axis in zip(*targets, strict=True))
+        stats.update(anchor_world_exact=list(map(str, anchor)),
+                     chart_basis_world_exact=[list(map(str, axis)) for axis in basis])
+        cells, camera_planes = _cross_plane_cells(prepared, mask, evidence, anchor, basis, stats, check_budget)
+        stats['final_cells'] = len(cells)
+        existing = [*(pose['target_to_eye_unit'] for pose in poses),
+                    *(record['pose']['target_to_eye_unit'] for branch in
+                      (whole, whole.get('patch_fallback', {}), whole.get('continuation', {}))
+                      for record in branch.get('candidates', {}).values())]
+        for i, cell in enumerate(cells[:_FOCUS_CROSS_PLANE_VIEW_LIMIT]):
+            # Avoid large common denominators when combining independent
+            # exact line intersections. Certify the rounded mean in the cell.
+            x, y = (Fraction(math.fsum(map(float, axis)) / len(cell)) for axis in zip(*cell, strict=True))
+            if any(_side_channel_turn(a, b, (x, y)) <= 0 for a, b in _side_channel_sides(cell)):
+                continue
+            direction = tuple(n + x * u + y * v for u, v, n in zip(*basis, strict=True))
+            _side_channel_check_coordinates((direction,))
+            name = f'OCCLUDER_CROSS_PLANE_{i}'
+            scale = max(map(abs, direction))
+            camera, = _observation_target_cameras(prepared.region_mesh.vertices.tolist(), bounds,
+                                                  directions=[(name, [float(q / scale) for q in direction])])['views']
+            ray = vector(camera['target_to_eye_unit'])
+            record = dict(pose=camera, cell_xy_exact=[list(map(str, p)) for p in cell],
+                          slopes_exact=[str(x), str(y)], ray_world_exact=list(map(str, direction)),
+                          state='camera_clearance_uncertain', hits=0, samples=[], eligible_pixel_centres=0)
+            stats['candidates'][name] = record
+            if (dot(ray, forward) <= Fraction(1e-8) or not _cross_plane_camera_clear(ray, camera_planes, stats, check_budget)
+                    or any(math.dist(camera['target_to_eye_unit'], old) <= 1e-12 for old in existing)):
+                continue
+            target = _occluder_target_projection(prepared, camera)
+            spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
+            count = sum(hi - lo + 1 for _, lo, hi in spans)
+            record.update(state='insufficient_target_footprint', eligible_pixel_centres=count)
+            if count >= _MIN_SURFACE_PIXELS:
+                existing.append(camera['target_to_eye_unit'])
+                record['state'] = 'ready'
+                trials.append(_ForegroundTrial(camera, target[0], spans, record,
+                                               _localized_pixel_order(spans, _FOCUS_LOCALIZED_SAMPLE_LIMIT)))
+    except (ArithmeticError, BlenderHostError, _SideChannelLimit) as error:
+        stats['state'] = str(error)
+        trials.clear()
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    alternative = _probe_occluder_trials(prepared, mask, trials, samples_used, stats, check_budget)
+    whole['scanlines_checked'] = stats['scanlines_checked']
+    whole['edge_local_samples'] += stats['edge_local_samples']
+    stats.update(_interval(started))
+    return alternative
 
 
 def _probe_occluder_rays(prepared, normal, mask, bounds, poses, forward, proposals, samples_used, stats, started,
