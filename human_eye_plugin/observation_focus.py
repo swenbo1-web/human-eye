@@ -2390,28 +2390,54 @@ def _probe_foreground_feedback(prepared, mask, trials, localized, check_budget):
     for trial in trials:
         stats['candidates'][trial.camera['name']] = trial.trace
 
-    def probe(trial, *, scout):
+    single_view = len(trials) == 1
+
+    def allocation_state():
+        remaining = _FOCUS_LOCALIZED_SAMPLE_LIMIT - localized['samples_checked']
+        candidates = []
+        for trial in trials:
+            pending = _foreground_trial_size(trial)
+            hits = trial.record['hits']
+            excluded = trial.trace['excluded_centres']
+            sampler_available = trial.record['state'] != 'sampler_unavailable'
+            possible = min(remaining, pending)
+            feasible = sampler_available and possible > 0 and hits + possible >= _MIN_SURFACE_PIXELS
+            candidates.append(dict(candidate=trial.camera['name'], pending_centres=pending, hits=hits,
+                excluded_centres=excluded, sampler_available=sampler_available, feasible=feasible,
+                enumerable=feasible and excluded > 0 and pending <= remaining))
+        return dict(remaining_samples=remaining, candidates=candidates)
+
+    def probe(trial, *, scout, allocation, reason):
         tested = _foreground_probe_batch(prepared, mask, trial, localized, stats,
                                          scout=scout, reserved=0, check_budget=check_budget)
-        if tested and trial.record['hits'] >= _MIN_SURFACE_PIXELS:
-            localized['selected_candidate'] = trial.camera['name']
-            stats['state'] = localized['state'] = trial.record['state'] = 'matched'
+        if tested:
+            stats['batches'][-1]['allocation'] = dict(allocation, reason='single_view' if single_view else reason)
+            if trial.record['hits'] >= _MIN_SURFACE_PIXELS:
+                localized['selected_candidate'] = trial.camera['name']
+                stats['state'] = localized['state'] = trial.record['state'] = 'matched'
         return tested
 
     # Trials already have enough supported centres to enter the search.
     # Keep both original scouts when there is no other camera to compare.
-    scout_rounds = 2 if len(trials) == 1 else 1
+    scout_rounds = 2 if single_view else 1
     for trial in trials:
         for _ in range(scout_rounds):
-            if not probe(trial, scout=True) or localized['selected_candidate'] is not None:
+            if (not probe(trial, scout=True, allocation=allocation_state(), reason='scout_order')
+                    or localized['selected_candidate'] is not None):
                 break
         if localized['selected_candidate'] is not None:
             break
     while localized['selected_candidate'] is None:
-        # Give the remaining budget to the strongest observed camera. A
-        # certified foreground mask breaks ties without pooling actual hits.
-        ranked = sorted(trials, key=lambda t: (-t.record['hits'], -t.trace['excluded_centres']))
-        if not any(probe(trial, scout=False) for trial in ranked):
+        # Prefer a proven reduction whose remaining addresses fit the shared
+        # budget. This is a chance to finish checking, not a visibility claim.
+        allocation = allocation_state()
+        ranked = sorted(zip(trials, allocation['candidates'], strict=True),
+                        key=lambda row: (not row[1]['enumerable'], -row[1]['hits'], -row[1]['excluded_centres']))
+        for trial, entry in ranked:
+            reason = 'enumerable_view' if entry['enumerable'] else 'baseline_rank'
+            if probe(trial, scout=False, allocation=allocation, reason=reason):
+                break
+        else:
             break
     check_budget('focus_after_foreground_feedback')
     stats['elapsed_ns'] = time.perf_counter_ns() - started
