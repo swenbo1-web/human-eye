@@ -8,7 +8,7 @@ import time
 
 import numpy as np
 
-from .active_observation import clip_convex, cross, fingerprint, signed_area, subtract, vector
+from .active_observation import clip_convex, clip_halfspace, cross, fingerprint, signed_area, subtract, vector
 from .active_observation_host import CAMERA_DIRECTIONS
 from .active_observation_images import _meshes_from_objects
 from .attention_raster import _SPARSE_GRID_SIZE, select_sparse_attention_view
@@ -831,15 +831,79 @@ def _channel_section(vertices, triangles, axis, heights, level, check_budget):
     return [list(edge) for edge in ordered], np.asarray([points[key] for key in ordered])
 
 
-def _channel_projected_region(polygons, axis, depth):
+def _channel_boundary_kernel(boundaries, shared, check_budget):
+    """Clip the common ray plane to the strict interior of every true edge."""
+    tolerance = 1e-10
+    halfplanes = []
+    for boundary in boundaries:
+        check_budget('focus_channel_throat_kernel_boundary')
+        flat = np.asarray(boundary)
+        if not np.isfinite(flat).all():
+            return None
+        offset = flat[0]
+        extent = np.max(np.ptp(flat, axis=0))
+        if extent <= 0 or extent <= np.max(np.abs(flat)) * 1e-12:
+            return None
+        start = (flat - offset) / extent
+        end = np.roll(start, -1, axis=0)
+        edges = end - start
+        if signed_area(tuple(map(tuple, start))) <= tolerance or np.any(
+                np.linalg.norm(edges, axis=1) <= tolerance):
+            return None
+
+        # Consecutive sides may meet at a collinear vertex but cannot double back.
+        previous = np.roll(edges, 1, axis=0)
+        turn = previous[:, 0] * edges[:, 1] - previous[:, 1] * edges[:, 0]
+        if np.any((np.abs(turn) <= tolerance) & (np.sum(previous * edges, axis=1) <= 0)):
+            return None
+        # Require a separating box axis or line for every non-adjacent pair.
+        # Crossings, touches and numerically ambiguous contacts cannot qualify.
+        delta = start[None, :, :] - start[:, None, :]
+        side = edges[:, None, 0] * delta[:, :, 1] - edges[:, None, 1] * delta[:, :, 0]
+        far_side = np.roll(side, -1, axis=1)
+        line_separated = ((side > tolerance) & (far_side > tolerance)) | (
+            (side < -tolerance) & (far_side < -tolerance))
+        low, high = np.minimum(start, end), np.maximum(start, end)
+        box_separated = np.any(low[None, :, :] - high[:, None, :] > tolerance, axis=2)
+        separated = line_separated | line_separated.T | box_separated | box_separated.T
+        a, b = np.triu_indices(len(boundary), k=2)
+        if not np.all(separated[a, b] | ((a == 0) & (b == len(boundary) - 1))):
+            return None
+
+        halfplanes.append((offset, extent, start, edges))
+        for vertex, edge in zip(start, edges, strict=True):
+            if not shared:
+                break
+            delta = (np.asarray(shared) - offset) / extent - vertex
+            inside = edge[0] * delta[:, 1] - edge[1] * delta[:, 0]
+            shared = clip_halfspace(shared, inside - tolerance)
+    if shared:
+        corners = np.asarray(shared)
+        if not np.isfinite(corners).all():
+            return None
+        for offset, extent, start, edges in halfplanes:
+            delta = ((corners - offset) / extent)[None, :, :] - start[:, None, :]
+            inside = edges[:, None, 0] * delta[:, :, 1] - edges[:, None, 1] * delta[:, :, 0]
+            if not np.isfinite(inside).all() or np.any(inside <= tolerance / 2):
+                return None
+    return shared
+
+
+def _channel_projected_region(polygons, axis, depth, *, path, check_budget):
     """Intersect the interior half-planes of the ordered channel sections."""
     edge = polygons[0][1] - polygons[0][0]
     tangent = edge - np.dot(edge, axis) * axis
     tangent /= np.linalg.norm(tangent)
     basis = np.column_stack((tangent, np.cross(axis, tangent)))
     projected = []
-    for polygon in polygons:
-        flat = (polygon @ basis) * (depth / (polygon @ axis)[:, None])
+    concave_sections = []
+    for index, polygon in enumerate(polygons):
+        heights = polygon @ axis
+        if not np.isfinite(heights).all() or np.any(heights <= 0):
+            return basis, None
+        flat = (polygon @ basis) * (depth / heights[:, None])
+        if not np.isfinite(flat).all():
+            return basis, None
         boundary = tuple(map(tuple, flat.tolist()))
         area = signed_area(boundary)
         if abs(area) <= 1e-12:
@@ -852,15 +916,21 @@ def _channel_projected_region(polygons, axis, depth):
         side = edges[:, None, 0] * delta[:, :, 1] - edges[:, None, 1] * delta[:, :, 0]
         extent = np.max(np.ptp(flat, axis=0))
         if np.any(side < -1e-6 * extent ** 2):
-            return basis, ()
+            if index in (0, len(polygons) - 1):
+                return basis, ()
+            concave_sections.append(index - 1)
         projected.append(boundary)
     low = np.max([np.min(p, axis=0) for p in projected], axis=0)
     high = np.min([np.max(p, axis=0) for p in projected], axis=0)
     if np.any(high <= low):
         return basis, ()
     shared = ((low[0], low[1]), (high[0], low[1]), (high[0], high[1]), (low[0], high[1]))
-    for boundary in projected:
-        shared = clip_convex(shared, boundary)
+    if concave_sections:
+        path.update(projection_rule='ordered_boundary_kernel', concave_sections=concave_sections)
+        shared = _channel_boundary_kernel(projected, shared, check_budget)
+    else:
+        for boundary in projected:
+            shared = clip_convex(shared, boundary)
     return basis, shared
 
 
@@ -913,7 +983,9 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget):
         path['sections'].append({'plane_point_world_m': (target + scale * polygon[0]).tolist(),
                                  'boundary_source_edges': edges})
     polygons.append(vertices[second.indices])
-    basis, shared = _channel_projected_region(polygons, axis, near_centre)
+    basis, shared = _channel_projected_region(polygons, axis, near_centre, path=path, check_budget=check_budget)
+    if shared is None:
+        return []
     area = signed_area(shared)
     if area <= 1e-12:
         path['state'] = 'no_shared_projection'
