@@ -41,8 +41,12 @@ _FOCUS_CHANNEL_REFINEMENT_VERTEX_LIMIT = 256
 _FOCUS_CHANNEL_REFINEMENT_COORDINATE_BITS = 1024
 _FOCUS_CHANNEL_REFINEMENT_FAN_LIMIT = 16
 _FOCUS_CHANNEL_REFINEMENT_FAN_SPOKE_LIMIT = 2048
+_FOCUS_CHANNEL_REFINEMENT_CREASE_CHECK_LIMIT = 1024
 _FOCUS_CHANNEL_PLANAR_FAN_METERS = (
     'candidate_fans', 'certified_fans', 'spokes_checked', 'valence_limit_rejections', 'spoke_limit_rejections',
+)
+_FOCUS_CHANNEL_STRAIGHT_CREASE_METERS = (
+    'candidate_fans', 'certified_fans', 'spokes_checked', 'half_plane_checks', 'work_limit_rejections',
 )
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
@@ -965,7 +969,7 @@ class _SideChannelInput:
     projected_sections: list
 
 
-def _channel_planar_fan_meter(work, key):
+def _channel_refinement_meter(work, key):
     for meter in work:
         meter[key] += 1
 
@@ -983,7 +987,7 @@ def _channel_flat_disk(centre, boundary, work, check_budget):
     for index, ray in enumerate(rays[1:] + rays[:1]):
         if index % 8 == 0:
             check_budget('focus_channel_planar_fan_spokes')
-        _channel_planar_fan_meter(work, 'spokes_checked')
+        _channel_refinement_meter(work, 'spokes_checked')
         if dot(normal, ray) or dot(normal, cross(previous, ray)) <= 0:
             return False
         side = dot(normal, cross(start, ray))
@@ -999,19 +1003,70 @@ def _channel_flat_disk(centre, boundary, work, check_budget):
     return wraps == 1
 
 
-def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact, *, fan_work=None, check_budget=None):
+def _channel_crease_checks(meter):
+    return meter.get('spokes_checked', 0) + meter.get('half_plane_checks', 0)
+
+
+def _channel_straight_crease(centre, boundary, work, planar_work, check_budget):
+    """Find two exact, disjoint planar half fans with one straight shared edge."""
+    _channel_refinement_meter(work, 'candidate_fans')
+    count = len(boundary)
+    # Each wedge needs a normal and at most count-2 interior spokes need a
+    # half-plane check. Both proofs share the existing cumulative allowance.
+    projected_checks = _channel_crease_checks(work[1]) + 2 * count - 2
+    if (projected_checks > _FOCUS_CHANNEL_REFINEMENT_CREASE_CHECK_LIMIT
+            or projected_checks + planar_work['spokes_checked'] > _FOCUS_CHANNEL_REFINEMENT_FAN_SPOKE_LIMIT):
+        _channel_refinement_meter(work, 'work_limit_rejections')
+        return None
+    check_budget('focus_before_channel_straight_crease')
+    rays = [subtract(point, centre) for point in boundary]
+    normals = []
+    for index, (a, b) in enumerate(zip(rays, rays[1:] + rays[:1], strict=True)):
+        if index % 8 == 0:
+            check_budget('focus_channel_straight_crease_spokes')
+        _channel_refinement_meter(work, 'spokes_checked')
+        normal = cross(a, b)
+        if not any(normal):
+            return None
+        normals.append(normal)
+    transitions = [i for i, normal in enumerate(normals)
+                   if any(cross(normals[i - 1], normal)) or dot(normals[i - 1], normal) <= 0]
+    if len(transitions) != 2:
+        return None
+    first, second = transitions
+    a, b = rays[first], rays[second]
+    if any(cross(a, b)) or dot(a, b) >= 0 or not any(cross(normals[first], normals[second])):
+        return None
+    for start, stop in ((first, second), (second, first + count)):
+        check_budget('focus_channel_straight_crease_half_planes')
+        normal = normals[start]
+        for i in range(start + 1, stop):
+            _channel_refinement_meter(work, 'half_plane_checks')
+            # Wedge normals agree within this run. The strict half-plane
+            # test also rules out revisiting any angular sector in that run.
+            ray = rays[i % count]
+            if dot(normal, ray) or dot(normal, cross(rays[start], ray)) <= 0:
+                return None
+    check_budget('focus_after_channel_straight_crease')
+    _channel_refinement_meter(work, 'certified_fans')
+    return first, second
+
+
+def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact, *, fan_work=None, crease_state=None,
+                             check_budget=None):
     """Prove an exact planar insertion or a two-face straight-edge subdivision."""
     if len(fan) < 3:
         return None
     if len(fan) >= 5:
         if fan_work is None:
             return None
-        _channel_planar_fan_meter(fan_work, 'candidate_fans')
+        _channel_refinement_meter(fan_work, 'candidate_fans')
         if len(fan) > _FOCUS_CHANNEL_REFINEMENT_FAN_LIMIT:
-            _channel_planar_fan_meter(fan_work, 'valence_limit_rejections')
+            _channel_refinement_meter(fan_work, 'valence_limit_rejections')
             return None
-        if fan_work[1]['spokes_checked'] + len(fan) > _FOCUS_CHANNEL_REFINEMENT_FAN_SPOKE_LIMIT:
-            _channel_planar_fan_meter(fan_work, 'spoke_limit_rejections')
+        crease_checks = _channel_crease_checks(crease_state[1].get('straight_crease', {})) if crease_state else 0
+        if fan_work[1]['spokes_checked'] + crease_checks + len(fan) > _FOCUS_CHANNEL_REFINEMENT_FAN_SPOKE_LIMIT:
+            _channel_refinement_meter(fan_work, 'spoke_limit_rejections')
             return None
         check_budget('focus_before_channel_planar_fan')
     if any(row not in wall_rows for row, _, _ in fan):
@@ -1064,12 +1119,24 @@ def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact, *, fan_wor
         if kind is None:
             return None
     else:
-        if not _channel_flat_disk(centre, boundary, fan_work, check_budget):
+        if _channel_flat_disk(centre, boundary, fan_work, check_budget):
+            _channel_refinement_meter(fan_work, 'certified_fans')
+            return dict(vertex_index=vertex, kind='planar_fan', angular_wraps=1, ring_vertex_indices=ring,
+                        face_source_triangle_indices=[row for row, _, _ in fan])
+        if crease_state is None:
             return None
-        _channel_planar_fan_meter(fan_work, 'certified_fans')
-        kind = 'planar_fan'
-        return dict(vertex_index=vertex, kind=kind, angular_wraps=1, ring_vertex_indices=ring,
-                    face_source_triangle_indices=[row for row, _, _ in fan])
+        work = tuple(meter.setdefault('straight_crease', dict.fromkeys(_FOCUS_CHANNEL_STRAIGHT_CREASE_METERS, 0))
+                     for meter in crease_state)
+        split = _channel_straight_crease(centre, boundary, work, fan_work[1], check_budget)
+        if split is None:
+            return None
+        first, second = split
+        face_after = {a: row for row, a, _ in fan}
+        ordered = [face_after[v] for v in ring]
+        return dict(vertex_index=vertex, kind='straight_crease_fan', ring_vertex_indices=ring,
+                    face_source_triangle_indices=[row for row, _, _ in fan],
+                    crease_vertex_indices=[ring[first], ring[second]],
+                    half_fan_face_source_triangle_indices=[ordered[first:second], ordered[second:] + ordered[:first]])
     return dict(vertex_index=vertex, kind=kind, ring_vertex_indices=ring,
                 face_source_triangle_indices=[row for row, _, _ in fan])
 
@@ -1122,7 +1189,8 @@ def _reduce_channel_stations(mesh, rows, used, heights, groups, scale, path, sta
             fan_work = (report.setdefault('planar_fan', dict.fromkeys(_FOCUS_CHANNEL_PLANAR_FAN_METERS, 0)),
                         stats.setdefault('planar_fan', dict.fromkeys(_FOCUS_CHANNEL_PLANAR_FAN_METERS, 0)))
         proofs[vertex] = _channel_star_refinement(mesh.vertices, vertex, fan, wall_rows, exact,
-                                                  fan_work=fan_work, check_budget=check_budget)
+                                                  fan_work=fan_work, crease_state=(report, stats),
+                                                  check_budget=check_budget)
     retained = []
     for group, vertices in zip(groups, members, strict=True):
         depth_m = float(scale * np.mean(group))
