@@ -36,6 +36,9 @@ _FOCUS_THICK_CREASE_LIMIT = 1024
 _FOCUS_THICK_RIM_LIMIT = 16
 _FOCUS_CHANNEL_SECTION_LIMIT = 12
 _FOCUS_CHANNEL_FACE_VISIT_LIMIT = 32_768
+_FOCUS_CHANNEL_REFINEMENT_FACE_LIMIT = 4096
+_FOCUS_CHANNEL_REFINEMENT_VERTEX_LIMIT = 256
+_FOCUS_CHANNEL_REFINEMENT_COORDINATE_BITS = 1024
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -957,6 +960,123 @@ class _SideChannelInput:
     projected_sections: list
 
 
+def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact):
+    """Prove a 1-to-3 triangle insertion or a two-face edge subdivision."""
+    if len(fan) not in (3, 4) or any(row not in wall_rows for row, _, _ in fan):
+        return None
+    successor = {a: b for _, a, b in fan}
+    if len(successor) != len(fan) or successor.keys() != set(successor.values()):
+        return None
+    ring = [min(successor)]
+    while len(ring) < len(fan):
+        following = successor[ring[-1]]
+        if following in ring:
+            return None
+        ring.append(following)
+    if successor[ring[-1]] != ring[0] or vertex in ring:
+        return None
+
+    def point(index):
+        if index not in exact:
+            value = vector(vertices[index].tolist())
+            bounded = all(max(q.numerator.bit_length(), q.denominator.bit_length())
+                          <= _FOCUS_CHANNEL_REFINEMENT_COORDINATE_BITS for q in value)
+            exact[index] = value if bounded else None
+        return exact[index]
+
+    centre, *boundary = [point(i) for i in (vertex, *ring)]
+    if centre is None or any(p is None for p in boundary) or len(set(boundary)) != len(boundary):
+        return None
+    if len(ring) == 3:
+        a, b, c = boundary
+        normal = cross(subtract(b, a), subtract(c, a))
+        if not any(normal) or dot(normal, subtract(centre, a)):
+            return None
+        if not all(dot(normal, cross(subtract(y, x), subtract(centre, x))) > 0
+                   for x, y in zip(boundary, boundary[1:] + boundary[:1], strict=True)):
+            return None
+        kind = 'triangle_interior'
+    else:
+        kind = None
+        for offset in (0, 1):
+            a, b, c, d = boundary[offset:] + boundary[:offset]
+            ca, cc = subtract(a, centre), subtract(c, centre)
+            if any(cross(ca, cc)) or dot(ca, cc) >= 0:
+                continue
+            first = cross(subtract(b, a), subtract(c, a))
+            second = cross(subtract(d, c), subtract(a, c))
+            if any(first) and any(second) and (any(cross(first, second)) or dot(first, second) > 0):
+                kind = 'straight_edge'
+                ring = ring[offset:] + ring[:offset]
+                break
+        if kind is None:
+            return None
+    return dict(vertex_index=vertex, kind=kind, ring_vertex_indices=ring,
+                face_source_triangle_indices=[row for row, _, _ in fan])
+
+
+def _reduce_channel_stations(mesh, rows, used, heights, groups, scale, path, stats, check_budget):
+    check_budget('focus_before_channel_section_reduction')
+    report = dict(state='section_limit', raw_station_count=len(groups), retained_station_count=len(groups),
+                  raw_distinct_height_count=sum(map(len, groups)), raw_heights_m=[], retained_heights_m=[],
+                  removed_groups=[], faces_scanned=0, vertices_tested=0)
+    path['section_reduction'] = report
+    face_meter = 'section_reduction_faces_scanned'
+    vertex_meter = 'section_reduction_vertices_tested'
+    stats.setdefault(face_meter, 0)
+    stats.setdefault(vertex_meter, 0)
+    if stats[face_meter] + len(mesh.faces) > _FOCUS_CHANNEL_REFINEMENT_FACE_LIMIT:
+        report['state'] = 'face_limit'
+        return groups
+    group_by_height = {height: group for group, values in enumerate(groups) for height in values}
+    members = [[] for _ in groups]
+    for vertex in used.tolist():
+        group = group_by_height.get(heights[vertex])
+        if group is not None:
+            members[group].append(vertex)
+    stars = {vertex: [] for vertices in members for vertex in vertices}
+    if stats[vertex_meter] + len(stars) > _FOCUS_CHANNEL_REFINEMENT_VERTEX_LIMIT:
+        report['state'] = 'vertex_limit'
+        return groups
+
+    # Include links from the entire object. A sidewall star cannot hide an
+    # extra patch outside its proposed channel component at the same vertex.
+    for offset in range(0, len(mesh.faces), 128):
+        check_budget('focus_channel_section_reduction_faces')
+        block = mesh.faces[offset:offset + 128]
+        report['faces_scanned'] += len(block)
+        stats[face_meter] += len(block)
+        for row, (a, b, c) in enumerate(block.tolist(), offset):
+            for v, x, y in ((a, b, c), (b, c, a), (c, a, b)):
+                if v in stars:
+                    stars[v].append((row, x, y))
+
+    exact, proofs = {}, {}
+    wall_rows = set(rows)
+    for vertex, fan in stars.items():
+        if report['vertices_tested'] % 16 == 0:
+            check_budget('focus_channel_section_reduction_vertices')
+        report['vertices_tested'] += 1
+        stats[vertex_meter] += 1
+        proofs[vertex] = _channel_star_refinement(mesh.vertices, vertex, fan, wall_rows, exact)
+    retained = []
+    for group, vertices in zip(groups, members, strict=True):
+        depth_m = float(scale * np.mean(group))
+        report['raw_heights_m'].append(depth_m)
+        if vertices and all(proofs[vertex] is not None for vertex in vertices):
+            report['removed_groups'].append(dict(height_m=depth_m, proofs=[proofs[vertex] for vertex in vertices]))
+        else:
+            retained.append(group)
+            report['retained_heights_m'].append(depth_m)
+    report['retained_station_count'] = len(retained)
+    if not retained:
+        report['state'] = 'no_interior_station'
+    elif len(retained) <= _FOCUS_CHANNEL_SECTION_LIMIT:
+        report['state'] = 'reduced'
+    check_budget('focus_after_channel_section_reduction')
+    return retained
+
+
 def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, side_inputs):
     """Propose sight lines by clipping both mouths and every admitted interior cut."""
     triangles = mesh.faces[rows]
@@ -986,6 +1106,10 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, 
                 groups[-1].append(height)
             else:
                 groups.append([height])
+    # Only the existing section overflow can pay for an exact refinement
+    # proof. Geometry and the original face order stay intact for each cut.
+    if len(groups) > _FOCUS_CHANNEL_SECTION_LIMIT:
+        groups = _reduce_channel_stations(mesh, rows, used, heights, groups, scale, path, stats, check_budget)
     if not groups or len(groups) > _FOCUS_CHANNEL_SECTION_LIMIT:
         path['state'] = 'section_limit' if groups else 'no_interior_station'
         return []
