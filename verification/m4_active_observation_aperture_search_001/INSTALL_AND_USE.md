@@ -1,0 +1,57 @@
+# 安装和使用主动观察候选
+
+候选提供独立 Python wheel，本轮在 Windows 验证。建议在新的虚拟环境安装，已有项目可以继续使用原来的桌面安装。需要能访问当前 Blender 场景的本机 BlenderMCP 连接，以及可以写入的独立状态目录。
+
+## 安装与启动
+
+在 PowerShell 中按实际 wheel 所在位置填写路径。Python 依赖为 NumPy 2.0+ 和 Pillow 10.0+。
+
+~~~powershell
+py -m venv .venv-m4
+$hePython = '.\.venv-m4\Scripts\python.exe'
+& $hePython -m pip install 'C:\path\to\human_eye_spatial_plugin-9.7.2+m4activeobservationaperturesearch001-py3-none-any.whl'
+& $hePython -c "import human_eye_plugin; from pathlib import Path; print(Path(human_eye_plugin.__file__).resolve().parent.parent)"
+~~~
+
+把最后一条输出填入配置的 `project_root`。它必须包含受信的 `human_eye_plugin/blender_host.py`。使用自己的本机 BlenderMCP 端口，并将此配置保存在独立可写目录。
+
+~~~json
+{
+  "schema_version": "1.0",
+  "enabled": true,
+  "observe_on_prompt": false,
+  "project_root": "C:/path/to/.venv-m4/Lib/site-packages",
+  "state_file": "m4-state.json",
+  "audit_file": "m4-audit.jsonl",
+  "blender": {"host": "127.0.0.1", "port": 9876, "timeout_s": 10}
+}
+~~~
+
+在 MCP 客户端，把程序指向 `.venv-m4\Scripts\human-eye-mcp-server.exe`，参数为 `--config` 和上面文件的绝对路径。标准输入输出是 MCP JSON-RPC。客户端先执行 `initialize` 和 `tools/list`，再调用 `human_eye_scene_observe`。标准生产配置使用下面的公开参数。
+
+## 发现、定焦与取证
+
+下面表格给出工具 `arguments.query` 的写法。先用目录查找对象，再从当前回包取对象 ID 或唯一名称。例子中的目标、参照、面号和法向都应换成当前场景和任务的实际值。对象选择器只填 `id` 或 `name` 之一。
+
+| 目标 | query 中的参数 |
+| --- | --- |
+| 概览 | `{"mode":"active_observation"}` |
+| 目录发现 | `{"mode":"directory"}`，工具顶层用 `include_image:false`。适用于概览没有支持矩形区域的场景 |
+| 自动定焦 | `{"mode":"active_observation","objects":[{"id":"TARGET"}],"focus":"auto"}` |
+| 指定源面或法向 | 相同对象和模式，`"focus":{"source_triangle_index":0}` 或 `"focus":{"normal_world":[0,0,1]}` |
+| 含参照的任务区域 | 相同对象和模式，`"focus":{"task_region":{"reference":{"id":"REFERENCE"}}}`。可选 `world_box_m` 使用世界米，选取三个顶点全在闭盒内的三角 |
+| 整件最近表面定焦 | 相同对象和模式，`"focus":{"task_region":{"reference":{"id":"REFERENCE"},"relation":"nearest_surface"}}` |
+
+用 `include_image:false` 只读事实。需要检查详细归属或计量时使用 `response_detail:"full"`。观察结果的 `facts.focus` 记录范围、源面和当帧采样，最近表面模式还返回有序距离与点对。实际是否有图以原 MCP 图块和 `frames` 为准。定焦 `complete` 表示达到了当帧目标源面证据阈值；完整表面可见性由它自己的字段给出。预算用完或证据不足时，应保留 `unknown` 和返回原因。
+
+本机从与 `facts.focus.sample.image_ref` 相配的帧取 `image_path` 和 `image_sha256`，保持状态目录时，用原路径可在会话关闭后复读 PNG。原生 `image_ref` 用于关联同一回包的图像与证据；标准目录没有通用的按图像引用读取工具。几何选区的 `region_ref` 有当前捕获约束，只能交给声明接收它的几何入口。更换场景或捕获代后，先用当前观测重新发现和确认来源。
+
+
+
+目录负责列出当前对象和 ID。普通装配由调用方根据任务指定目标和参照，可依据当前返回的尺寸、位置等信息。定焦需要补看时，插件决定第二个视角。
+
+## 从遮挡轮廓寻找视角
+
+发生遮挡时，插件先按当前求值网格的共边连通分量验证外轮廓和内孔。独立的连通索引最多访问 8,192 个原面，精确检验仍限 2,048 面。按原合同最多构图两次、追加 64 个局部探点。用于角度提案的辅助面不成为图片归属。原图、深度和当前源三角来自完整显示场景。拓扑或工作量无法证明时，可见性按实际取得的证据返回。
+
+调用方根据目录和任务选定目标、参照及关系类型，主动观察决定如何取景。此入口的图像证据可能只覆盖目标的一部分，请按随图返回的范围判读。
