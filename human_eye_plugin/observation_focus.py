@@ -33,6 +33,7 @@ _FOCUS_PROBE_FACE_LIMIT = 16_384
 _FOCUS_PROBE_VERTEX_LIMIT = 65_536
 _FOCUS_TILT_LAYERS = ((22.5, "TILT_SHALLOW"), (67.5, "TILT_STEEP"))
 _FOCUS_APERTURE_FACE_LIMIT = 4096
+_FOCUS_PROPOSAL_SCOPE_GUARD_BITS = 40
 _FOCUS_APERTURE_EDGE_LIMIT = 512
 _FOCUS_APERTURE_LOOP_LIMIT = 32
 _FOCUS_APERTURE_VIEW_LIMIT = 16
@@ -2574,7 +2575,75 @@ def _probe_rectangular_channel(prepared, normal, poses, world_bounds, inputs, th
     return votes, stats
 
 
-def _focus_second_view(prepared, normal, display, work, stages, check_budget):
+def _focus_proposal_scope(prepared, normal, mask, bounds, face_count, reference_index, check_budget):
+    """Keep every box that could meet a forward ray from the current source."""
+    started = time.perf_counter_ns()
+    check_budget('focus_before_proposal_scope')
+    scope = dict(schema='directed-focus-forward-proposal-geometry-v1',
+                 binding={key: prepared.binding[key] for key in ('document_epoch', 'capture_state', 'scene_revision',
+                                                                  'ordered_geometry_sha256', 'display_identity')},
+                 target_object_index=prepared.object_index, reference_object_index=reference_index,
+                 source_triangle_indices=list(prepared.source_triangle_indices),
+                 roundoff_guard_bits=_FOCUS_PROPOSAL_SCOPE_GUARD_BITS, face_limit=_FOCUS_APERTURE_FACE_LIMIT,
+                 displayed_face_count=face_count, proposal_face_count=face_count, objects=[])
+    scope['binding']['region_id'] = prepared.region_ref['region_id']
+    projection = None
+    try:
+        direction = vector(normal)
+        if not any(direction):
+            raise ValueError('zero_proposal_normal')
+        vertices = prepared.region_mesh.vertices
+        with np.errstate(over='raise', invalid='raise'):
+            anchor = vector(((vertices / len(vertices)).sum(axis=0)).tolist())
+        origins = (*map(vector, vertices.tolist()), anchor)
+        lower = min(dot(direction, point) for point in origins)
+        scale = max(Fraction(1), *(abs(value) for point in origins for value in point))
+        _side_channel_check_coordinates((*origins, direction, (lower, scale)))
+        projection = direction
+        normal_scale = sum(map(abs, direction))
+        scope.update(normal_world_exact=list(map(str, direction)), nominal_anchor_world_m_exact=list(map(str, anchor)),
+                     target_lower_projection_exact=str(lower))
+    except (ArithmeticError, ValueError, _SideChannelLimit):
+        pass
+
+    proposal_mask = list(mask)
+    for index, (mesh, visible, corners) in enumerate(zip(prepared.meshes, mask, bounds, strict=True)):
+        check_budget('focus_proposal_scope_object')
+        row = dict(object_index=index, face_count=len(mesh.faces), state='uncertain')
+        scope['objects'].append(row)
+        if not visible:
+            row['state'] = 'hidden'
+        elif index == prepared.object_index:
+            row['state'] = 'task_target'
+        elif index == reference_index:
+            row['state'] = 'task_reference'
+        elif projection is not None:
+            try:
+                low, high = map(vector, corners)
+                if any(a > b for a, b in zip(low, high, strict=True)):
+                    continue
+                upper = sum(n * (b if n >= 0 else a) for n, a, b in zip(projection, low, high, strict=True))
+                bound_scale = max(scale, *map(abs, low), *map(abs, high))
+                guard = bound_scale * normal_scale / (1 << _FOCUS_PROPOSAL_SCOPE_GUARD_BITS)
+                _side_channel_check_coordinates((low, high, (upper, guard)))
+            except (ArithmeticError, ValueError, _SideChannelLimit):
+                continue
+            # Every permitted proposal ray runs forward. A strictly rear
+            # box cannot contain its aperture; keep the exact display mask
+            # for camera fitting, every depth check, and final rendering.
+            row.update(upper_projection_exact=str(upper), roundoff_guard_exact=str(guard), state='retained')
+            if upper + guard < lower:
+                row['state'] = 'strictly_behind'
+                proposal_mask[index] = False
+                scope['proposal_face_count'] -= len(mesh.faces)
+    check_budget('focus_after_proposal_scope')
+    scope['state'] = ('uncertain_target' if projection is None else 'filtered'
+                      if scope['proposal_face_count'] < face_count else 'no_strictly_behind_objects')
+    scope.update(_interval(started))
+    return tuple(proposal_mask), scope
+
+
+def _focus_second_view(prepared, normal, display, work, stages, check_budget, *, reference_index):
     started = time.perf_counter_ns()
     check_budget('focus_before_side_probe')
     scene = prepared.cameras['views'][0]
@@ -2602,6 +2671,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                   paths=[], candidates={})
     side_channel = None
     rectangular_channel = None
+    proposal_scope = None
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -2649,7 +2719,14 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 if tilt_state == 'sampled' and not any(votes.values()):
                     proposal_started = time.perf_counter_ns()
                     check_budget('focus_before_aperture_proposal')
-                    apertures = _focus_aperture_directions(prepared, normal, mask, poses, face_count,
+                    proposal_mask, proposal_face_count = mask, face_count
+                    if face_count > _FOCUS_APERTURE_FACE_LIMIT:
+                        proposal_mask, proposal_scope = _focus_proposal_scope(
+                            prepared, normal, mask, bounds, face_count, reference_index, check_budget)
+                        proposal_face_count = proposal_scope['proposal_face_count']
+                        work.update(focus_proposal_scope_input_faces=face_count,
+                                    focus_proposal_scope_eligible_faces=proposal_face_count)
+                    apertures = _focus_aperture_directions(prepared, normal, proposal_mask, poses, proposal_face_count,
                                                          aperture, check_budget)
                     aperture['proposal_ns'] = time.perf_counter_ns() - proposal_started
                     aperture['proposed_directions'] = len(apertures)
@@ -2672,7 +2749,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                         aperture['probe_ns'] = time.perf_counter_ns() - probe_started
                     if aperture['state'] in ('sampled', 'no_supported_opening') and not any(votes.values()):
                         channels = []
-                        votes.update(_probe_thick_aperture(prepared, normal, mask, poses, face_count,
+                        votes.update(_probe_thick_aperture(prepared, normal, proposal_mask, poses, proposal_face_count,
                                                           bounds, thick, probe, check_budget, channels=channels))
                         if thick['state'] == 'sampled' and not any(votes.values()):
                             side_inputs = []
@@ -2762,7 +2839,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 work.update(focus_foreground_feedback_samples=foreground['feedback_samples'],
                             focus_foreground_feedback_faces=foreground['faces_checked'],
                             focus_foreground_feedback_span_checks=foreground['span_checks'])
-    return alternative, retry_normal
+    return alternative, retry_normal, proposal_scope
 
 
 @dataclass
@@ -2789,6 +2866,7 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
     work = dict(raster_attempts=0, raster_completed=0, PNG_bytes=0, NPZ_bytes=0, array_payload_bytes=0,
                 local_verified_images=0, temporary_encoded_archive_bytes=0)
     stages = {}
+    proposal_scope = None
     task_region = focus.get('task_region') if isinstance(focus, dict) else None
     nearest = task_region is not None and task_region.get('relation') == 'nearest_surface'
     if nearest:
@@ -2871,7 +2949,9 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
             check_budget('focus_before_view')
             frame_source = prepared
             if nearest and name == 'FOCUS' and type(state.attempted.get('SCENE')) is int:
-                side, retry_normal = _focus_second_view(prepared, state.normal, display, work, stages, check_budget)
+                side, retry_normal, proposal_scope = _focus_second_view(
+                    prepared, state.normal, display, work, stages, check_budget,
+                    reference_index=task['reference']['object_index'])
                 if side is None and not retry_normal:
                     break
                 if side is not None:
@@ -2925,11 +3005,16 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
     response_binding['display_identity'] = display['identity']
     if frame is not None:
         response_binding.update(camera_identity=frame['candidate_identity'], binding_sha256=frame['host_binding_sha256'])
-    return dict(result_kind='active_observation', observation_status='directed_focus',
+    result = dict(result_kind='active_observation', observation_status='directed_focus',
                 status={'sample_target_met': 'complete', 'image_not_requested': 'predicted'}.get(reason, 'unknown'),
                 binding=response_binding, facts={'focus': facts}, work=work, stages=stages,
                 frames=[frame] if frame is not None else [], constructed_frames=state.verified if include_image else [],
                 read_only=True, execution_authority=False)
+    if proposal_scope is not None:
+        # Kept in the producer receipt; the public projection uses its
+        # existing diagnostic field allowlist.
+        result['focus_proposal_geometry'] = proposal_scope
+    return result
 
 
 def _validate_nearest_surface_focus(focus, binding):
