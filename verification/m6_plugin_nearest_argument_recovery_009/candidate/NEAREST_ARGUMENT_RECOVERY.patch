@@ -1,0 +1,65 @@
+--- a/human_eye_plugin/live_spatial_mcp.py
++++ b/human_eye_plugin/live_spatial_mcp.py
+@@ -2407,6 +2407,35 @@
+         audit['elapsed_ns'] = audit['closed_ns'] - started
+ 
+ 
++def _nearest_argument_correction(arguments):
++    """Offer a valid named selector for the isolated nested focal_id error."""
++    if type(arguments) is not dict or arguments.get('include_image') is not False:
++        return None
++    query = arguments.get('query')
++    if (type(query) is not dict or query.keys() != {'mode', 'focal_id'}
++            or query['mode'] != 'surface_nearest' or 'focal_id' in arguments):
++        return None
++    selector = {'name': query['focal_id']}
++    if 'session_id' in arguments:
++        tool = 'human_eye_scene_observe'
++        corrected = {**arguments, 'query': {'mode': 'surface_nearest', 'objects': [selector]}}
++        message = ('If the value is a display name, send by_name to keep the same session. '
++                   'For an internal object ID, use top-level focal_id with query containing only mode: surface_nearest.')
++    else:
++        # Nearest results always use the full response regardless of detail.
++        if arguments.keys() - {'query', 'include_image', 'response_detail'}:
++            return None
++        tool = 'human_eye_surface_nearest'
++        corrected = {'target': selector}
++        message = ('If the value is a display name, send by_name using the service default session. '
++                   'For an internal object ID, call the short tool with target.id.')
++    try:
++        _validate_arguments(tool, corrected)
++    except ValueError:
++        return None
++    return {'message': message, 'by_name': {'name': tool, 'arguments': corrected}}
++
++
+ def _pair_distance_display(value, query):
+     """Add millimetres only to a bound, named, ordinary pair measurement."""
+     if (value.get('result_kind') != 'task_query' or value.get('unit') != 'm'
+@@ -2636,10 +2665,16 @@
+         describe = getattr(self.service, 'request_error_fields', None)
+         return describe(error) if callable(describe) else {}
+ 
+-    def _error_result(self, exc):
++    def _error_result(self, exc, *, tool_name=None, arguments=None):
+         metadata = {'status': 'error', 'error': str(exc),
+             'tool_outcome': 'unknown', 'automatic_retry': False,
+             **self.request_error_fields(exc)}
++        if (not self.spatial_task_only and tool_name == 'human_eye_scene_observe'
++                and type(exc) is ValueError
++                and str(exc) == 'surface_nearest query accepts only mode and optionally one object selector'):
++            correction = _nearest_argument_correction(arguments)
++            if correction is not None:
++                metadata['correction'] = correction
+         from .live_service import StateBindingError, RequestBudgetError
+         if isinstance(exc, (StateBindingError, RequestBudgetError)):
+             metadata.update(exc.to_error_fields())
+@@ -2846,7 +2881,7 @@
+                 result = self._call_tool(params["name"], params.get("arguments", {}),
+                                          mcp_request_id=request_id)
+             except Exception as exc:
+-                result = self._error_result(exc)
++                result = self._error_result(exc, tool_name=params['name'], arguments=params.get('arguments', {}))
+         else:
+             return _rpc_error(request_id, -32601, f"Method not found: {method}")
+         return {"jsonrpc": "2.0", "id": request_id, "result": result}
