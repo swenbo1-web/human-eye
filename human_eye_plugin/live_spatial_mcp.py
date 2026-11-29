@@ -2304,6 +2304,10 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         if value.get('observation_status') == 'directed_focus':
             from .observation_focus import validate_focus_delivery
             validate_focus_delivery(value, frames)
+            for stage_key in ('stages', 'generation_stages'):
+                selection = metadata.get(stage_key, {}).get('focus_view_direction_selection', {})
+                rectangular = selection.get('rectangular_channel', {})
+                rectangular.pop('localized_probe', None)
         if source_region:
             _validate_source_region_projection(value)
         else:

@@ -1,8 +1,10 @@
 """Observe a current source triangle or task region with at most one corrective view."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from fractions import Fraction
+from heapq import heappop, heappush
 import json
 import math
 import time
@@ -14,7 +16,7 @@ from .active_observation import (
 )
 from .active_observation_host import CAMERA_DIRECTIONS
 from .active_observation_images import _meshes_from_objects
-from .attention_raster import _SPARSE_GRID_SIZE, select_sparse_attention_view
+from .attention_raster import _SPARSE_GRID_SIZE, sample_attention_pixels, select_sparse_attention_view
 from .blender_host import BlenderHostError, _observation_target_cameras
 from .query_policy import MAX_SOURCE_REGION_TRIANGLES, validate_source_region_query
 from .source_region import (
@@ -55,6 +57,9 @@ _FOCUS_RECTANGULAR_CHANNEL_FACE_LIMIT = 512
 _FOCUS_RECTANGULAR_PARTIAL_CONSTRAINT_LIMIT = 2048
 _FOCUS_RECTANGULAR_PARTIAL_VERTEX_LIMIT = 64
 _FOCUS_RECTANGULAR_PARTIAL_VERTEX_VISIT_LIMIT = 8192
+_FOCUS_LOCALIZED_SAMPLE_LIMIT = 64
+_FOCUS_LOCALIZED_VIEW_LIMIT = 4
+_FOCUS_LOCALIZED_SCANLINE_LIMIT = 2048
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -1692,6 +1697,8 @@ class _RectangularWindow:
     target_depth: Fraction
     depths: tuple
     slopes: tuple
+    limits: tuple = ()
+    source_local: tuple = ()
 
 
 def _rectangular_wall_strip(faces, layers, path, stats, check_budget):
@@ -1907,7 +1914,7 @@ def _rectangular_channel_window(mesh, first, second, rows, target_vertices, path
             return None
         anchor, depth, slopes = partial
         path['state'] = 'partial_slope_window'
-        return _RectangularWindow(basis, dual, anchor, depth, tuple(depths), slopes)
+        return _RectangularWindow(basis, dual, anchor, depth, tuple(depths), slopes, tuple(limits), tuple(target_local))
     centroid = tuple(sum(axis) / 3 for axis in zip(*target, strict=True))
     path['state'] = 'slope_window'
     return _RectangularWindow(basis, dual, centroid, local(centroid)[2], tuple(depths), tuple(slopes))
@@ -1927,7 +1934,179 @@ def _rectangular_camera_evidence(window, direction):
                 near_point_world_m=points[0], far_point_world_m=points[-1], section_points_world_m=points[1:-1])
 
 
-def _probe_rectangular_channel(prepared, normal, poses, world_bounds, inputs, throat_paths, remaining, probe,
+def _localized_patch_polygon(window, pose, vertices, slopes, check_budget):
+    """Project only the source subset exposed by this actual candidate direction."""
+    patch = ((Fraction(0), Fraction(0)), (Fraction(1), Fraction(0)), (Fraction(0), Fraction(1)))
+    for depth, limits in zip(window.depths, window.limits, strict=True):
+        check_budget('focus_localized_probe_support')
+        for axis, slope in enumerate(slopes):
+            at_layer = [p[axis] + (depth - p[2]) * slope for p in window.source_local]
+            for bound, side in ((limits[2 * axis], 1), (limits[2 * axis + 1], -1)):
+                a, b, c = (side * (q - bound) for q in at_layer)
+                if min(a, b, c) >= 0:
+                    continue
+                patch = tuple(dict.fromkeys(clip_halfspace(patch, tuple(
+                    a + (b - a) * x + (c - a) * y for x, y in patch))))
+                if len(patch) > _FOCUS_RECTANGULAR_PARTIAL_VERTEX_LIMIT or signed_area(patch) <= 0:
+                    return ()
+                _side_channel_check_coordinates(patch)
+    view, projection = (tuple(tuple(map(Fraction, row)) for row in pose[name][:3])
+                        for name in ('view_matrix', 'projection_matrix'))
+    size = pose['size_px'][0]
+    corners = []
+    for vertex in vertices.tolist():
+        p = vector(vertex)
+        camera = tuple(dot(p, row[:3]) + row[3] for row in view)
+        x, y = (dot(camera, row[:3]) + row[3] for row in projection[:2])
+        corners.append(((x + 1) * (size - 1) / 2, (1 - y) * (size - 1) / 2))
+    polygon = tuple(tuple(a + (b - a) * x + (c - a) * y for a, b, c in zip(*corners, strict=True))
+                    for x, y in patch)
+    _side_channel_check_coordinates(polygon)
+    return polygon if signed_area(polygon) else ()
+
+
+def _localized_pixel_spans(polygon, size, stats, check_budget):
+    """Find eligible integer-centre spans without materializing any image-sized grid."""
+    if not polygon:
+        return []
+    ymin, ymax = min(p[1] for p in polygon), max(p[1] for p in polygon)
+    first, last = max(0, math.floor(ymin - Fraction(1, 2)) + 1), min(size - 1, math.ceil(ymax - Fraction(1, 2)) - 1)
+    grid = tuple((2 * i + 1) * size // (2 * _SPARSE_GRID_SIZE) for i in range(_SPARSE_GRID_SIZE))
+    spans = []
+    for row in range(first, last + 1):
+        if stats['scanlines_checked'] % 16 == 0:
+            check_budget('focus_localized_probe_scanlines')
+        if stats['scanlines_checked'] >= _FOCUS_LOCALIZED_SCANLINE_LIMIT:
+            raise _SideChannelLimit('scanline_limit')
+        stats['scanlines_checked'] += 1
+        y = Fraction(2 * row + 1, 2)
+        intersections = [x0 + (x1 - x0) * (y - y0) / (y1 - y0)
+                         for (x0, y0), (x1, y1) in _side_channel_sides(polygon)
+                         if y0 != y1 and min(y0, y1) <= y <= max(y0, y1)]
+        if not intersections:
+            continue
+        left = max(0, math.floor(min(intersections) - Fraction(1, 2)) + 1)
+        right = min(size - 1, math.ceil(max(intersections) - Fraction(1, 2)) - 1)
+        if row in grid:
+            for column in grid:
+                if left <= column <= right:
+                    if left < column:
+                        spans.append((row, left, column - 1))
+                    left = column + 1
+        if left <= right:
+            spans.append((row, left, right))
+    return spans
+
+
+def _localized_pixel_order(spans, count):
+    """Visit widely separated parts of the patch first, with no repeated addresses."""
+    ends = []
+    for _, first, last in spans:
+        ends.append((ends[-1] if ends else 0) + last - first + 1)
+    pending = [(-ends[-1], 0, ends[-1])]
+    positions = []
+    while pending and len(positions) < count:
+        _, low, high = heappop(pending)
+        rank = (low + high) // 2
+        i = bisect_right(ends, rank)
+        row, left, right = spans[i]
+        offset = rank - (ends[i - 1] if i else 0)
+        # A cyclic row offset avoids anchoring every rank at the same column
+        # when a rectangular strip spans many equal-width rows.
+        positions.append((row, left + (offset + row) % (right - left + 1)))
+        for a, b in ((low, rank), (rank + 1, high)):
+            if a < b:
+                heappush(pending, (a - b, a, b))
+    return positions
+
+
+def _localized_sample_batch(prepared, mask, camera, pixels, record, stats, check_budget):
+    check_budget('focus_localized_probe_samples')
+    stats['samples_checked'] += len(pixels)
+    started = time.perf_counter_ns()
+    try:
+        winners = sample_attention_pixels(prepared.meshes, camera, object_mask=mask, pixels=pixels,
+                                          check_budget=check_budget)
+    except FloatingPointError:
+        winners = None
+    stats['sample_ns'] += time.perf_counter_ns() - started
+    if winners is None:
+        record['state'] = 'sampler_unavailable'
+        record['samples'].extend(dict(row=row, column=col, status='unverified') for row, col in pixels)
+        return
+    source, = prepared.source_triangle_indices
+    for (row, col), winner in zip(pixels, winners, strict=True):
+        owner, face, depth = winner if winner is not None else (None, None, None)
+        hit = owner == prepared.object_index and face == source
+        record['hits'] += int(hit)
+        record['samples'].append(dict(row=row, column=col, owner_object_index=owner,
+                                      owner_source_triangle_index=face, depth_m=depth, target_hit=hit))
+
+
+def _probe_localized_partial(prepared, mask, cameras, pending, rectangular, uniform_votes, check_budget):
+    started = time.perf_counter_ns()
+    check_budget('focus_before_localized_probes')
+    stats = dict(state='insufficient', sample_limit=_FOCUS_LOCALIZED_SAMPLE_LIMIT,
+                 minimum_hits=_MIN_SURFACE_PIXELS, samples_checked=0, scanlines_checked=0,
+                 selected_candidate=None, candidates={},
+                 uniform_poses={camera['name']: camera for camera in cameras}, uniform_votes=uniform_votes.copy(),
+                 setup_ns=0, sample_ns=0, elapsed_ns=0)
+    rectangular['localized_probe'] = stats
+    trials = []
+    for camera in cameras:
+        name = camera['name']
+        window, _ = pending[name]
+        if not window.limits:
+            continue
+        if len(stats['candidates']) == _FOCUS_LOCALIZED_VIEW_LIMIT:
+            break
+        record = dict(pose=camera, projected_support_xy_px_exact=[], eligible_pixel_centres=0,
+                      samples=[], hits=0, state='unavailable')
+        stats['candidates'][name] = record
+        slopes = tuple(map(Fraction, rectangular['candidates'][name]['checked_camera_slopes_exact']))
+        try:
+            polygon = _localized_patch_polygon(window, camera, prepared.region_mesh.vertices, slopes, check_budget)
+            if not polygon:
+                continue
+            record['projected_support_xy_px_exact'] = [list(map(str, p)) for p in polygon]
+            spans = _localized_pixel_spans(polygon, camera['size_px'][0], stats, check_budget)
+        except _SideChannelLimit as error:
+            record['state'] = str(error)
+            continue
+        count = sum(right - left + 1 for _, left, right in spans)
+        record['eligible_pixel_centres'] = count
+        record['state'] = 'too_few_support_centres'
+        if count >= _MIN_SURFACE_PIXELS:
+            record['state'] = 'ready'
+            trials.append((camera, _localized_pixel_order(spans, _FOCUS_LOCALIZED_SAMPLE_LIMIT), record))
+    stats['setup_ns'] = time.perf_counter_ns() - started
+    # Give each viable pose one threshold-sized batch before spending the
+    # remaining allowance on a pose with the strongest partial support.
+    queued = [(camera, pixels, record, _MIN_SURFACE_PIXELS) for camera, pixels, record in trials]
+    for first_round in (True, False):
+        if not first_round:
+            queued = [(camera, pixels, record, _FOCUS_LOCALIZED_SAMPLE_LIMIT)
+                      for camera, pixels, record in sorted(trials, key=lambda row: -row[2]['hits'])]
+        for camera, pixels, record, count in queued:
+            already = len(record['samples'])
+            remaining = min(count, _FOCUS_LOCALIZED_SAMPLE_LIMIT - stats['samples_checked'], len(pixels) - already)
+            if record['state'] == 'sampler_unavailable' or record['hits'] + remaining < _MIN_SURFACE_PIXELS:
+                continue
+            _localized_sample_batch(prepared, mask, camera, pixels[already:already + remaining], record, stats,
+                                    check_budget)
+            if record['hits'] >= _MIN_SURFACE_PIXELS:
+                stats['selected_candidate'] = camera['name']
+                stats['state'] = record['state'] = 'matched'
+                break
+        if stats['selected_candidate'] is not None:
+            break
+    if not trials:
+        stats['state'] = 'no_eligible_centres'
+    check_budget('focus_after_localized_probes')
+    stats['elapsed_ns'] = time.perf_counter_ns() - started
+
+
+def _probe_rectangular_channel(prepared, normal, poses, world_bounds, inputs, throat_paths, remaining, probe, mask,
                                check_budget):
     started = time.perf_counter_ns()
     stats = dict(state='no_supported_direction', paths=[], candidates={}, wall_faces_admitted=0,
@@ -2006,6 +2185,9 @@ def _probe_rectangular_channel(prepared, normal, poses, world_bounds, inputs, th
     stats['probe_ns'] = time.perf_counter_ns() - started
     stats['probe_views'] = len(votes)
     stats['probe_samples'] = len(votes) * _SPARSE_GRID_SIZE ** 2
+    if (ready and len(votes) == len(ready) and not any(votes.values())
+            and len(prepared.source_triangle_indices) == 1 and any(pending[p['name']][0].limits for p in ready)):
+        _probe_localized_partial(prepared, mask, ready, pending, stats, votes, check_budget)
     return votes, stats
 
 
@@ -2129,17 +2311,22 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                                          ('sampled', 'no_open_block', 'no_supported_direction'))):
                                 rectangle_votes, rectangular_channel = _probe_rectangular_channel(
                                     prepared, normal, poses, bounds, rectangular_inputs, throat['paths'],
-                                    remaining, probe, check_budget)
+                                    remaining, probe, mask, check_budget)
                                 votes.update(rectangle_votes)
             elif any(votes.values()):
                 tilt_state = 'baseline_supported'
             else:
                 tilt_state = 'baseline_incomplete'
-            if 'NORMAL' in votes:
+            local_choice = (rectangular_channel or {}).get('localized_probe', {}).get('selected_candidate')
+            if local_choice is not None:
+                chosen = local_choice
+            elif 'NORMAL' in votes:
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                if chosen.startswith('RECTANGULAR_CHANNEL_'):
+                if local_choice is not None:
+                    reason = 'rectangular_channel_localized_probe_ahead'
+                elif chosen.startswith('RECTANGULAR_CHANNEL_'):
                     reason = 'rectangular_channel_probe_ahead'
                 elif chosen.startswith('SIDE_CHANNEL_'):
                     reason = 'side_channel_probe_ahead'
@@ -2182,6 +2369,11 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
         stages['focus_view_direction_selection']['rectangular_channel'] = rectangular_channel
         work.update(focus_rectangular_channel_probe_views=rectangular_channel['probe_views'],
                     focus_rectangular_channel_probe_samples=rectangular_channel['probe_samples'])
+        localized = rectangular_channel.get('localized_probe')
+        if localized is not None:
+            work.update(focus_localized_probe_samples=localized['samples_checked'],
+                        focus_localized_probe_hits=sum(row['hits'] for row in localized['candidates'].values()),
+                        focus_total_probe_samples=work['focus_view_probe_samples'] + localized['samples_checked'])
     return alternative, retry_normal
 
 
