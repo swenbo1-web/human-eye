@@ -1,0 +1,146 @@
+--- a/human_eye_plugin/blender_host.py
++++ b/human_eye_plugin/blender_host.py
+@@ -44,6 +44,16 @@
+ 
+ class BlenderHostError(ValueError):
+     """The Blender scene or requested operation exceeds the host contract."""
++
++
++def _nearest_name_in_remote_error(error, focal_id):
++    """Return the request-bound spelling from the fixed read-only refusal."""
++    if (type(error) is dict and error.keys() == {'type', 'message', 'mutation_uncertain', 'nearest_name'}
++            and error['type'] == 'BlenderHostError' and error['message'] == 'acquisition_object_coverage'
++            and error['mutation_uncertain'] is False and type(focal_id) is str
++            and type(error['nearest_name']) is str and error['nearest_name'] == focal_id):
++        return focal_id
++    return None
+ 
+ 
+ class EpisodePrewriteRefused(BlenderHostError):
+@@ -1901,8 +1911,15 @@
+                 if len(matches) != 1:
+                     raise BlenderHostError('acquisition_selector_ambiguous')
+                 focal_id = matches[0]
+-            if len(set(ids)) != len(ids) or focal_id not in ids or len(ids) < 2:
++            if len(set(ids)) != len(ids) or len(ids) < 2:
+                 raise BlenderHostError('acquisition_object_coverage')
++            if focal_id not in ids:
++                error = BlenderHostError('acquisition_object_coverage')
++                if (selector is None and focal_id.strip()
++                        and sum(obj.name == focal_id for obj in objects) == 1
++                        and time.perf_counter_ns() < deadline_ns):
++                    error.nearest_name = focal_id
++                raise error
+             resident=self._sync_residency(graph,scale)
+             nearest_key=_digest(['nearest',focal_id])
+             cached=self._residency.nearest.get(nearest_key) if resident else None
+--- a/human_eye_plugin/blender_mcp_host.py
++++ b/human_eye_plugin/blender_mcp_host.py
+@@ -33,7 +33,8 @@
+ 
+ from .blender_process import (HostRemoteError, HostTransportError, NATIVE_OBSERVATION_PROTOCOL,
+     _validate_native_observation_capabilities, _validate_native_observation_request, _validate_arm_twist_report)
+-from .blender_host import PREWRITE_REFUSAL_PROTOCOL, validate_prewrite_refusal
++from .blender_host import (PREWRITE_REFUSAL_PROTOCOL, _nearest_name_in_remote_error,
++    validate_prewrite_refusal)
+ from .scene_residency import SceneDeltaDecoder
+ 
+ 
+@@ -641,6 +642,9 @@
+             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
+             'except Exception as _exc:',
+             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply'}}",
++            "    if _request['command'] == 'capture_nearest_candidates':",
++            "        _name = getattr(_exc, 'nearest_name', None)",
++            "        if _name is not None: _envelope['error']['nearest_name'] = _name",
+             'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
+         ]
+         return '\n'.join(lines)
+@@ -731,7 +735,11 @@
+                     raise ValueError("BlenderMCP host response identity or protocol does not match")
+                 if "error" in response:
+                     error = response["error"]
+-                    if (not isinstance(error, dict) or set(error) != {"type", "message", "mutation_uncertain"}
++                    fields = {"type", "message", "mutation_uncertain"}
++                    if (command == 'capture_nearest_candidates' and params.get('selector') is None
++                            and _nearest_name_in_remote_error(error, params.get('focal_id')) is not None):
++                        fields.add('nearest_name')
++                    if (not isinstance(error, dict) or set(error) != fields
+                             or not isinstance(error["type"], str) or not isinstance(error["message"], str)
+                             or type(error["mutation_uncertain"]) is not bool):
+                         raise ValueError("BlenderMCP host error envelope is invalid")
+--- a/human_eye_plugin/blender_worker.py
++++ b/human_eye_plugin/blender_worker.py
+@@ -325,11 +325,16 @@
+                     mutation_receipt={'schema':'arm-axial-execution-result-v1','event_id':result['event_id'],
+                         'status':'execution_uncertain','reason':'worker_result_delivery_failed',
+                         'executed':executed,'setter_attempts':attempts,'setter_returns':returns,'task_succeeded':False}
+-            _emit({"id": request_id, "error": {"type": type(exc).__name__, "message": str(exc)[:2000],
+-                                                 "mutation_uncertain": uncertain,
+-                                                 **({'mutation_receipt':mutation_receipt} if mutation_receipt is not None else {}),
+-                                                 **({'known_preentry_refusal': True, 'executed': False}
+-                                                    if known_episode_refusal else {})}})
++            error = {"type": type(exc).__name__, "message": str(exc)[:2000], "mutation_uncertain": uncertain}
++            if mutation_receipt is not None:
++                error['mutation_receipt'] = mutation_receipt
++            if known_episode_refusal:
++                error.update(known_preentry_refusal=True, executed=False)
++            if command == 'capture_nearest_candidates':
++                name = getattr(exc, 'nearest_name', None)
++                if name is not None:
++                    error['nearest_name'] = name
++            _emit({"id": request_id, "error": error})
+             if uncertain:
+                 break
+ 
+--- a/human_eye_plugin/live_spatial_mcp.py
++++ b/human_eye_plugin/live_spatial_mcp.py
+@@ -2636,7 +2636,7 @@
+         describe = getattr(self.service, 'request_error_fields', None)
+         return describe(error) if callable(describe) else {}
+ 
+-    def _error_result(self, exc):
++    def _error_result(self, exc, *, tool_name=None, arguments=None):
+         metadata = {'status': 'error', 'error': str(exc),
+             'tool_outcome': 'unknown', 'automatic_retry': False,
+             **self.request_error_fields(exc)}
+@@ -2644,8 +2644,29 @@
+         if isinstance(exc, (StateBindingError, RequestBudgetError)):
+             metadata.update(exc.to_error_fields())
+             metadata['allow_action'] = False
+-        from .blender_host import BlenderHostError
++        from .blender_host import BlenderHostError, _nearest_name_in_remote_error
+         from .blender_process import HostRemoteError
++        if tool_name == 'human_eye_scene_observe' and type(arguments) is dict:
++            query = arguments.get('query')
++            focal_id = arguments.get('focal_id')
++            if (type(query) is dict and query.get('mode') == 'surface_nearest' and 'objects' not in query
++                    and type(focal_id) is str and focal_id.strip()):
++                name = None
++                if type(exc) is BlenderHostError and str(exc) == 'acquisition_object_coverage':
++                    name = getattr(exc, 'nearest_name', None)
++                elif isinstance(exc, HostRemoteError):
++                    name = _nearest_name_in_remote_error(exc.error, focal_id)
++                if type(name) is str and name == focal_id:
++                    corrected = {key: item for key, item in arguments.items() if key != 'focal_id'}
++                    corrected['query'] = dict(query, objects=[{'name': name}])
++                    metadata['correction'] = {
++                        'name': name,
++                        'message': ('focal_id expects an object ID, so send same_session to query this confirmed '
++                                    'display name or default_session to use the service default session.'),
++                        'same_session': {'name': tool_name, 'arguments': corrected},
++                        'default_session': {'name': 'human_eye_surface_nearest',
++                                            'arguments': {'target': {'name': name}}},
++                    }
+         numeric_reason = 'active_observation_target_camera_numeric_insufficient'
+         numeric_insufficient = type(exc) is BlenderHostError and str(exc) == numeric_reason
+         if isinstance(exc, HostRemoteError):
+@@ -2846,7 +2867,7 @@
+                 result = self._call_tool(params["name"], params.get("arguments", {}),
+                                          mcp_request_id=request_id)
+             except Exception as exc:
+-                result = self._error_result(exc)
++                result = self._error_result(exc, tool_name=params['name'], arguments=params.get('arguments', {}))
+         else:
+             return _rpc_error(request_id, -32601, f"Method not found: {method}")
+         return {"jsonrpc": "2.0", "id": request_id, "result": result}
