@@ -9,7 +9,9 @@ import time
 
 import numpy as np
 
-from .active_observation import clip_convex, clip_halfspace, cross, dot, fingerprint, signed_area, subtract, vector
+from .active_observation import (
+    canonical_triangle, clip_convex, clip_halfspace, cross, dot, fingerprint, signed_area, subtract, vector,
+)
 from .active_observation_host import CAMERA_DIRECTIONS
 from .active_observation_images import _meshes_from_objects
 from .attention_raster import _SPARSE_GRID_SIZE, select_sparse_attention_view
@@ -48,6 +50,8 @@ _FOCUS_CHANNEL_PLANAR_FAN_METERS = (
 _FOCUS_CHANNEL_STRAIGHT_CREASE_METERS = (
     'candidate_fans', 'certified_fans', 'spokes_checked', 'half_plane_checks', 'work_limit_rejections',
 )
+_FOCUS_RECTANGULAR_CHANNEL_LAYER_LIMIT = 24
+_FOCUS_RECTANGULAR_CHANNEL_FACE_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -1209,7 +1213,7 @@ def _reduce_channel_stations(mesh, rows, used, heights, groups, scale, path, sta
     return retained
 
 
-def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, side_inputs):
+def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, side_inputs, rectangular_inputs):
     """Propose sight lines by clipping both mouths and every admitted interior cut."""
     triangles = mesh.faces[rows]
     used = np.unique(triangles)
@@ -1244,6 +1248,8 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, 
         groups = _reduce_channel_stations(mesh, rows, used, heights, groups, scale, path, stats, check_budget)
     if not groups or len(groups) > _FOCUS_CHANNEL_SECTION_LIMIT:
         path['state'] = 'section_limit' if groups else 'no_interior_station'
+        if groups and path['section_reduction']['state'] == 'section_limit':
+            rectangular_inputs.append((len(stats['paths']) - 1, first, second, sorted(rows)))
         return []
     levels = [float(np.mean(group)) for group in groups]
     polygons = [vertices[first.indices]]
@@ -1290,7 +1296,8 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, 
     return proposals
 
 
-def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, probe, check_budget, side_inputs):
+def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, probe, check_budget,
+                          side_inputs, rectangular_inputs):
     started = time.perf_counter_ns()
     check_budget('focus_before_channel_throat_proposal')
     stats['channels'] = len(channels)
@@ -1303,7 +1310,7 @@ def _probe_channel_throat(prepared, normal, poses, bounds, channels, stats, prob
         try:
             with np.errstate(over='raise', invalid='raise', divide='raise'):
                 found = _channel_path(prepared.meshes[index], first, second, rows, target, path, stats,
-                                      check_budget, side_inputs)
+                                      check_budget, side_inputs, rectangular_inputs)
         except FloatingPointError:
             continue
         if stats['state'] == 'face_visit_limit':
@@ -1674,6 +1681,244 @@ def _probe_side_channel(prepared, normal, poses, bounds, side_inputs, throat_pat
     return votes, stats
 
 
+@dataclass
+class _RectangularWindow:
+    basis: tuple
+    dual: tuple
+    target: tuple
+    target_depth: Fraction
+    depths: tuple
+    slopes: tuple
+
+
+def _rectangular_wall_strip(faces, layers, path, stats, check_budget):
+    """Check the actual oriented pair of triangles on every adjacent slab side."""
+    if len(faces) != 8 * (len(layers) - 1):
+        return False
+    expected = {}
+    for slab, (near, far) in enumerate(zip(layers, layers[1:])):
+        for side in range(4):
+            following = (side + 1) % 4
+            a, b, c, d = near[side], near[following], far[following], far[side]
+            for diagonal, pair in enumerate((((a, b, c), (a, c, d)), ((a, b, d), (b, c, d)))):
+                for face in pair:
+                    expected[tuple(sorted(face))] = (slab, side, diagonal, canonical_triangle(face))
+    fills = {}
+    forward = None
+    for offset, row in enumerate(faces):
+        if offset % 32 == 0:
+            check_budget('focus_rectangular_channel_wall_faces')
+        path['wall_faces_checked'] += 1
+        stats['wall_faces_checked'] += 1
+        key = tuple(sorted(row))
+        entry = expected.pop(key, None)
+        if entry is None:
+            return False
+        slab, side, diagonal, winding = entry
+        same_direction = canonical_triangle(tuple(row)) == winding
+        if forward is None:
+            forward = same_direction
+        if forward != same_direction:
+            return False
+        found = fills.setdefault((slab, side), [])
+        found.append(diagonal)
+    return len(fills) == 4 * (len(layers) - 1) and all(
+        len(rows) == 2 and rows[0] == rows[1] for rows in fills.values())
+
+
+def _rectangular_channel_window(mesh, first, second, rows, target_vertices, path, stats, check_budget):
+    """Certify original rectangular rings and intersect all whole-target slope constraints."""
+    check_budget('focus_before_rectangular_channel_proposal')
+    if target_vertices.shape != (3, 3) or len(first.indices) != 4 or len(second.indices) != 4:
+        return None
+    if stats['wall_faces_admitted'] + len(rows) > _FOCUS_RECTANGULAR_CHANNEL_FACE_LIMIT:
+        path['state'] = 'wall_face_limit'
+        return None
+    stats['wall_faces_admitted'] += len(rows)
+    walls = mesh.faces[rows]
+    used = np.unique(walls)
+    if len(used) > 4 * _FOCUS_RECTANGULAR_CHANNEL_LAYER_LIMIT:
+        path['state'] = 'layer_limit'
+        return None
+    points = {i: vector(mesh.vertices[i].tolist()) for i in used.tolist()}
+    target = tuple(vector(row) for row in target_vertices.tolist())
+    _side_channel_check_coordinates((*points.values(), *target))
+    if not any(cross(subtract(target[1], target[0]), subtract(target[2], target[0]))):
+        path['state'] = 'unsupported_target'
+        return None
+    origin = points[first.indices[0]]
+    u = subtract(points[first.indices[1]], origin)
+    v = subtract(points[first.indices[-1]], origin)
+    if not any(u) or not any(v) or dot(u, v):
+        return None
+    axis = cross(u, v)
+    if dot(axis, subtract(points[second.indices[0]], origin)) < 0:
+        axis = tuple(-q for q in axis)
+    basis = (u, v, axis)
+    dual = tuple(tuple(k / dot(direction, direction) for k in direction) for direction in basis)
+
+    def local(point):
+        delta = subtract(point, origin)
+        return tuple(dot(delta, direction) for direction in dual)
+
+    stations = {}
+    for i, point in points.items():
+        x, y, z = local(point)
+        stations.setdefault(z, []).append((x, y, i))
+    ordered = sorted(stations.items())
+    if len(ordered) > _FOCUS_RECTANGULAR_CHANNEL_LAYER_LIMIT:
+        path['state'] = 'layer_limit'
+        return None
+    depths, corners, limits = [], [], []
+    for depth, ring in ordered:
+        check_budget('focus_rectangular_channel_layers')
+        path['layers_checked'] += 1
+        stats['layers_checked'] += 1
+        if len(ring) != 4:
+            return None
+        by_point = {(x, y): i for x, y, i in ring}
+        x0, x1 = min(x for x, _, _ in ring), max(x for x, _, _ in ring)
+        y0, y1 = min(y for _, y, _ in ring), max(y for _, y, _ in ring)
+        outline = ((x0, y0), (x1, y0), (x1, y1), (x0, y1))
+        if x0 >= x1 or y0 >= y1 or set(by_point) != set(outline):
+            return None
+        depths.append(depth)
+        corners.append([by_point[p] for p in outline])
+        limits.append((x0, x1, y0, y1))
+    if (not corners or set(corners[0]) != set(first.indices)
+            or set(corners[-1]) != set(second.indices)):
+        return None
+    wall_slopes = [tuple((b - a) / (z1 - z0) for a, b in zip(lo, hi, strict=True))
+                   for z0, z1, lo, hi in zip(depths[:-1], depths[1:], limits[:-1], limits[1:], strict=True)]
+    true_stations = sum(a != b for a, b in zip(wall_slopes, wall_slopes[1:]))
+    if true_stations <= _FOCUS_CHANNEL_SECTION_LIMIT:
+        return None
+    if not _rectangular_wall_strip(walls.tolist(), corners, path, stats, check_budget):
+        path['state'] = 'unsupported_wall_strip'
+        return None
+    target_local = [local(p) for p in target]
+    if max(p[2] for p in target_local) >= depths[0]:
+        path['state'] = 'unsupported_target'
+        return None
+    path.update(origin_world_m=[float(q) for q in origin],
+                basis_world_exact=[[str(q) for q in direction] for direction in basis],
+                true_internal_stations=true_stations,
+                stations=[dict(source_vertex_indices=ids, depth_exact=str(z),
+                               uv_bounds_exact=[str(q) for q in limit])
+                          for z, ids, limit in zip(depths, corners, limits, strict=True)])
+    slopes = [(None, None), (None, None)]
+    for depth, limit in zip(depths, limits, strict=True):
+        check_budget('focus_rectangular_channel_constraints')
+        for x, y, z in target_local:
+            path['target_layer_pairs_checked'] += 1
+            stats['target_layer_pairs_checked'] += 1
+            for j, value in enumerate((x, y)):
+                interval = ((limit[2 * j] - value) / (depth - z), (limit[2 * j + 1] - value) / (depth - z))
+                lo, hi = slopes[j]
+                slopes[j] = interval if lo is None else (max(lo, interval[0]), min(hi, interval[1]))
+    path['whole_target_slope_bounds_exact'] = [[str(lo), str(hi)] for lo, hi in slopes]
+    # Each vertex trajectory is affine within a wall slab. Positive margins
+    # at every station also cover the whole target triangle between stations.
+    if any(lo >= hi for lo, hi in slopes):
+        path['state'] = 'no_common_slope'
+        return None
+    centroid = tuple(sum(axis) / 3 for axis in zip(*target, strict=True))
+    path['state'] = 'slope_window'
+    return _RectangularWindow(basis, dual, centroid, local(centroid)[2], tuple(depths), tuple(slopes))
+
+
+def _rectangular_camera_evidence(window, direction):
+    ray = vector(direction)
+    slopes = tuple(dot(ray, dual) for dual in window.dual)
+    if slopes[2] <= 0:
+        return None
+    u, v = (q / slopes[2] for q in slopes[:2])
+    if any(not lo < actual < hi for actual, (lo, hi) in zip((u, v), window.slopes, strict=True)):
+        return None
+    points = [[float(q + (depth - window.target_depth) / slopes[2] * component)
+               for q, component in zip(window.target, ray, strict=True)] for depth in window.depths]
+    return dict(checked_camera_slopes_exact=[str(u), str(v)],
+                near_point_world_m=points[0], far_point_world_m=points[-1], section_points_world_m=points[1:-1])
+
+
+def _probe_rectangular_channel(prepared, normal, poses, world_bounds, inputs, throat_paths, remaining, probe,
+                               check_budget):
+    started = time.perf_counter_ns()
+    stats = dict(state='no_supported_direction', paths=[], candidates={}, wall_faces_admitted=0,
+                 wall_faces_checked=0, layers_checked=0, target_layer_pairs_checked=0,
+                 proposed_directions=0, numeric_direction_rejections=0, probe_views=0, probe_samples=0,
+                 proposal_ns=0, probe_ns=0)
+    vertices = prepared.region_mesh.vertices
+    proposals = []
+    for path_id, first, second, rows in inputs:
+        index = throat_paths[path_id]['object_index']
+        path = dict(channel_path_index=path_id, object_index=index, state='unsupported_rectangle',
+                    wall_source_triangle_indices=rows, wall_faces_checked=0, layers_checked=0,
+                    target_layer_pairs_checked=0)
+        stats['paths'].append(path)
+        try:
+            window = _rectangular_channel_window(prepared.meshes[index], first, second, rows, vertices,
+                                                  path, stats, check_budget)
+            if window is None:
+                continue
+            (lo_u, hi_u), (lo_v, hi_v) = window.slopes
+            cu, cv = (lo_u + hi_u) / 2, (lo_v + hi_v) / 2
+            score = float((hi_u - lo_u) * (hi_v - lo_v))
+            for x, y in ((cu, cv), ((cu + lo_u) / 2, cv), (cu, (cv + lo_v) / 2)):
+                ray = np.asarray([float(a * x + b * y + c) for a, b, c in zip(*window.basis, strict=True)])
+                length = math.hypot(*ray)
+                if length > 0 and math.isfinite(length):
+                    proposals.append((score, ray / length, window, len(stats['paths']) - 1))
+        except _SideChannelLimit:
+            path['state'] = 'coordinate_limit'
+        except (OverflowError, FloatingPointError, KeyError):
+            path['state'] = 'unsupported_numeric_or_rim'
+    existing = [np.asarray(pose['target_to_eye_unit']) for pose in poses]
+    directions, pending = [], {}
+    for _, ray, window, path_idx in sorted(proposals, key=lambda row: -row[0]):
+        if np.dot(ray, normal) <= 1e-8 or any(np.linalg.norm(ray - old) <= 1e-12 for old in existing):
+            continue
+        name = f'RECTANGULAR_CHANNEL_{len(directions)}'
+        directions.append((name, ray.tolist()))
+        pending[name] = window, path_idx
+        existing.append(ray)
+        if len(directions) == remaining:
+            break
+    stats['proposed_directions'] = len(directions)
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    check_budget('focus_after_rectangular_channel_proposal')
+    if not directions:
+        states = {p['state'] for p in stats['paths']}
+        if len(states) == 1:
+            stats['state'], = states
+        return {}, stats
+    started = time.perf_counter_ns()
+    try:
+        cameras = _observation_target_cameras(vertices.tolist(), world_bounds, directions=directions)['views']
+    except BlenderHostError:
+        stats['state'] = 'camera_unavailable'
+        return {}, stats
+    ready = []
+    for camera in cameras:
+        check_budget('focus_rectangular_channel_camera_check')
+        name = camera['name']
+        window, path_idx = pending[name]
+        proof = _rectangular_camera_evidence(window, camera['target_to_eye_unit'])
+        if proof is None:
+            stats['numeric_direction_rejections'] += 1
+            continue
+        ready.append(camera)
+        stats['candidates'][name] = dict(path_index=path_idx, object_index=stats['paths'][path_idx]['object_index'],
+                                         **proof)
+    votes = probe(ready) if ready else {}
+    poses.extend(ready)
+    stats['state'] = ('sampled' if len(votes) == len(ready) else 'probe_incomplete') if ready else 'numeric_direction'
+    stats['probe_ns'] = time.perf_counter_ns() - started
+    stats['probe_views'] = len(votes)
+    stats['probe_samples'] = len(votes) * _SPARSE_GRID_SIZE ** 2
+    return votes, stats
+
+
 def _focus_second_view(prepared, normal, display, work, stages, check_budget):
     started = time.perf_counter_ns()
     check_budget('focus_before_side_probe')
@@ -1701,6 +1946,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                   proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0, probe_ns=0,
                   paths=[], candidates={})
     side_channel = None
+    rectangular_channel = None
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -1775,8 +2021,10 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                                                           bounds, thick, probe, check_budget, channels=channels))
                         if thick['state'] == 'sampled' and not any(votes.values()):
                             side_inputs = []
+                            rectangular_inputs = []
                             votes.update(_probe_channel_throat(prepared, normal, poses, bounds, channels,
-                                                               throat, probe, check_budget, side_inputs))
+                                                               throat, probe, check_budget, side_inputs,
+                                                               rectangular_inputs))
                             remaining = _FOCUS_APERTURE_VIEW_LIMIT - throat['probe_views']
                             if (side_inputs and remaining > 0 and not any(votes.values())
                                     and throat['state'] in ('sampled', 'no_shared_projection')):
@@ -1784,6 +2032,15 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                                     prepared, normal, poses, bounds, side_inputs, throat['paths'],
                                     remaining, probe, check_budget)
                                 votes.update(side_votes)
+                                remaining -= side_channel['probe_views']
+                            if (rectangular_inputs and remaining > 0 and not any(votes.values())
+                                    and throat['state'] in ('sampled', 'no_shared_projection', 'no_supported_sections')
+                                    and (side_channel is None or side_channel['state'] in
+                                         ('sampled', 'no_open_block', 'no_supported_direction'))):
+                                rectangle_votes, rectangular_channel = _probe_rectangular_channel(
+                                    prepared, normal, poses, bounds, rectangular_inputs, throat['paths'],
+                                    remaining, probe, check_budget)
+                                votes.update(rectangle_votes)
             elif any(votes.values()):
                 tilt_state = 'baseline_supported'
             else:
@@ -1792,7 +2049,9 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                if chosen.startswith('SIDE_CHANNEL_'):
+                if chosen.startswith('RECTANGULAR_CHANNEL_'):
+                    reason = 'rectangular_channel_probe_ahead'
+                elif chosen.startswith('SIDE_CHANNEL_'):
                     reason = 'side_channel_probe_ahead'
                 elif chosen.startswith('CHANNEL_THROAT_'):
                     reason = 'channel_throat_probe_ahead'
@@ -1829,6 +2088,10 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget):
         stages['focus_view_direction_selection']['side_channel'] = side_channel
         work.update(focus_side_channel_probe_views=side_channel['probe_views'],
                     focus_side_channel_probe_samples=side_channel['probe_samples'])
+    if rectangular_channel is not None:
+        stages['focus_view_direction_selection']['rectangular_channel'] = rectangular_channel
+        work.update(focus_rectangular_channel_probe_views=rectangular_channel['probe_views'],
+                    focus_rectangular_channel_probe_samples=rectangular_channel['probe_samples'])
     return alternative, retry_normal
 
 
