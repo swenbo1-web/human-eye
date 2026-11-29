@@ -80,6 +80,7 @@ _FOCUS_CROSS_PLANE_CELL_LIMIT = 64
 _FOCUS_CROSS_PLANE_VIEW_LIMIT = 3
 _FOCUS_CROSS_PLANE_SLOPE_LIMIT = 16
 _FOCUS_TESSELLATION_FACE_LIMIT = 2048
+_FOCUS_TESSELLATION_INDEX_FACE_LIMIT = 8192
 _FOCUS_TESSELLATION_MIN_FACES = 128
 _FOCUS_TESSELLATION_LOOP_LIMIT = 4
 _FOCUS_TESSELLATION_CORNER_LIMIT = 24
@@ -2891,6 +2892,8 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
             work.update(focus_occluder_tessellation_source_faces=tessellation['source_faces_checked'],
                         focus_occluder_tessellation_covered_faces=tessellation['covered_source_faces'],
                         focus_occluder_tessellation_analytic_faces=len(tessellation['analytic_rows']))
+            if 'original_contour_scope' in tessellation:
+                work['focus_occluder_tessellation_indexed_faces'] = tessellation['original_contour_scope']['faces_indexed']
     return alternative, stats
 
 
@@ -3398,6 +3401,99 @@ def _tessellation_occupied_pieces(component, boundary, triangles, check_budget):
     return loops, pieces, area
 
 
+def _tessellation_original_components(mesh, work, check_budget):
+    """Index current source rows linked by an exact evaluated world edge."""
+    parents = list(range(len(mesh.faces)))
+    weights = [1] * len(parents)
+    first_rows = {}
+    points = {}
+
+    def root(row):
+        while row != parents[row]:
+            parents[row] = parents[parents[row]]
+            row = parents[row]
+        return row
+
+    for row, face in enumerate(mesh.faces):
+        check_budget('focus_occluder_tessellation_index_source')
+        work['faces_indexed'] += 1
+        vertices = []
+        for i in map(int, face):
+            if i not in points:
+                points[i] = tuple(mesh.vertices[i].tolist())
+            vertices.append(points[i])
+        for a, b in _side_channel_sides(vertices):
+            work['edge_visits'] += 1
+            if a == b:
+                continue
+            previous = first_rows.setdefault(tuple(sorted((a, b))), row)
+            before, after = root(previous), root(row)
+            if before == after:
+                continue
+            if weights[before] < weights[after]:
+                before, after = after, before
+            parents[after] = before
+            weights[before] += weights[after]
+    components = {}
+    for row in range(len(parents)):
+        check_budget('focus_occluder_tessellation_index_component')
+        components.setdefault(root(row), []).append(row)
+    return components.values()
+
+
+def _tessellation_source_scope(prepared, pending, proof, check_budget):
+    available = sum(map(len, pending.values()))
+    complete = {owner: len(prepared.meshes[owner].faces) for owner in pending}
+    if (available <= _FOCUS_TESSELLATION_FACE_LIMIT
+            and all(len(rows) == complete[owner] for owner, rows in pending.items())):
+        return pending
+    check_budget('focus_before_occluder_tessellation_index')
+    started = time.perf_counter_ns()
+    work = dict(schema='original-contour-source-scope-v1', state='indexed',
+                index_face_limit=_FOCUS_TESSELLATION_INDEX_FACE_LIMIT, faces_indexed=0, edge_visits=0,
+                objects=[], selected_components=[], components_considered=0, exact_rows_reserved=0)
+    proof['original_contour_scope'] = work
+    try:
+        if sum(complete.values()) > _FOCUS_TESSELLATION_INDEX_FACE_LIMIT:
+            work['state'] = 'contour_index_face_limit'
+            if available <= _FOCUS_TESSELLATION_FACE_LIMIT:
+                work['exact_rows_reserved'] = available
+                return pending
+            raise _SideChannelLimit('tessellation_face_limit')
+        order = []
+        for owner, rows in pending.items():
+            check_budget('focus_occluder_tessellation_index_owner')
+            present = set(rows)
+            first = work['faces_indexed']
+            components = _tessellation_original_components(prepared.meshes[owner], work, check_budget)
+            work['objects'].append(dict(object_index=owner, faces_indexed=work['faces_indexed'] - first,
+                                        original_component_count=len(components)))
+            for component in components:
+                current = [row for row in component if row in present]
+                if len(current) >= _FOCUS_TESSELLATION_MIN_FACES:
+                    order.append((owner, component, current))
+        result = {}
+        for owner, component, current in sorted(order, key=lambda item: -len(item[2])):
+            check_budget('focus_occluder_tessellation_index_select')
+            work['components_considered'] += 1
+            remaining = _FOCUS_TESSELLATION_FACE_LIMIT - work['exact_rows_reserved']
+            if len(current) > remaining:
+                continue
+            source = component if len(component) <= remaining else current
+            work['exact_rows_reserved'] += len(source)
+            result.setdefault(owner, []).extend(source)
+            work['selected_components'].append(dict(object_index=owner, source_triangle_indices=source,
+                original_component_faces=len(component), retained_faces=len(current),
+                mode='original_component' if source is component else 'retained_partial'))
+        if not result:
+            work['state'] = 'no_component_within_reserve'
+            if available > _FOCUS_TESSELLATION_FACE_LIMIT:
+                raise _SideChannelLimit('tessellation_face_limit')
+        return {owner: sorted(rows) for owner, rows in result.items()}
+    finally:
+        work.update(_interval(started))
+
+
 def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budget):
     pending = {owner: rows for owner, rows in retained.items() if len(rows) >= _FOCUS_TESSELLATION_MIN_FACES}
     if input_count < _FOCUS_CROSS_PLANE_FACE_LIMIT or not pending:
@@ -3409,15 +3505,15 @@ def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budg
                  minimum_component_faces=_FOCUS_TESSELLATION_MIN_FACES, loop_limit=_FOCUS_TESSELLATION_LOOP_LIMIT,
                  corner_limit=_FOCUS_TESSELLATION_CORNER_LIMIT, piece_limit=_FOCUS_TESSELLATION_PIECE_LIMIT,
                  retained_faces_before=input_count, angular_faces_before=input_count,
-                 source_faces_checked=0, covered_source_faces=0, analytic_faces=0,
+                 source_faces_checked=0, covered_source_faces=0, retired_source_faces=0, analytic_faces=0,
                  components_checked=0, patches=[], refusals=[], analytic_rows=[])
     stats['tessellation'] = proof
     substitutions = {}
     consumed = set()
     try:
-        if sum(map(len, pending.values())) > _FOCUS_TESSELLATION_FACE_LIMIT:
-            raise _SideChannelLimit('tessellation_face_limit')
-        for owner, rows in pending.items():
+        scoped = _tessellation_source_scope(prepared, pending, proof, check_budget)
+        for owner, rows in scoped.items():
+            in_chart = set(pending[owner])
             groups = _tessellation_plane_groups(prepared.meshes[owner], rows, proof, check_budget)
             for (plane, offset, pivot), triangles in groups.items():
                 if len(triangles) < _FOCUS_TESSELLATION_MIN_FACES:
@@ -3426,6 +3522,7 @@ def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budg
                     for component, boundary in _tessellation_components(triangles, check_budget):
                         if len(component) < _FOCUS_TESSELLATION_MIN_FACES:
                             continue
+                        retired = [row for row in component if row in in_chart]
                         if proof['components_checked'] >= _FOCUS_TESSELLATION_COMPONENT_LIMIT:
                             raise _SideChannelLimit('tessellation_component_limit')
                         proof['components_checked'] += 1
@@ -3435,7 +3532,7 @@ def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budg
                             proof['refusals'].append(dict(object_index=owner, first_source_row=component[0], state=str(error)))
                             continue
                         count = sum(len(piece) - 2 for piece in pieces)
-                        if not 0 < count < len(component) or count > _FOCUS_TESSELLATION_PIECE_LIMIT:
+                        if not 0 < count < len(retired) or count > _FOCUS_TESSELLATION_PIECE_LIMIT:
                             continue
 
                         def restore(point):
@@ -3451,16 +3548,20 @@ def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budg
                             _side_channel_check_coordinates(polygon)
                             geometry.extend((polygon[0], a, b) for a, b in zip(polygon[1:-1], polygon[2:], strict=True))
                         index = len(proof['patches'])
-                        proof['patches'].append(dict(object_index=owner, source_triangle_indices=component,
+                        patch = dict(object_index=owner, source_triangle_indices=component,
                             plane_world_exact=list(map(str, plane)), plane_offset_exact=str(offset), projection_drop_axis=pivot,
                             contour_loops=[dict(role='outer' if positive else 'hole', original_edges=edges,
                                 corners_world_exact=[list(map(str, restore(p))) for p in outline])
                                 for positive, outline, edges in loops],
-                            covered_projected_area_exact=str(area), analytic_triangle_count=count))
+                            covered_projected_area_exact=str(area), analytic_triangle_count=count)
+                        if retired != component:
+                            patch['retired_source_triangle_indices'] = retired
+                        proof['patches'].append(patch)
                         proof['covered_source_faces'] += len(component)
+                        proof['retired_source_faces'] += len(retired)
                         proof['analytic_faces'] += count
-                        substitutions[owner, component[0]] = index, geometry
-                        consumed.update((owner, row) for row in component[1:])
+                        substitutions[owner, retired[0]] = index, geometry
+                        consumed.update((owner, row) for row in retired[1:])
                 except _SideChannelLimit as error:
                     if str(error) == 'tessellation_component_limit':
                         raise
@@ -3470,7 +3571,7 @@ def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budg
     else:
         if substitutions:
             proof['state'] = 'equivalent_contours'
-    proof['angular_faces_after'] = input_count - proof['covered_source_faces'] + proof['analytic_faces']
+    proof['angular_faces_after'] = input_count - proof['retired_source_faces'] + proof['analytic_faces']
     proof.update(_interval(started))
     check_budget('focus_after_occluder_tessellation')
     return substitutions, consumed
