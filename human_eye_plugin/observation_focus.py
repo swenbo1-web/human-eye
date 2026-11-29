@@ -38,6 +38,8 @@ _FOCUS_CHANNEL_SECTION_LIMIT = 12
 _FOCUS_CHANNEL_FACE_VISIT_LIMIT = 32_768
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
+_FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
+_FOCUS_SIDE_CHANNEL_BOX_VERTEX_LIMIT = 32_768
 _FOCUS_SIDE_CHANNEL_FRAGMENT_LIMIT = 64
 _FOCUS_SIDE_CHANNEL_VERTEX_LIMIT = 64
 _FOCUS_SIDE_CHANNEL_COORDINATE_BITS = 1024
@@ -951,7 +953,6 @@ class _SideChannelInput:
     far: _ThickApertureRim
     rows: list
     axis: np.ndarray
-    basis: np.ndarray
     levels_world: list
     projected_sections: list
 
@@ -1015,7 +1016,7 @@ def _channel_path(mesh, first, second, rows, target, path, stats, check_budget, 
         path['state'] = 'no_shared_projection'
         if empty_kernel:
             side_inputs.append(_SideChannelInput(len(stats['paths']) - 1, first, second, sorted(rows),
-                                                axis, basis, [scale * level for level in levels], empty_kernel))
+                                                axis, [scale * level for level in levels], empty_kernel))
         return []
     path['state'] = 'compatible'
     corners = np.asarray(shared)
@@ -1179,7 +1180,50 @@ def _side_channel_blocked(point, wall, edge_on):
                    for a, b in _side_channel_sides(wall))
 
 
-def _side_channel_blocks(mesh, source, target, path, stats, check_budget):
+def _side_channel_count(path, stats, name, amount=1):
+    path[name] += amount
+    stats[name] += amount
+
+
+def _side_channel_box(polygon, path, stats):
+    if stats['box_vertices_scanned'] + len(polygon) > _FOCUS_SIDE_CHANNEL_BOX_VERTEX_LIMIT:
+        raise _SideChannelLimit('box_vertex_limit')
+    _side_channel_count(path, stats, 'box_vertices_scanned', len(polygon))
+    left, bottom = polygon[0]
+    right, top = left, bottom
+    for x, y in polygon[1:]:
+        left, right = min(left, x), max(right, x)
+        bottom, top = min(bottom, y), max(top, y)
+    return (left, right), (bottom, top)
+
+
+def _side_channel_disjoint_boxes(a, b, path, stats, check_budget):
+    if stats['box_checks'] % 16 == 0:
+        check_budget('focus_side_channel_box_checks')
+    if stats['box_checks'] >= _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT:
+        raise _SideChannelLimit('box_check_limit')
+    _side_channel_count(path, stats, 'box_checks')
+    for (lo, hi), (other_lo, other_hi) in zip(a, b, strict=True):
+        _side_channel_count(path, stats, 'box_axis_checks')
+        # Exact closed boxes. Touching must continue to the original clip.
+        if hi < other_lo or other_hi < lo:
+            _side_channel_count(path, stats, 'box_skips')
+            return True
+    return False
+
+
+def _side_channel_frame(source):
+    """Use the actual near rim, independent of wall and patch discovery order."""
+    axis = source.near.normal
+    if np.dot(axis, source.axis) < 0:
+        axis = -axis
+    edge = source.near.points[1] - source.near.points[0]
+    tangent = edge - np.dot(edge, axis) * axis
+    tangent /= np.linalg.norm(tangent)
+    return axis, np.column_stack((tangent, np.cross(axis, tangent)))
+
+
+def _side_channel_blocks(mesh, source, target, frame, path, stats, check_budget):
     if not _side_channel_kernel_empty(source.projected_sections, check_budget):
         path['state'] = 'kernel_empty_unproved'
         return [], (), ()
@@ -1201,19 +1245,23 @@ def _side_channel_blocks(mesh, source, target, path, stats, check_budget):
         path['state'] = 'unsupported_wall_boundary'
         return [], (), ()
 
-    u, v = map(vector, source.basis.T.tolist())
-    n = vector(source.axis.tolist())
+    axis, basis = frame
+    u, v = map(vector, basis.T.tolist())
+    n = vector(axis.tolist())
     dual = cross(v, n), cross(n, u), cross(u, v)
     origin = vector(target.tolist())
-    angular, walls = {}, []
-    for face in faces:
+    angular, ordered = {}, []
+    for row, face in zip(source.rows, faces, strict=True):
         check_budget('focus_side_channel_wall_projection')
         for index in face:
             if index not in angular:
                 angular[index] = _side_channel_projection(subtract(vector(mesh.vertices[index].tolist()), origin), dual)
         wall = tuple(angular[i] for i in face)
         area = signed_area(wall)
-        walls.append((wall if area >= 0 else wall[::-1], area == 0))
+        if area < 0:
+            wall = wall[::-1]
+        first = wall.index(min(wall))
+        ordered.append((row, wall[first:] + wall[:first], area == 0))
         path['projected_wall_triangles'] += 1
         path['edge_on_triangles'] += area == 0
         stats['projected_wall_triangles'] += 1
@@ -1228,33 +1276,46 @@ def _side_channel_blocks(mesh, source, target, path, stats, check_budget):
     for boundary in (near, far):
         for a, b in _side_channel_sides(boundary):
             block = _side_channel_clip(block, tuple(_side_channel_turn(a, b, p) for p in block))
-    blocks = [block] if signed_area(block) > 0 else []
+    check_budget('focus_before_side_channel_wall_order')
+    _side_channel_count(path, stats, 'wall_sort_rows', len(ordered))
+    # Geometry determines the order. Equal keys have the same angular
+    # footprint and only retain their respective current source numbers.
+    ordered.sort(key=lambda row: tuple(sorted(row[1])))
+    path['wall_processing_source_triangle_indices'] = [row for row, _, _ in ordered]
+    check_budget('focus_after_side_channel_wall_order')
+    blocks = [(block, _side_channel_box(block, path, stats))] if signed_area(block) > 0 else []
     path['peak_blocks'] = len(blocks)
-    for wall, edge_on in walls:
+    for _, wall, edge_on in ordered:
         check_budget('focus_side_channel_wall_subtraction')
         if not blocks:
             break
         if edge_on:
             continue
+        _side_channel_count(path, stats, 'wall_rows_swept')
+        wall_box = _side_channel_box(wall, path, stats)
         remaining = []
-        for cell in blocks:
-            if stats['cell_triangle_checks'] % 16 == 0:
-                check_budget('focus_side_channel_split_cells')
-            if stats['cell_triangle_checks'] >= _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT:
-                raise _SideChannelLimit('cell_check_limit')
-            stats['cell_triangle_checks'] += 1
-            path['cell_triangle_checks'] += 1
-            remaining.extend(_side_channel_subtract(cell, wall))
+        for cell, cell_box in blocks:
+            if _side_channel_disjoint_boxes(cell_box, wall_box, path, stats, check_budget):
+                remaining.append((cell, cell_box))
+            else:
+                if stats['cell_triangle_checks'] % 16 == 0:
+                    check_budget('focus_side_channel_split_cells')
+                if stats['cell_triangle_checks'] >= _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT:
+                    raise _SideChannelLimit('cell_check_limit')
+                _side_channel_count(path, stats, 'cell_triangle_checks')
+                for piece in _side_channel_subtract(cell, wall):
+                    box = cell_box if piece is cell else _side_channel_box(piece, path, stats)
+                    remaining.append((piece, box))
             path['peak_blocks'] = max(path['peak_blocks'], len(remaining))
             if len(remaining) > _FOCUS_SIDE_CHANNEL_FRAGMENT_LIMIT:
                 raise _SideChannelLimit('fragment_limit')
         blocks = remaining
     path['final_blocks'] = len(blocks)
     path['state'] = 'open_blocks' if blocks else 'no_open_block'
-    return blocks, walls, dual
+    return [cell for cell, _ in blocks], [(wall, edge_on) for _, wall, edge_on in ordered], dual
 
 
-def _side_channel_rays(blocks, walls, dual, source, target, check_budget):
+def _side_channel_rays(blocks, walls, dual, source, target, frame, check_budget):
     margin2 = _FOCUS_SIDE_CHANNEL_CLEARANCE ** 2
     ranked = []
     for ordinal, cell in enumerate(blocks):
@@ -1264,10 +1325,11 @@ def _side_channel_rays(blocks, walls, dual, source, target, check_budget):
         if clearance > margin2:
             ranked.append((clearance, ordinal, centre))
     candidates = []
+    axis, basis = frame
     for _, ordinal, centre in sorted(ranked, key=lambda row: -row[0]):
         check_budget('focus_side_channel_validate_direction')
         cell = blocks[ordinal]
-        ray = source.axis + source.basis @ np.asarray(centre, dtype=float)
+        ray = axis + basis @ np.asarray(centre, dtype=float)
         ray /= np.linalg.norm(ray)
         rounded = _side_channel_projection(vector(ray.tolist()), dual)
         if any(_side_channel_turn(a, b, rounded) <= 0 for a, b in _side_channel_sides(cell)):
@@ -1290,8 +1352,10 @@ def _probe_side_channel(prepared, normal, poses, bounds, side_inputs, throat_pat
     check_budget('focus_before_side_channel_proposal')
     started = time.perf_counter_ns()
     stats = dict(method='exact_projected_wall_subtraction', state='no_open_block',
+                 wall_order_rule='canonical_exact_angular_triangle',
                  minimum_angular_clearance=float(_FOCUS_SIDE_CHANNEL_CLEARANCE),
                  paths=[], candidates={}, wall_rows_admitted=0, projected_wall_triangles=0, cell_triangle_checks=0,
+                 wall_sort_rows=0, wall_rows_swept=0, box_checks=0, box_axis_checks=0, box_skips=0, box_vertices_scanned=0,
                  proposed_directions=0, probe_views=0, probe_samples=0, proposal_ns=0, probe_ns=0)
     vertices = prepared.region_mesh.vertices
     target = (vertices / len(vertices)).sum(axis=0)
@@ -1300,12 +1364,16 @@ def _probe_side_channel(prepared, normal, poses, bounds, side_inputs, throat_pat
         index = throat_paths[source.channel_path_index]['object_index']
         path = dict(channel_path_index=source.channel_path_index, object_index=index,
                     state='unsupported_projection', kernel_state='unproved', wall_source_triangle_indices=source.rows,
+                    wall_processing_source_triangle_indices=[], wall_sort_rows=0, wall_rows_swept=0,
+                    box_checks=0, box_axis_checks=0, box_skips=0, box_vertices_scanned=0,
                     projected_wall_triangles=0, edge_on_triangles=0, peak_blocks=0, final_blocks=0, cell_triangle_checks=0)
         stats['paths'].append(path)
         try:
             with np.errstate(over='raise', invalid='raise', divide='raise'):
-                blocks, walls, dual = _side_channel_blocks(prepared.meshes[index], source, target, path, stats, check_budget)
-                rows = _side_channel_rays(blocks, walls, dual, source, target, check_budget)
+                frame = _side_channel_frame(source)
+                blocks, walls, dual = _side_channel_blocks(prepared.meshes[index], source, target, frame, path, stats,
+                                                          check_budget)
+                rows = _side_channel_rays(blocks, walls, dual, source, target, frame, check_budget)
         except _SideChannelLimit as error:
             stats['state'] = path['state'] = str(error)
             stats['proposal_ns'] = time.perf_counter_ns() - started
