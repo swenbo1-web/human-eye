@@ -2390,26 +2390,21 @@ def _probe_foreground_feedback(prepared, mask, trials, localized, check_budget):
     for trial in trials:
         stats['candidates'][trial.camera['name']] = trial.trace
 
-    def probe(trial, *, scout, reserved=0):
+    def probe(trial, *, scout):
         tested = _foreground_probe_batch(prepared, mask, trial, localized, stats,
-                                         scout=scout, reserved=reserved, check_budget=check_budget)
+                                         scout=scout, reserved=0, check_budget=check_budget)
         if tested and trial.record['hits'] >= _MIN_SURFACE_PIXELS:
             localized['selected_candidate'] = trial.camera['name']
             stats['state'] = localized['state'] = trial.record['state'] = 'matched'
         return tested
 
-    for index, trial in enumerate(trials):
-        for _ in range(2):
+    # Trials already have enough supported centres to enter the search.
+    # Keep both original scouts when there is no other camera to compare.
+    scout_rounds = 2 if len(trials) == 1 else 1
+    for trial in trials:
+        for _ in range(scout_rounds):
             if not probe(trial, scout=True) or localized['selected_candidate'] is not None:
                 break
-        # If the mask has made the remaining search enumerable, finish it
-        # while a later camera can still receive one full threshold's effort.
-        allowance = _FOCUS_LOCALIZED_SAMPLE_LIMIT - localized['samples_checked']
-        if (not trial.almost_visible and trial.trace['excluded_centres']
-                and _foreground_trial_size(trial) <= allowance):
-            reserved = _MIN_SURFACE_PIXELS if index + 1 < len(trials) else 0
-            while localized['selected_candidate'] is None and probe(trial, scout=False, reserved=reserved):
-                pass
         if localized['selected_candidate'] is not None:
             break
     while localized['selected_candidate'] is None:
