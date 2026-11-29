@@ -1,0 +1,195 @@
+{
+  "cycle_id": "M6-PLUGIN-NEAREST-NAME-HINT-007",
+  "review": "pass_isolated_engineering",
+  "producer_commit": "b10aebe5cc139b5b7d245574098d8bfa5c0c339c",
+  "implementation_inventory_sha256": "e84b587a35d45990d2f25a4ac9906810799f4a1f117612d2a585488d3f21e831",
+  "raw_root": "D:/HumanEye/runs/M6-PLUGIN-NEAREST-NAME-HINT-007",
+  "versions": {
+    "A": "9.7.2+k049ne002mm006",
+    "B": "9.7.2+k049ne002mm006hint007"
+  },
+  "artifacts": {
+    "git_files": 13,
+    "original_count": 533,
+    "original_bytes": 15197230,
+    "old_new_wheel": [
+      "7b5c445c5ba0aecd7c48e2a438bfc471d89597ebe7ddfe94e36c24368a49f96c",
+      "1f936d8b840b917a980cf4c24d842919a55194432aeed64f85827c329773b7f7"
+    ],
+    "package_sources": 145,
+    "changed_sources": [
+      "human_eye_plugin/blender_host.py",
+      "human_eye_plugin/blender_mcp_host.py",
+      "human_eye_plugin/blender_worker.py",
+      "human_eye_plugin/live_spatial_mcp.py"
+    ],
+    "wheel_payload_members": 147,
+    "desktop": "9.7.2+k049ne002mm006"
+  },
+  "x1_archived_blender_wire": {
+    "business_reads": 12,
+    "no_directory": true,
+    "immediate_next_call": true,
+    "same_session": "m6-006-activation-desktop",
+    "winners": [
+      "Palu_276"
+    ],
+    "distance_m": 0.0224609375,
+    "coverage": {
+      "targets_excluding_focal": 5,
+      "distance_valid": 1,
+      "strictly_excluded": 4,
+      "unresolved": 0
+    },
+    "failure_and_success_bytes": {
+      "A": [
+        818,
+        2160
+      ],
+      "B": [
+        1372,
+        2160
+      ]
+    },
+    "real_calls_host_and_solver": {
+      "A": [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "B": [
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    "worker_calls": 2,
+    "durations_ns": {
+      "A": [
+        56812100,
+        54576500
+      ],
+      "B": [
+        73610700,
+        60333000
+      ]
+    }
+  },
+  "x1_independent_truth": {
+    "native_objects": 6,
+    "source": "X1 native triangle coordinates",
+    "distance_m_exact": "23/1024",
+    "distance_mm_exact": 22.4609375,
+    "winner": "Palu_276"
+  },
+  "archived_tests": {
+    "failures": [
+      "test_03_one_actual_packet_reaches_real_summary_and_no_history",
+      "test_tool_list_preserves_three_tools_and_adds_bounded_goal"
+    ],
+    "existing_tests_passed_each": 17,
+    "existing_total_each": 19,
+    "targeted_each": 12,
+    "error_frames_per_arm": 22,
+    "hinted": [
+      [
+        "direct",
+        101
+      ],
+      [
+        "scene_replacement",
+        2
+      ],
+      [
+        "tcp_envelope",
+        1
+      ]
+    ],
+    "same_success_checks_per_arm": 3
+  },
+  "reviewer_scene_changes": {
+    "method": "Separate isolated Python processes, pinned installed plugin with project test scene objects. Each scenario starts from a fresh service, sends an explicit-session request with a display name in focal_id, then a name-based correction. A uses a constructed valid correction; B uses the correction returned by the service.",
+    "blender_gui": false,
+    "unchanged_expected": {
+      "winners": [
+        "O1",
+        "O2"
+      ],
+      "distance_m": 2
+    },
+    "results": [
+      {
+        "arm": "A",
+        "source": "3227b50f63de0af593184e9426b4afb437b879a13379e27e1e0168caac62ec8d",
+        "checks": [
+          {
+            "mode": "same",
+            "first_had_hint": false,
+            "next": "complete",
+            "reads": 2,
+            "directory_reads": 0,
+            "same_context": true
+          },
+          {
+            "mode": "renamed_after_reply",
+            "first_had_hint": false,
+            "next": "acquisition_selector_not_found",
+            "reads": 2,
+            "directory_reads": 0,
+            "same_context": true
+          },
+          {
+            "mode": "duplicate_after_reply",
+            "first_had_hint": false,
+            "next": "acquisition_selector_ambiguous",
+            "reads": 2,
+            "directory_reads": 0,
+            "same_context": true
+          }
+        ]
+      },
+      {
+        "arm": "B",
+        "source": "c53214055ad1b9476a26eb6dd9e10aa562b62ecce2b87f64349fea9ac6bed03f",
+        "checks": [
+          {
+            "mode": "same",
+            "first_had_hint": true,
+            "next": "complete",
+            "reads": 2,
+            "directory_reads": 0,
+            "same_context": true
+          },
+          {
+            "mode": "renamed_after_reply",
+            "first_had_hint": true,
+            "next": "acquisition_selector_not_found",
+            "reads": 2,
+            "directory_reads": 0,
+            "same_context": true
+          },
+          {
+            "mode": "duplicate_after_reply",
+            "first_had_hint": true,
+            "next": "acquisition_selector_ambiguous",
+            "reads": 2,
+            "directory_reads": 0,
+            "same_context": true
+          }
+        ]
+      }
+    ]
+  },
+  "new_model_sessions": 0,
+  "end_to_end_user_wait_savings": null
+}
