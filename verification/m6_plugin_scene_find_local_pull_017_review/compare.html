@@ -9,54 +9,55 @@ body { margin: 0; height: 100dvh; display: flex; flex-direction: column; color: 
 header { padding: 12px 18px; background: #262c31; display: flex; gap: 12px 22px; align-items: center; flex-wrap: wrap; }
 h1 { font-size: 18px; margin: 0; }
 fieldset { padding: 0; margin: 0; border: 0; display: inline-flex; gap: 4px; }
-button { font: inherit; background: #313a40; border: 1px solid #61717a; color: inherit; border-radius: 5px; padding: 6px 13px; cursor: pointer; }
-button[aria-pressed="true"] { background: #dce6e2; color: #17251f; border-color: #dce6e2; }
-button:focus-visible { outline: 2px solid #f6b961; outline-offset: 2px; }
+label { position: relative; background: #313a40; border: 1px solid #61717a; border-radius: 5px; padding: 6px 13px; cursor: pointer; }
+label input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+label:has(:checked) { background: #dce6e2; color: #17251f; border-color: #dce6e2; }
+label:has(:focus-visible) { outline: 2px solid #f6b961; outline-offset: 2px; }
 .hint { color: #c0c8c6; font-size: 14px; }
 main { flex: 1; min-height: 0; overflow: auto; }
-img { display: block; width: 100%; height: 100%; object-fit: contain; }
-main.actual img { width: auto; height: auto; margin: 0 auto; max-width: none; }
+main img { display: none; width: 100%; height: 100%; object-fit: contain; }
+body:has(#portrait:checked):has(#before:checked) #portrait-before,
+body:has(#portrait:checked):has(#one:checked) #portrait-one,
+body:has(#angle:checked):has(#before:checked) #angle-before,
+body:has(#angle:checked):has(#one:checked) #angle-one { display: block; }
+body:has(#zoom:checked) main img { width: auto; height: auto; margin: 0 auto; max-width: none; }
+@supports not selector(body:has(input)) {
+  header fieldset, header label, .hint { display: none; }
+  main img { display: block; width: 100%; height: auto; }
+}
 </style>
 <header>
   <h1>风持眼周</h1>
-  <fieldset aria-label="机位"><button data-view="portrait" aria-pressed="true">全脸</button><button data-view="target_angle" aria-pressed="false">斜侧眼周</button></fieldset>
-  <fieldset aria-label="样本"><button data-sample="before" aria-pressed="true">修前</button><button data-sample="1" aria-pressed="false">1 号</button></fieldset>
-  <button id="zoom" aria-pressed="false">原始像素</button>
+  <fieldset aria-label="机位"><label><input id="portrait" type="radio" name="view" checked>全脸</label><label><input id="angle" type="radio" name="view">斜侧眼周</label></fieldset>
+  <fieldset aria-label="样本"><label><input id="before" type="radio" name="sample" checked>修前</label><label><input id="one" type="radio" name="sample">1 号</label></fieldset>
+  <label><input id="zoom" type="checkbox">原始像素</label>
   <span class="hint">按空格在同一位置切换修前与 1 号</span>
 </header>
-<main id="pane"><img id="picture" alt="修前全脸" src="portrait_before.png"></main>
+<main id="pane">
+  <img id="portrait-before" alt="修前全脸" src="portrait_before.png">
+  <img id="portrait-one" alt="1 号全脸" src="portrait_1.png">
+  <img id="angle-before" alt="修前斜侧眼周" src="target_angle_before.png">
+  <img id="angle-one" alt="1 号斜侧眼周" src="target_angle_1.png">
+</main>
+<noscript><style>.hint { display: none; }</style></noscript>
 <script>
 const pane = document.getElementById('pane');
-const photo = document.getElementById('picture');
 const zoom = document.getElementById('zoom');
-let view = 'portrait';
-let sample = 'before';
-const names = {portrait: '全脸', target_angle: '斜侧眼周'};
-const eye = {portrait: [.594, .55], target_angle: [.447, .495]};
 function centerEye() {
-  if (!pane.classList.contains('actual')) return;
-  pane.scrollLeft = photo.offsetWidth * eye[view][0] - pane.clientWidth / 2;
-  pane.scrollTop = photo.offsetHeight * eye[view][1] - pane.clientHeight / 2;
+  if (!zoom.checked) return;
+  const view = document.querySelector('[name=view]:checked').id;
+  const sample = document.querySelector('[name=sample]:checked').id;
+  const photo = document.getElementById(view + '-' + sample);
+  const eye = view === 'portrait' ? [.594, .55] : [.447, .495];
+  pane.scrollLeft = photo.offsetWidth * eye[0] - pane.clientWidth / 2;
+  pane.scrollTop = photo.offsetHeight * eye[1] - pane.clientHeight / 2;
 }
-function display(center) {
-  const filename = view + '_' + sample + '.png';
-  photo.onload = center ? centerEye : null;
-  photo.src = filename;
-  photo.alt = (sample === 'before' ? '修前' : '1 号') + names[view];
-  document.querySelectorAll('[data-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
-  document.querySelectorAll('[data-sample]').forEach(b => b.setAttribute('aria-pressed', b.dataset.sample === sample));
-  if (center && photo.complete) requestAnimationFrame(centerEye);
-}
-document.querySelectorAll('[data-view]').forEach(b => b.onclick = () => { view = b.dataset.view; display(true); });
-document.querySelectorAll('[data-sample]').forEach(b => b.onclick = () => { sample = b.dataset.sample; display(false); });
-zoom.onclick = () => { zoom.setAttribute('aria-pressed', pane.classList.toggle('actual')); centerEye(); };
+document.querySelectorAll('[name=view], #zoom').forEach(control => control.addEventListener('change', centerEye));
 document.addEventListener('keydown', event => {
   if (event.code === 'Space' && !event.repeat) {
     event.preventDefault();
-    sample = sample === 'before' ? '1' : 'before';
-    display(false);
+    document.querySelector('[name=sample]:not(:checked)').checked = true;
   }
 });
-for (const v of Object.keys(names)) for (const s of ['before', '1']) new Image().src = v + '_' + s + '.png';
 </script>
 </html>
