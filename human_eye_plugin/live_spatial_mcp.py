@@ -239,6 +239,10 @@ LIVE_MCP_TOOLS_SCHEMA = [
             '{"query":{"mode":"active_observation","objects":[{"name":"Target"}],"focus":{"task_region":{"reference":{"name":"Reference"},"relation":"nearest_surface"}}}}. '
             "A successful image brief can provide the global closest gap, one target source triangle at that gap, "
             "the original PNG and a sampled pixel. Measure the respective selections to report gaps for separate pieces. "
+            "With query={mode:active_observation} alone, top-level task_instruction can select roles from current "
+            "world bounds, horizontal filled-square or largest projected footprint evidence, and the nearest actual "
+            "surface among references of given dimensions strictly on one world axis side. Supported Chinese geometry "
+            "instructions use m or mm and optional dimension tolerance. Unmatched or ambiguous roles return unknown. "
             "Directory query={mode:directory} with include_image=false returns tight evaluated world bounds, AABB centers and an independent directory binding. For whole-object A-to-B distance use "
             "{\"include_image\":false,\"query\":{\"mode\":\"task\",\"objects\":[{\"name\":\"A\"},{\"name\":\"B\"}],\"requested_facts\":[\"surface_proximity\"]}}. "
             "Includes world closest points and world A-to-B direction at positive distance. "
@@ -272,9 +276,17 @@ LIVE_MCP_TOOLS_SCHEMA = [
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
-                "then": {"properties": {"task_instruction": {"const": ""}},
-                         "not": {"anyOf": [{"required": [field]} for field in
+                "then": {"not": {"anyOf": [{"required": [field]} for field in
                              ("focal_id", "reference_id", "goal", "scene_delta")]}}},
+              {"if": {"required": ["query"], "properties": {"query": {
+                    "required": ["mode"], "properties": {"mode": {"const": "source_region"}}}}},
+                "then": {"properties": {"task_instruction": {"const": ""}}}},
+              {"if": {"required": ["query", "task_instruction"], "properties": {
+                    "query": {"required": ["mode"], "properties": {"mode": {"const": "active_observation"}}},
+                    "task_instruction": {"minLength": 1}}},
+                "then": {"not": {"required": ["task_context"]}, "properties": {
+                    "task_instruction": {"pattern": r"\S"},
+                    "query": {"properties": {"mode": {}}, "additionalProperties": False}}}},
               {"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"const": "directory"}}}}},
                 "then": {"required": ["include_image"],
@@ -565,9 +577,11 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
         if selected_query['mode'] == 'active_observation':
-            if (arguments.get('task_instruction', '')
-                    or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
+            if any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta')):
                 raise ValueError('active_observation accepts visual observation without instruction, pair, goal or scene_delta')
+            instruction = arguments.get('task_instruction', '')
+            if instruction and (not instruction.strip() or set(selected_query) != {'mode'} or 'task_context' in arguments):
+                raise ValueError('active_observation task_instruction requires nonempty text and query.mode only')
         if selected_query['mode'] == 'source_region':
             if (arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):

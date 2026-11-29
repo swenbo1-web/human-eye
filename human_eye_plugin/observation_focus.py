@@ -304,7 +304,7 @@ def _nearest_surface_component(captured, binding, object_index, reference, order
 
 
 def _select_nearest_surface(captured, binding, object_index, task_region, ordered_sha,
-                            cache, work, stages, check_budget):
+                            cache, work, stages, check_budget, nearest_measurement=None):
     reference_index = _object_index(binding, task_region['reference'])
     if object_index == reference_index:
         raise ValueError('focus_task_region_distinct_reference_required')
@@ -326,25 +326,31 @@ def _select_nearest_surface(captured, binding, object_index, task_region, ordere
 
     if binding['capture_state'] is None:
         return unknown('capture_generation_unavailable')
-    check_budget('before_nearest_surface_focus_meshes')
-    started = time.perf_counter_ns()
-    left, right = _meshes_from_objects(
-        (mesh['vertices'], mesh['faces'], (obj['host_id'], obj['instance_id']), obj['object_name'])
-        for obj, mesh in zip(objects, rows, strict=True))
-    stages['nearest_surface_mesh_preparation'] = _interval(started)
+    if nearest_measurement is None:
+        check_budget('before_nearest_surface_focus_meshes')
+        started = time.perf_counter_ns()
+        left, right = _meshes_from_objects(
+            (mesh['vertices'], mesh['faces'], (obj['host_id'], obj['instance_id']), obj['object_name'])
+            for obj, mesh in zip(objects, rows, strict=True))
+        stages['nearest_surface_mesh_preparation'] = _interval(started)
 
-    check_budget('before_nearest_surface_focus_measurement')
-    started = time.perf_counter_ns()
-    diagnostics = {}
-    measured = _surface_pair_measurement(
-        left, right, cache, check_budget, source=captured['source'], diagnostics=diagnostics,
-        witness_capture={
-            'document_epoch': binding['document_epoch'], 'capture_state': binding['capture_state'],
-            'ordered_geometry_sha256': ordered_sha,
-        })
-    stages['nearest_surface_measurement'] = _interval(started)
-    work.update(surface_pair_count=diagnostics['surface_pair_count'],
-                surface_pair_cache_hit=diagnostics['surface_pair_cache_hit'])
+        check_budget('before_nearest_surface_focus_measurement')
+        started = time.perf_counter_ns()
+        diagnostics = {}
+        measured = _surface_pair_measurement(
+            left, right, cache, check_budget, source=captured['source'], diagnostics=diagnostics,
+            witness_capture={
+                'document_epoch': binding['document_epoch'], 'capture_state': binding['capture_state'],
+                'ordered_geometry_sha256': ordered_sha,
+            })
+        stages['nearest_surface_measurement'] = _interval(started)
+        work.update(surface_pair_count=diagnostics['surface_pair_count'],
+                    surface_pair_cache_hit=diagnostics['surface_pair_cache_hit'])
+    else:
+        if nearest_measurement[:3] != (objects[0]['host_id'], objects[1]['host_id'], ordered_sha):
+            raise ValueError('task_focus_nearest_measurement_binding_mismatch')
+        measured = nearest_measurement[3]
+        work['task_focus_rank_witness_reused'] = True
     check_budget('after_nearest_surface_focus_measurement')
 
     distance = measured['distance_m']
@@ -4051,7 +4057,8 @@ class FocusState:
 
 
 def observe_focus(captured, selector, focus, directory, context, binding, display, ordered_sha,
-                  validation_stage, *, include_image, construction_callback, check_budget):
+                  validation_stage, *, include_image, construction_callback, check_budget,
+                  nearest_measurement=None):
     index = _object_index(binding, selector)
     work = dict(raster_attempts=0, raster_completed=0, PNG_bytes=0, NPZ_bytes=0, array_payload_bytes=0,
                 local_verified_images=0, temporary_encoded_archive_bytes=0)
@@ -4076,8 +4083,9 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
         task = None
         if task_region is not None:
             if nearest:
+                options = {} if nearest_measurement is None else {'nearest_measurement': nearest_measurement}
                 task = _select_nearest_surface(captured, binding, index, task_region, ordered_sha,
-                                               context.scene_cache, work, stages, check_budget)
+                                               context.scene_cache, work, stages, check_budget, **options)
             else:
                 task = select_task_region(captured, binding, index, task_region, check_budget)
             source_index = task['primary_source_triangle_index']

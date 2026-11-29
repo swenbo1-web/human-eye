@@ -1053,9 +1053,18 @@ class LiveSpatialService:
                 raise ValueError('source_region accepts region and reference selectors only in query')
             return self._observe_source_region(session_id, query, include_image=include_image)
         if query['mode'] == 'active_observation':
-            if (task_instruction or focal_id is not None or reference_id is not None
-                    or goal is not None or scene_delta is not None):
+            if (focal_id is not None or reference_id is not None or goal is not None or scene_delta is not None):
                 raise ValueError('active_observation accepts visual observation without instruction, pair, goal or scene_delta')
+            if task_instruction:
+                if not task_instruction.strip() or set(query) != {'mode'} or task_context is not None:
+                    raise ValueError('active_observation task_instruction requires nonempty text and query.mode only')
+                from .task_focus import parse_task_focus, task_focus_resolution, task_focus_unknown
+                parsed = parse_task_focus(task_instruction)
+                if parsed is None:
+                    result = task_focus_unknown(task_focus_resolution())
+                    result['session_id'] = session_id
+                    return result
+                return self._observe_active_observation(session_id, include_image=include_image, instruction=parsed)
             selector = query['objects'][0] if 'objects' in query else None
             options = {'focus': query['focus']} if 'focus' in query else {}
             return self._observe_active_observation(session_id, include_image=include_image,
@@ -1834,7 +1843,7 @@ class LiveSpatialService:
             context.lock.release()
 
     def _observe_active_observation(self, session_id, *, include_image, selector=None, task_query=None, region_task=None,
-                                    focus=None):
+                                    focus=None, instruction=None):
         from .active_observation_host import source_binding, observe_capture
         from .read_context import capture_key, query_key
         if not self.config.get('enabled', True):
@@ -1872,7 +1881,8 @@ class LiveSpatialService:
                 task_prepare_started = time.perf_counter_ns()
                 task_view, task_sources, task_work = self._prepare_observation_task_view(captured, task_query)
                 task_prepare_closed = time.perf_counter_ns()
-            if focus is None:
+            resolution = None
+            if focus is None and instruction is None:
                 context.activate(captured, 'active_observation', binding)
             else:
                 from .observation_focus import observe_focus
@@ -1886,9 +1896,26 @@ class LiveSpatialService:
                 display = display_state(captured, binding)
                 ordered_sha = ordered_geometry_identity(captured, binding)
                 self._check_request_budget('after_focus_capture_validation')
-                context.activate(captured, 'active_observation_focus', dict(session=session_id,
+                selection = dict(session=session_id,
                     selector=selector, focus=focus, source=binding['source_binding_sha256'],
-                    geometry=ordered_sha, display=display['identity']))
+                    geometry=ordered_sha, display=display['identity'])
+                if instruction is not None:
+                    selection['task_focus'] = instruction
+                context.activate(captured, 'active_observation_focus', selection)
+                if instruction is not None:
+                    from .task_focus import resolve_task_focus, task_focus_unknown
+                    resolution_started = time.perf_counter_ns()
+                    (resolution, measured, resolution_work), resolution_hit = context.prepared('task_focus_roles',
+                        lambda: resolve_task_focus(captured, instruction, binding, display, ordered_sha,
+                                                    context.scene_cache, self._check_request_budget))
+                    if resolution['status'] == 'resolved':
+                        target = resolution['focal']['selected']
+                        reference = resolution['reference']['selected']
+                        selector = {'id': target['host_id']}
+                        focus = {'task_region': {'reference': {'id': reference['host_id']},
+                                                 'relation': 'nearest_surface'}}
+                        nearest_measurement = (target['host_id'], reference['host_id'], ordered_sha, measured)
+                    resolution_closed = time.perf_counter_ns()
             binding_digest = hashlib.sha256(json.dumps(binding, sort_keys=True,
                 separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()).hexdigest()
 
@@ -1899,11 +1926,19 @@ class LiveSpatialService:
                     view_name=view_name, attempt=construction['attempts'], binding_digest=binding_digest)
 
             def compute():
+                if resolution is not None and resolution['status'] != 'resolved':
+                    source = {key: binding[key] for key in ('document_epoch', 'capture_state',
+                        'source_binding_sha256', 'scene_revision', 'capture_scope')}
+                    source['display_identity'] = display['identity']
+                    return task_focus_unknown(resolution, source), ()
                 directory = self.state_path.parent / (self.state_path.name + '.active_observation') / uuid.uuid4().hex
                 if focus is not None:
+                    options = {} if resolution is None else {'nearest_measurement': nearest_measurement}
                     observed = observe_focus(captured, selector, focus, directory, context, binding, display,
                         ordered_sha, validation_stage, include_image=include_image,
-                        construction_callback=before_construction, check_budget=self._check_request_budget)
+                        construction_callback=before_construction, check_budget=self._check_request_budget, **options)
+                    if resolution is not None:
+                        observed['facts']['task_focus'] = resolution
                     return observed, ()
                 geometry_ids = []
                 region_options = {} if region_task is None else {'region_task': region_task}
@@ -1946,6 +1981,11 @@ class LiveSpatialService:
                               'elapsed_ns': capture_closed - capture_started},
                 result_lookup={'started_ns': lookup_started, 'closed_ns': lookup_closed,
                                'elapsed_ns': lookup_closed - lookup_started})
+            if resolution is not None:
+                work['task_focus'] = {key: 0 for key in resolution_work} if resolution_hit else resolution_work
+                work['task_focus']['result_cache_hit'] = resolution_hit
+                result['stages']['task_focus_resolution'] = {'started_ns': resolution_started,
+                    'closed_ns': resolution_closed, 'elapsed_ns': resolution_closed - resolution_started}
             result['session_id'] = session_id
             self._bind_read_result(result, source_check)
             if region_task is not None:
