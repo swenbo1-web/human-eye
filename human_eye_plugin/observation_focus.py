@@ -2871,7 +2871,15 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
     if 'continuation' in stats:
         work['focus_occluder_continuation_probe_samples'] = stats['continuation']['edge_local_samples']
     if 'cross_plane' in stats:
-        work['focus_occluder_cross_plane_probe_samples'] = stats['cross_plane']['edge_local_samples']
+        cross_plane = stats['cross_plane']
+        work['focus_occluder_cross_plane_probe_samples'] = cross_plane['edge_local_samples']
+        if 'geometry_scope' in cross_plane:
+            scope = cross_plane['geometry_scope']
+            work.update(focus_occluder_cross_plane_scope_faces=cross_plane['input_faces'],
+                        focus_occluder_cross_plane_cheap_faces=scope['cheap_face_visits'],
+                        focus_occluder_cross_plane_detailed_faces=cross_plane['faces_scanned'],
+                        focus_occluder_cross_plane_excluded_faces=scope['object_rejected_faces']
+                        + scope['partition_rejected_faces'])
     return alternative, stats
 
 
@@ -3117,6 +3125,110 @@ def _cross_plane_basis(forward):
     return tangent, bitangent, forward
 
 
+def _cross_plane_chart_planes(basis):
+    tangent, bitangent, forward = basis
+    forward_norm = dot(forward, forward)
+    planes = [forward]
+    for axis in (tangent, bitangent):
+        scale = _FOCUS_CROSS_PLANE_SLOPE_LIMIT * dot(axis, axis)
+        for sign in (-1, 1):
+            plane = tuple(scale * n + sign * forward_norm * u for n, u in zip(forward, axis, strict=True))
+            size = max(map(abs, plane))
+            planes.append(tuple(q / size for q in plane))
+    return tuple(planes)
+
+
+def _cross_plane_aabb_rejection(bounds, anchor, planes):
+    low, high = bounds
+    if not all(math.isfinite(q) for q in (*low, *high)):
+        return None
+    low, high = vector(low), vector(high)
+    for i, plane in enumerate(planes):
+        upper = sum(q * ((hi if q > 0 else lo) - a)
+                    for q, lo, hi, a in zip(plane, low, high, anchor, strict=True))
+        if upper < 0:
+            return i
+    return None
+
+
+def _cross_plane_negative_vertices(vertices, plane, anchor):
+    """Outwardly enclose an exact affine support test on binary64 vertices."""
+    try:
+        offset = float(-dot(plane, anchor))
+    except OverflowError:
+        return np.zeros(len(vertices), dtype=bool)
+    with np.errstate(over='ignore', under='ignore', invalid='ignore'):
+        upper = np.full(len(vertices), np.nextafter(offset, math.inf))
+        finite = np.isfinite(upper)
+        for coordinates, term in zip(vertices.T, plane, strict=True):
+            coefficient = float(term)
+            low, high = np.nextafter(coefficient, -math.inf), np.nextafter(coefficient, math.inf)
+            piece = np.maximum(coordinates * low, coordinates * high)
+            upper += np.nextafter(piece, math.inf)
+            finite &= np.isfinite(piece) & np.isfinite(upper)
+            upper = np.nextafter(upper, math.inf)
+    return finite & (upper < 0)
+
+
+def _cross_plane_scope(prepared, owners, bounds, basis, anchor, stats, check_budget):
+    check_budget('focus_before_occluder_cross_plane_scope')
+    started = time.perf_counter_ns()
+    planes = _cross_plane_chart_planes(basis)
+    scope = dict(schema='strict-anchor-chart-scope-v1', state='checking', input_faces=stats['input_faces'],
+                 retained_faces=0, object_rejected_faces=0, partition_rejected_faces=0, object_bounds_checked=0,
+                 cheap_face_visits=0, cheap_vertex_visits=0, cheap_face_plane_tests=0, cheap_vertex_plane_tests=0,
+                 coarse_face_limit=_FOCUS_PROBE_FACE_LIMIT, coarse_vertex_limit=_FOCUS_PROBE_VERTEX_LIMIT,
+                 chart_planes_world_exact=[list(map(str, p)) for p in planes], objects=[])
+    stats['geometry_scope'] = scope
+    retained = {}
+    try:
+        _side_channel_check_coordinates(planes)
+        if scope['input_faces'] > _FOCUS_PROBE_FACE_LIMIT:
+            raise _SideChannelLimit('coarse_face_limit')
+        for owner in owners:
+            check_budget('focus_occluder_cross_plane_scope_object')
+            mesh = prepared.meshes[owner]
+            count = len(mesh.faces)
+            scope['object_bounds_checked'] += 1
+            plane = _cross_plane_aabb_rejection(bounds[owner], anchor, planes)
+            detail = dict(object_index=owner, input_faces=count, aabb_plane_index=plane,
+                          partition_checked=False, rejected_runs=[], retained_faces=0)
+            scope['objects'].append(detail)
+            if plane is not None:
+                scope['object_rejected_faces'] += count
+                continue
+            if scope['cheap_vertex_visits'] + len(mesh.vertices) > _FOCUS_PROBE_VERTEX_LIMIT:
+                raise _SideChannelLimit('coarse_vertex_limit')
+            scope['cheap_vertex_visits'] += len(mesh.vertices)
+            scope['cheap_face_visits'] += count
+            detail['partition_checked'] = True
+            reasons = np.full(count, -1, dtype=np.int8)
+            for index, plane in enumerate(planes):
+                check_budget('focus_occluder_cross_plane_scope_partition')
+                negative = _cross_plane_negative_vertices(mesh.vertices, plane, anchor)
+                outside = negative[mesh.faces].all(axis=1)
+                reasons[(reasons < 0) & outside] = index
+                scope['cheap_face_plane_tests'] += count
+                scope['cheap_vertex_plane_tests'] += len(mesh.vertices)
+            keep = np.flatnonzero(reasons < 0).tolist()
+            changes = np.r_[0, np.flatnonzero(reasons[:-1] != reasons[1:]) + 1, count]
+            detail['rejected_runs'] = [[int(start), int(stop), int(reasons[start])]
+                                       for start, stop in zip(changes[:-1], changes[1:], strict=True)
+                                       if start < stop and reasons[start] >= 0]
+            detail['retained_faces'] = len(keep)
+            scope['retained_faces'] += len(keep)
+            scope['partition_rejected_faces'] += count - len(keep)
+            retained[owner] = keep
+        scope['state'] = 'within_detailed_limit' if scope['retained_faces'] <= _FOCUS_CROSS_PLANE_FACE_LIMIT else 'face_limit'
+        check_budget('focus_after_occluder_cross_plane_scope')
+    except _SideChannelLimit as error:
+        scope['state'] = str(error)
+        raise
+    finally:
+        scope.update(_interval(started))
+    return retained, planes
+
+
 def _cross_plane_shadow(points, anchor, basis, window):
     p, q, r = (subtract(p, anchor) for p in points)
     if max(dot(basis[2], ray) for ray in (p, q, r)) <= 0:
@@ -3140,24 +3252,30 @@ def _cross_plane_shadow(points, anchor, basis, window):
     return 'angular_shadow' if signed_area(outline) > 0 else 'outside_chart', outline, planes
 
 
-def _cross_plane_cells(prepared, mask, evidence, anchor, basis, stats, check_budget):
+def _cross_plane_cells(prepared, mask, bounds, evidence, anchor, basis, stats, check_budget):
     # The witness starts this fallback, but every displayed original triangle
     # can constrain the search, including unselected faces of the target.
     first = [row['object_index'] for row in (*evidence['first_frame'], *evidence['later_probe'])]
     owners = [i for i in dict.fromkeys((*first, *range(len(mask)))) if mask[i]]
     stats['input_faces'] = sum(len(prepared.meshes[i].faces) for i in owners)
+    chart_planes = ()
     if stats['input_faces'] > _FOCUS_CROSS_PLANE_FACE_LIMIT:
-        raise _SideChannelLimit('face_limit')
+        retained, chart_planes = _cross_plane_scope(prepared, owners, bounds, basis, anchor, stats, check_budget)
+        if stats['geometry_scope']['retained_faces'] > _FOCUS_CROSS_PLANE_FACE_LIMIT:
+            raise _SideChannelLimit('face_limit')
+    else:
+        retained = {owner: range(len(prepared.meshes[owner].faces)) for owner in owners}
     extent = Fraction(_FOCUS_CROSS_PLANE_SLOPE_LIMIT)
     window = ((-extent, -extent), (extent, -extent), (extent, extent), (-extent, extent))
     cells = [window]
     camera_planes = []
-    for owner in owners:
+    for owner, rows in retained.items():
         mesh = prepared.meshes[owner]
         points = {}
-        for source, face in enumerate(mesh.faces):
+        for source in rows:
             check_budget('focus_occluder_cross_plane_source')
             stats['faces_scanned'] += 1
+            face = mesh.faces[source]
             for vertex in map(int, face):
                 if vertex not in points:
                     points[vertex] = vector(mesh.vertices[vertex].tolist())
@@ -3187,8 +3305,8 @@ def _cross_plane_cells(prepared, mask, evidence, anchor, basis, stats, check_bud
             cells = pending
             stats['peak_cells'] = max(stats['peak_cells'], len(cells))
             if not cells:
-                return (), camera_planes
-    return sorted(cells, key=signed_area, reverse=True), camera_planes
+                return (), camera_planes, chart_planes
+    return sorted(cells, key=signed_area, reverse=True), camera_planes, chart_planes
 
 
 def _cross_plane_camera_clear(ray, camera_planes, stats, check_budget):
@@ -3209,6 +3327,22 @@ def _cross_plane_camera_clear(ray, camera_planes, stats, check_budget):
 
 def _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets, whole, samples_used, check_budget):
     evidence = _cross_plane_evidence(whole)
+    if (not any(evidence.values())
+            and any(p['state'] in ('mesh_face_limit', 'component_face_limit', 'support_limit', 'row_limit')
+                    for p in (*whole['components'], *whole.get('patch_fallback', {}).get('components', ())))
+            and sum(len(mesh.faces) for mesh, visible in zip(prepared.meshes, mask, strict=True) if visible)
+            > _FOCUS_CROSS_PLANE_FACE_LIMIT):
+        # The old connected-component proof can itself run out of budget
+        # before reaching the angular limit on one joined displayed mesh.
+        # Only real first-frame depth witnesses can seed a scoped attempt.
+        seen = set()
+        for i, point in enumerate(whole['frame_points']):
+            if point['state'] != 'verified_foreground':
+                continue
+            owner, row = point['owner_object_index'], point['owner_source_triangle_index']
+            if (owner, row) not in seen:
+                seen.add((owner, row))
+                evidence['first_frame'].append(dict(object_index=owner, source_triangle_index=row, frame_point_index=i))
     if not any(evidence.values()):
         return None
     check_budget('focus_before_occluder_cross_plane')
@@ -3227,7 +3361,8 @@ def _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets,
         anchor = tuple(sum(axis) / len(targets) for axis in zip(*targets, strict=True))
         stats.update(anchor_world_exact=list(map(str, anchor)),
                      chart_basis_world_exact=[list(map(str, axis)) for axis in basis])
-        cells, camera_planes = _cross_plane_cells(prepared, mask, evidence, anchor, basis, stats, check_budget)
+        cells, camera_planes, chart_planes = _cross_plane_cells(
+            prepared, mask, bounds, evidence, anchor, basis, stats, check_budget)
         stats['final_cells'] = len(cells)
         existing = [*(pose['target_to_eye_unit'] for pose in poses),
                     *(record['pose']['target_to_eye_unit'] for branch in
@@ -3250,7 +3385,9 @@ def _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets,
                           slopes_exact=[str(x), str(y)], ray_world_exact=list(map(str, direction)),
                           state='camera_clearance_uncertain', hits=0, samples=[], eligible_pixel_centres=0)
             stats['candidates'][name] = record
-            if (dot(ray, forward) <= Fraction(1e-8) or not _cross_plane_camera_clear(ray, camera_planes, stats, check_budget)
+            if (dot(ray, forward) <= Fraction(1e-8)
+                    or any(dot(plane, ray) <= sum(map(abs, plane)) / (1 << 36) for plane in chart_planes)
+                    or not _cross_plane_camera_clear(ray, camera_planes, stats, check_budget)
                     or any(math.dist(camera['target_to_eye_unit'], old) <= 1e-12 for old in existing)):
                 continue
             target = _occluder_target_projection(prepared, camera)
