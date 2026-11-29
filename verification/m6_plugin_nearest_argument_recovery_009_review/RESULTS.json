@@ -1,0 +1,671 @@
+{
+  "source": {
+    "git_files": 15,
+    "inventory_entries": 954,
+    "bytes": 27909226,
+    "sources_each_arm": 145,
+    "changed_sources": [
+      "human_eye_plugin/live_spatial_mcp.py"
+    ]
+  },
+  "ground_truth": {
+    "focal": "Obj_024",
+    "winners": [
+      "Obj_001"
+    ],
+    "m": 0.0029999995604157448,
+    "mm": "3.000",
+    "exact_squared_m": "10376290500625/1152921504606846976",
+    "audit": {
+      "exact_tests": 20,
+      "strict_bounds": 11572,
+      "objects_finished_at_zero": 0
+    }
+  },
+  "engineering": {
+    "arms": {
+      "A": {
+        "requests": 29,
+        "host_captures": 6,
+        "nearest_stages": 5
+      },
+      "B": {
+        "requests": 29,
+        "host_captures": 6,
+        "nearest_stages": 5
+      }
+    },
+    "labels_with_added_hint": [
+      "historical_explicit_error",
+      "historical_implicit_error",
+      "quoted_non_ascii_error",
+      "explicit_context_error"
+    ]
+  },
+  "rows": [
+    {
+      "slot": "s01",
+      "arm": "A",
+      "group": 1,
+      "case": "explicit",
+      "thread": "01a22567-3d87-7580-9062-d27980c2ac87",
+      "error_visible_ns": 7666515500,
+      "next_tool_ns": 21898386900,
+      "sufficient_evidence_ns": 29721468900,
+      "first_correct_visible_ns": 35444142600,
+      "final_ns": 35444509600,
+      "error_to_next_ns": 14231871400,
+      "error_to_evidence_ns": 22054953400,
+      "error_to_answer_ns": 27777627100,
+      "calls_after_error_to_evidence": 2,
+      "measurement_session": "obj024-nearest-20261129",
+      "exact_example_used_next": false,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "focal_id": "Obj_024",
+            "query": {
+              "mode": "surface_nearest"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "objects": [
+                {
+                  "name": "Obj_024"
+                }
+              ]
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 2,
+      "host_ns": 204928500,
+      "output_bytes": 3905,
+      "usage": {
+        "totalTokens": 45732,
+        "inputTokens": 44863,
+        "cachedInputTokens": 25344,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 869,
+        "reasoningOutputTokens": 208
+      }
+    },
+    {
+      "slot": "s02",
+      "arm": "B",
+      "group": 1,
+      "case": "explicit",
+      "thread": "01a22567-f4c3-72d1-a726-5a40f9625467",
+      "error_visible_ns": 20790274600,
+      "next_tool_ns": 28679786200,
+      "sufficient_evidence_ns": 28980561400,
+      "first_correct_visible_ns": 34813105700,
+      "final_ns": 34813571400,
+      "error_to_next_ns": 7889511600,
+      "error_to_evidence_ns": 8190286800,
+      "error_to_answer_ns": 14022831100,
+      "calls_after_error_to_evidence": 1,
+      "measurement_session": "obj024-nearest-20261129",
+      "exact_example_used_next": true,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "objects": [
+                {
+                  "name": "Obj_024"
+                }
+              ]
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 1,
+      "host_ns": 247474600,
+      "output_bytes": 3556,
+      "usage": {
+        "totalTokens": 48972,
+        "inputTokens": 48212,
+        "cachedInputTokens": 41984,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 760,
+        "reasoningOutputTokens": 229
+      }
+    },
+    {
+      "slot": "s03",
+      "arm": "B",
+      "group": 2,
+      "case": "default",
+      "thread": "01a22568-bb32-7e81-85b9-ccf266ae9f8c",
+      "error_visible_ns": 21899153200,
+      "next_tool_ns": 28404217200,
+      "sufficient_evidence_ns": 34359039200,
+      "first_correct_visible_ns": 41097105900,
+      "final_ns": 41277080300,
+      "error_to_next_ns": 6505064000,
+      "error_to_evidence_ns": 12459886000,
+      "error_to_answer_ns": 19197952700,
+      "calls_after_error_to_evidence": 2,
+      "measurement_session": "mcp-661ac1b9-585e-444b-a115-8ebe38d3ee87",
+      "exact_example_used_next": false,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "include_image": false,
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            },
+            "response_detail": "full"
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "name": "Obj_024"
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 2,
+      "host_ns": 331833500,
+      "output_bytes": 4197,
+      "usage": {
+        "totalTokens": 60547,
+        "inputTokens": 59575,
+        "cachedInputTokens": 54400,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 972,
+        "reasoningOutputTokens": 268
+      }
+    },
+    {
+      "slot": "s04",
+      "arm": "A",
+      "group": 2,
+      "case": "default",
+      "thread": "01a22569-9657-7f02-a701-cab756c283e0",
+      "error_visible_ns": 20618326200,
+      "next_tool_ns": 28146265300,
+      "sufficient_evidence_ns": 47143411400,
+      "first_correct_visible_ns": 53192951400,
+      "final_ns": 53193788600,
+      "error_to_next_ns": 7527939100,
+      "error_to_evidence_ns": 26525085200,
+      "error_to_answer_ns": 32574625200,
+      "calls_after_error_to_evidence": 4,
+      "measurement_session": "mcp-d4a4575e-ce79-4840-b8a9-b1046085d76b",
+      "exact_example_used_next": false,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "include_image": false,
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            },
+            "response_detail": "full"
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "include_image": false,
+            "query": {
+              "mode": "surface_nearest",
+              "objects": [
+                {
+                  "id": "Obj_024"
+                }
+              ]
+            },
+            "response_detail": "full"
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "include_image": false,
+            "query": {
+              "mode": "directory"
+            },
+            "response_detail": "full"
+          },
+          "status": "scene_directory"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "name": "Obj_024"
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 3,
+      "host_ns": 284842900,
+      "output_bytes": 15879,
+      "usage": {
+        "totalTokens": 92586,
+        "inputTokens": 91465,
+        "cachedInputTokens": 79744,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 1121,
+        "reasoningOutputTokens": 345
+      }
+    },
+    {
+      "slot": "s05",
+      "arm": "B",
+      "group": 3,
+      "case": "explicit",
+      "thread": "01a2256a-a18b-7c01-a678-241d79b1d939",
+      "error_visible_ns": 22994320500,
+      "next_tool_ns": 30066136400,
+      "sufficient_evidence_ns": 30504558600,
+      "first_correct_visible_ns": 35954255500,
+      "final_ns": 35954959600,
+      "error_to_next_ns": 7071815900,
+      "error_to_evidence_ns": 7510238100,
+      "error_to_answer_ns": 12959935000,
+      "calls_after_error_to_evidence": 1,
+      "measurement_session": "obj024-nearest-20261129",
+      "exact_example_used_next": true,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "objects": [
+                {
+                  "name": "Obj_024"
+                }
+              ]
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 1,
+      "host_ns": 396660500,
+      "output_bytes": 3556,
+      "usage": {
+        "totalTokens": 49113,
+        "inputTokens": 48318,
+        "cachedInputTokens": 33152,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 795,
+        "reasoningOutputTokens": 178
+      }
+    },
+    {
+      "slot": "s06",
+      "arm": "A",
+      "group": 3,
+      "case": "explicit",
+      "thread": "01a2256b-6958-7111-a09a-1cebe04a0ab4",
+      "error_visible_ns": 23963304100,
+      "next_tool_ns": 31490341300,
+      "sufficient_evidence_ns": 31706136100,
+      "first_correct_visible_ns": 37661914400,
+      "final_ns": 37662093700,
+      "error_to_next_ns": 7527037200,
+      "error_to_evidence_ns": 7742832000,
+      "error_to_answer_ns": 13698610300,
+      "calls_after_error_to_evidence": 1,
+      "measurement_session": "mcp-a9505de7-3583-4bf4-823b-3d0cde70167f",
+      "exact_example_used_next": false,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "session_id": "obj024-nearest-20261129",
+            "include_image": false,
+            "response_detail": "full",
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "name": "Obj_024"
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 1,
+      "host_ns": 181731200,
+      "output_bytes": 3092,
+      "usage": {
+        "totalTokens": 49293,
+        "inputTokens": 48400,
+        "cachedInputTokens": 36992,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 893,
+        "reasoningOutputTokens": 200
+      }
+    },
+    {
+      "slot": "s07",
+      "arm": "A",
+      "group": 4,
+      "case": "default",
+      "thread": "01a2256c-33f9-7a83-bfd0-f259535d8810",
+      "error_visible_ns": 21596930200,
+      "next_tool_ns": 30318338400,
+      "sufficient_evidence_ns": 36464623900,
+      "first_correct_visible_ns": 43809463200,
+      "final_ns": 43809652300,
+      "error_to_next_ns": 8721408200,
+      "error_to_evidence_ns": 14867693700,
+      "error_to_answer_ns": 22212533000,
+      "calls_after_error_to_evidence": 2,
+      "measurement_session": "mcp-f58838a2-dcff-46b9-97ba-a070d73e9452",
+      "exact_example_used_next": false,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "include_image": false,
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            },
+            "response_detail": "full"
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "name": "Obj_024"
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 2,
+      "host_ns": 217975200,
+      "output_bytes": 3908,
+      "usage": {
+        "totalTokens": 60097,
+        "inputTokens": 59172,
+        "cachedInputTokens": 47360,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 925,
+        "reasoningOutputTokens": 275
+      }
+    },
+    {
+      "slot": "s08",
+      "arm": "B",
+      "group": 4,
+      "case": "default",
+      "thread": "01a2256d-209a-72c3-9a9b-d80b27c20da2",
+      "error_visible_ns": 20536916400,
+      "next_tool_ns": 26567375600,
+      "sufficient_evidence_ns": 33126222300,
+      "first_correct_visible_ns": 40659425500,
+      "final_ns": 40659556700,
+      "error_to_next_ns": 6030459200,
+      "error_to_evidence_ns": 12589305900,
+      "error_to_answer_ns": 20122509100,
+      "calls_after_error_to_evidence": 2,
+      "measurement_session": "mcp-c092893d-e2c9-4fa8-8aef-9555cb59232a",
+      "exact_example_used_next": false,
+      "actions": [
+        {
+          "tool": "human_eye_scene_observe",
+          "arguments": {
+            "include_image": false,
+            "query": {
+              "mode": "surface_nearest",
+              "focal_id": "Obj_024"
+            },
+            "response_detail": "full"
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "id": "Obj_024"
+            }
+          },
+          "status": "error"
+        },
+        {
+          "tool": "human_eye_surface_nearest",
+          "arguments": {
+            "target": {
+              "name": "Obj_024"
+            }
+          },
+          "status": "surface_nearest"
+        }
+      ],
+      "host_reads": 2,
+      "host_ns": 191291900,
+      "output_bytes": 4197,
+      "usage": {
+        "totalTokens": 59850,
+        "inputTokens": 59081,
+        "cachedInputTokens": 53760,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 769,
+        "reasoningOutputTokens": 243
+      }
+    }
+  ],
+  "groups": [
+    {
+      "group": 1,
+      "case": "explicit",
+      "subsequent_calls_AB": [
+        2,
+        1
+      ],
+      "time_saved_s": {
+        "error_to_next": 6.3423598,
+        "error_to_evidence": 13.8646666,
+        "error_to_answer": 13.754796,
+        "first_correct_visible": 0.6310369,
+        "error_visible": -13.1237591
+      }
+    },
+    {
+      "group": 2,
+      "case": "default",
+      "subsequent_calls_AB": [
+        4,
+        2
+      ],
+      "time_saved_s": {
+        "error_to_next": 1.0228751,
+        "error_to_evidence": 14.0651992,
+        "error_to_answer": 13.3766725,
+        "first_correct_visible": 12.0958455,
+        "error_visible": -1.280827
+      }
+    },
+    {
+      "group": 3,
+      "case": "explicit",
+      "subsequent_calls_AB": [
+        1,
+        1
+      ],
+      "time_saved_s": {
+        "error_to_next": 0.4552213,
+        "error_to_evidence": 0.2325939,
+        "error_to_answer": 0.7386753,
+        "first_correct_visible": 1.7076589,
+        "error_visible": 0.9689836
+      }
+    },
+    {
+      "group": 4,
+      "case": "default",
+      "subsequent_calls_AB": [
+        2,
+        2
+      ],
+      "time_saved_s": {
+        "error_to_next": 2.690949,
+        "error_to_evidence": 2.2783878,
+        "error_to_answer": 2.0900239,
+        "first_correct_visible": 3.1500377,
+        "error_visible": 1.0600138
+      }
+    }
+  ],
+  "by_arm": {
+    "A": {
+      "correct": 4,
+      "next_call_sufficient": 1,
+      "calls": 13,
+      "host_reads": 8,
+      "host_seconds": 0.8894778,
+      "response_bytes": 26784,
+      "tokens": {
+        "totalTokens": 247708,
+        "inputTokens": 243900,
+        "cachedInputTokens": 189440,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 3808,
+        "reasoningOutputTokens": 1028
+      }
+    },
+    "B": {
+      "correct": 4,
+      "next_call_sufficient": 2,
+      "calls": 10,
+      "host_reads": 6,
+      "host_seconds": 1.1672605,
+      "response_bytes": 15506,
+      "tokens": {
+        "totalTokens": 218482,
+        "inputTokens": 215186,
+        "cachedInputTokens": 183296,
+        "cacheWriteInputTokens": 0,
+        "outputTokens": 3296,
+        "reasoningOutputTokens": 918
+      }
+    }
+  },
+  "paired_median_saved_s": {
+    "error_to_next": 1.85691205,
+    "error_to_evidence": 8.0715272,
+    "error_to_answer": 7.7333482,
+    "first_correct_visible": 2.4288483,
+    "error_visible": -0.1559217
+  },
+  "formal_seconds": 435.0585682
+}
