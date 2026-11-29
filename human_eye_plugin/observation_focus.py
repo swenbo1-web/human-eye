@@ -68,6 +68,11 @@ _FOCUS_FOREGROUND_SCANLINE_LIMIT = 8192
 _FOCUS_FOREGROUND_SPAN_CHECK_LIMIT = 8192
 _FOCUS_FOREGROUND_PROOF_LIMIT = 192
 _FOCUS_FOREGROUND_CLIP_GUARD = Fraction(1, 1 << 32)
+_FOCUS_OCCLUDER_FRAME_POINTS = 16
+_FOCUS_OCCLUDER_MESH_FACE_LIMIT = 4096
+_FOCUS_OCCLUDER_COMPONENT_FACE_LIMIT = 256
+_FOCUS_OCCLUDER_SUPPORT_LIMIT = 24_576
+_FOCUS_OCCLUDER_VIEW_LIMIT = 4
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -2643,7 +2648,240 @@ def _focus_proposal_scope(prepared, normal, mask, bounds, face_count, reference_
     return tuple(proposal_mask), scope
 
 
-def _focus_second_view(prepared, normal, display, work, stages, check_budget, *, reference_index):
+def _occluder_target_projection(prepared, pose):
+    view, projection = (tuple(tuple(map(Fraction, row)) for row in pose[key][:3])
+                        for key in ('view_matrix', 'projection_matrix'))
+    vertices = tuple(map(vector, prepared.region_mesh.vertices.tolist()))
+    triangle = _foreground_depth_triangle(vertices, view, projection, pose['size_px'][0])
+    if triangle is None or min(triangle[1]) <= 0 or any(not -1 < z < 1 for z in triangle[3]):
+        return None
+    return triangle
+
+
+def _occluder_frame_seeds(prepared, mask, scene_frame, stats, check_budget):
+    frame, buffers = scene_frame
+    pose = frame['pose']
+    target = _occluder_target_projection(prepared, pose)
+    if target is None:
+        return {}
+    spans = _localized_pixel_spans(target[0], pose['size_px'][0], stats, check_budget)
+    if not spans:
+        return {}
+    offsets = prepared.images._patch_mapping['arrays']['face_patch_offsets']
+    selected, = prepared.source_triangle_indices
+    seeds = {}
+    for row, col in _localized_pixel_order(spans, _FOCUS_OCCLUDER_FRAME_POINTS):
+        check_budget('focus_occluder_frame_seeds')
+        owner = int(buffers['owners'][row, col])
+        source_face = int(buffers['triangle_ids'][row, col])
+        actual_depth = float(buffers['depth'][row, col])
+        expected = _foreground_depth_at(target, (Fraction(2 * col + 1, 2), Fraction(2 * row + 1, 2)))
+        receipt = dict(row=row, column=col, target_depth_m_exact=str(expected), state='no_verified_foreground')
+        stats['frame_points'].append(receipt)
+        if not 0 <= owner < len(mask) or not mask[owner] or not math.isfinite(actual_depth) or actual_depth <= 0:
+            continue
+        source = source_face - int(offsets[owner])
+        if not 0 <= source < len(prepared.meshes[owner].faces):
+            continue
+        receipt.update(owner_object_index=owner, owner_source_triangle_index=source, depth_m=actual_depth)
+        if (owner, source) == (prepared.object_index, selected):
+            receipt['state'] = 'selected_source'
+            continue
+        depth = Fraction(actual_depth)
+        guard = max(Fraction(1), expected, depth) / (1 << 36)
+        if expected - depth > guard:
+            receipt['state'] = 'verified_foreground'
+            seeds.setdefault(owner, {}).setdefault(source, len(stats['frame_points']) - 1)
+    return seeds
+
+
+def _occluder_component(seed, faces, incidence, check_budget):
+    queue = [seed]
+    visited = {seed}
+    for row in queue:
+        check_budget('focus_occluder_linked_component')
+        for a, b in _side_channel_sides(faces[row]):
+            if a == b:
+                raise _SideChannelLimit('degenerate_component_edge')
+            adjacent = incidence[tuple(sorted((a, b)))]
+            if len(adjacent) > 2:
+                raise _SideChannelLimit('nonmanifold_component')
+            for other in adjacent:
+                if other in visited:
+                    continue
+                if len(queue) >= _FOCUS_OCCLUDER_COMPONENT_FACE_LIMIT:
+                    raise _SideChannelLimit('component_face_limit')
+                queue.append(other)
+                visited.add(other)
+    return queue
+
+
+def _occluder_support_rays(mesh, faces, component, targets, normal, path, stats, check_budget):
+    indices = sorted({i for face in component for i in faces[face]})
+    points = {i: vector(mesh.vertices[i].tolist()) for i in indices}
+    _side_channel_check_coordinates((*points.values(), *targets, normal))
+    height = min(dot(normal, point) for point in points.values()) - max(dot(normal, point) for point in targets)
+    scale = max(Fraction(1), *(abs(x) for point in (*points.values(), *targets) for x in point))
+    guard = scale * sum(map(abs, normal)) / (1 << 40)
+    path.update(axial_clearance_exact=str(height), axial_guard_exact=str(guard))
+    if height <= guard:
+        path['state'] = 'no_strict_axial_clearance'
+        return []
+    # Only actual linked mesh edges can nominate a view. A supporting edge
+    # needs every component vertex on one side and some strictly inside,
+    # which an ordinary triangulation diagonal does not satisfy.
+    seen = set()
+    rays = []
+    for row in component:
+        for a, b in _side_channel_sides(faces[row]):
+            edge = tuple(sorted((a, b)))
+            if edge in seen:
+                continue
+            seen.add(edge)
+            outside = cross(subtract(points[edge[1]], points[edge[0]]), normal)
+            if not any(outside):
+                continue
+            check_budget('focus_occluder_support_edge')
+            if stats['support_checks'] + len(points) > _FOCUS_OCCLUDER_SUPPORT_LIMIT:
+                path['state'] = 'support_limit'
+                return []
+            stats['support_checks'] += len(points)
+            levels = [dot(outside, subtract(point, points[edge[0]])) for point in points.values()]
+            if min(levels) == 0 < max(levels):
+                outside = tuple(-x for x in outside)
+            elif not min(levels) < 0 == max(levels):
+                continue
+            target_levels = [dot(outside, point) for point in targets]
+            lo, hi = min(target_levels), max(target_levels)
+            delta = dot(outside, points[edge[0]]) - lo
+            lateral_guard = scale * sum(map(abs, outside)) / (1 << 40)
+            if delta <= lateral_guard:
+                continue
+            # Clear the outer edge at the nearest axial extent of the entire
+            # connected occluder, with one target width of lateral clearance.
+            tangent_ratio = (delta + hi - lo + lateral_guard) * dot(normal, normal) / (height * dot(outside, outside))
+            direction = tuple(x + tangent_ratio * y for x, y in zip(normal, outside, strict=True))
+            _side_channel_check_coordinates((direction, (height, delta, lateral_guard), outside))
+            extent = max(map(abs, direction))
+            ray = [float(x / extent) for x in direction]
+            score = float(dot(normal, vector(ray))) / math.hypot(*ray)
+            detail = dict(edge_vertex_indices=list(edge), edge_source_triangle_index=row,
+                          outward_world_exact=list(map(str, outside)), required_lateral_exact=str(delta),
+                          lateral_guard_exact=str(lateral_guard), target_lateral_width_exact=str(hi - lo),
+                          proposed_ray_world_exact=list(map(str, direction)))
+            rays.append((score, ray, outside, height, delta + lateral_guard, detail))
+    path['state'] = 'support_edges' if rays else 'no_supporting_exterior_edge'
+    return rays
+
+
+def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame, samples_used, work, check_budget):
+    check_budget('focus_before_occluder_edge_view')
+    started = time.perf_counter_ns()
+    frame, _ = scene_frame
+    stats = dict(schema='directed-focus-occluder-edge-v1', state='no_verified_foreground', frame_points=[],
+                 components=[], candidates={}, scanlines_checked=0, mesh_faces_scanned=0, support_checks=0,
+                 previous_local_samples=samples_used, edge_local_samples=0,
+                 frame_point_limit=_FOCUS_OCCLUDER_FRAME_POINTS, view_limit=_FOCUS_OCCLUDER_VIEW_LIMIT,
+                 mesh_face_limit=_FOCUS_OCCLUDER_MESH_FACE_LIMIT, component_face_limit=_FOCUS_OCCLUDER_COMPONENT_FACE_LIMIT,
+                 support_check_limit=_FOCUS_OCCLUDER_SUPPORT_LIMIT,
+                 first_frame={key: frame[key] for key in ('frame_identity', 'image_ref', 'arrays_sha256',
+                                                           'host_binding_sha256', 'display_identity', 'source_revision')},
+                 source_ref=prepared.region_ref)
+    forward = vector(normal)
+    targets = tuple(map(vector, prepared.region_mesh.vertices.tolist()))
+    proposals = []
+    try:
+        seeds = _occluder_frame_seeds(prepared, mask, scene_frame, stats, check_budget)
+    except (ArithmeticError, _SideChannelLimit):
+        seeds = {}
+        stats['state'] = 'target_projection_uncertain'
+    for owner, rows in seeds.items():
+        mesh = prepared.meshes[owner]
+        stats['state'] = 'no_supported_edge'
+        if stats['mesh_faces_scanned'] + len(mesh.faces) > _FOCUS_OCCLUDER_MESH_FACE_LIMIT:
+            stats['components'].append(dict(object_index=owner, state='mesh_face_limit'))
+            continue
+        stats['mesh_faces_scanned'] += len(mesh.faces)
+        faces, incidence, _ = _foreground_mesh_edges(mesh, check_budget)
+        visited = set()
+        for source, sample_index in rows.items():
+            if source in visited:
+                continue
+            path = dict(object_index=owner, seed_source_triangle_index=source, frame_point_index=sample_index)
+            index = len(stats['components'])
+            stats['components'].append(path)
+            try:
+                component = _occluder_component(source, faces, incidence, check_budget)
+            except _SideChannelLimit as error:
+                path['state'] = str(error)
+                break
+            visited.update(component)
+            try:
+                path['source_triangle_indices'] = component
+                rays = _occluder_support_rays(mesh, faces, component, targets, forward, path, stats, check_budget)
+                proposals.extend((*row, index) for row in rays)
+            except (ArithmeticError, _SideChannelLimit) as error:
+                path['state'] = str(error)
+    checks = {}
+    directions = []
+    existing = [np.asarray(pose['target_to_eye_unit']) for pose in poses]
+    for _, ray, outward, height, clearance, detail, index in sorted(proposals, key=lambda row: -row[0]):
+        unit = np.asarray(ray) / math.hypot(*ray)
+        if np.dot(unit, normal) <= 1e-8 or any(np.linalg.norm(unit - old) <= 1e-12 for old in existing):
+            continue
+        name = f'OCCLUDER_EDGE_{len(directions)}'
+        directions.append((name, ray))
+        existing.append(unit)
+        checks[name] = (outward, height, clearance, detail, index)
+        if len(directions) == _FOCUS_OCCLUDER_VIEW_LIMIT:
+            break
+    trials = []
+    localized = dict(state='insufficient', samples_checked=samples_used, sample_ns=0, selected_candidate=None)
+    if directions:
+        stats['state'] = 'no_supported_camera'
+        try:
+            cameras = _observation_target_cameras(prepared.region_mesh.vertices.tolist(), bounds, directions=directions)['views']
+        except BlenderHostError:
+            cameras = ()
+        for camera in cameras:
+            check_budget('focus_occluder_camera_check')
+            name = camera['name']
+            outward, height, clearance, detail, index = checks[name]
+            ray = vector(camera['target_to_eye_unit'])
+            inward = dot(ray, forward)
+            if inward <= 0 or height * dot(ray, outward) <= clearance * inward:
+                continue
+            try:
+                target = _occluder_target_projection(prepared, camera)
+                spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
+            except (ArithmeticError, _SideChannelLimit):
+                continue
+            count = sum(hi - lo + 1 for _, lo, hi in spans)
+            record = dict(pose=camera, hits=0, samples=[], state='ready', eligible_pixel_centres=count,
+                          component_index=index, **detail)
+            stats['candidates'][name] = record
+            if count >= _MIN_SURFACE_PIXELS:
+                trials.append(_ForegroundTrial(camera, target[0], spans, record,
+                                              _localized_pixel_order(spans, _FOCUS_LOCALIZED_SAMPLE_LIMIT)))
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    alternative = None
+    if trials:
+        _probe_foreground_feedback(prepared, mask, trials, localized, check_budget)
+        stats['foreground_feedback'] = localized['foreground_feedback']
+        stats['edge_local_samples'] = localized['samples_checked'] - samples_used
+        chosen = localized['selected_candidate']
+        stats['state'] = 'matched' if chosen else 'insufficient'
+        stats['selected_candidate'] = chosen
+        if chosen:
+            alternative = stats['candidates'][chosen]['pose']
+    stats.update(_interval(started))
+    work.update(focus_occluder_frame_points=len(stats['frame_points']),
+                focus_occluder_support_checks=stats['support_checks'],
+                focus_occluder_edge_probe_samples=stats['edge_local_samples'])
+    return alternative, stats
+
+
+def _focus_second_view(prepared, normal, display, work, stages, check_budget, *, reference_index, scene_frame=None):
     started = time.perf_counter_ns()
     check_budget('focus_before_side_probe')
     scene = prepared.cameras['views'][0]
@@ -2672,6 +2910,7 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget, *,
     side_channel = None
     rectangular_channel = None
     proposal_scope = None
+    edge_scope = None
 
     def probe(views):
         _, counts = select_sparse_attention_view(prepared.meshes, views, object_mask=mask,
@@ -2777,14 +3016,26 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget, *,
                 tilt_state = 'baseline_supported'
             else:
                 tilt_state = 'baseline_incomplete'
-            local_choice = (rectangular_channel or {}).get('localized_probe', {}).get('selected_candidate')
-            if local_choice is not None:
+            local = (rectangular_channel or {}).get('localized_probe', {})
+            local_choice = local.get('selected_candidate')
+            samples_used = local.get('samples_checked', 0)
+            edge_pose = None
+            if (local_choice is None and not any(votes.values()) and tilt_state == 'sampled'
+                    and scene_frame is not None and _FOCUS_LOCALIZED_SAMPLE_LIMIT - samples_used >= _MIN_SURFACE_PIXELS):
+                edge_pose, edge_scope = _focus_occluder_edge_view(
+                    prepared, normal, mask, bounds, poses, scene_frame, samples_used, work, check_budget)
+            if edge_pose is not None:
+                chosen = edge_pose['name']
+                poses.append(edge_pose)
+            elif local_choice is not None:
                 chosen = local_choice
             elif 'NORMAL' in votes:
                 chosen = max(votes, key=votes.get)
             if chosen != 'NORMAL':
                 alternative = next(pose for pose in poses if pose['name'] == chosen)
-                if local_choice is not None:
+                if edge_pose is not None:
+                    reason = 'occluder_edge_view_ahead'
+                elif local_choice is not None:
                     reason = 'rectangular_channel_localized_probe_ahead'
                 elif chosen.startswith('RECTANGULAR_CHANNEL_'):
                     reason = 'rectangular_channel_probe_ahead'
@@ -2839,7 +3090,10 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget, *,
                 work.update(focus_foreground_feedback_samples=foreground['feedback_samples'],
                             focus_foreground_feedback_faces=foreground['faces_checked'],
                             focus_foreground_feedback_span_checks=foreground['span_checks'])
-    return alternative, retry_normal, proposal_scope
+    if edge_scope is not None:
+        work['focus_total_probe_samples'] = (work['focus_view_probe_samples']
+                                             + edge_scope['previous_local_samples'] + edge_scope['edge_local_samples'])
+    return alternative, retry_normal, proposal_scope, edge_scope
 
 
 @dataclass
@@ -2867,6 +3121,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                 local_verified_images=0, temporary_encoded_archive_bytes=0)
     stages = {}
     proposal_scope = None
+    edge_scope = None
+    scene_frame = None
     task_region = focus.get('task_region') if isinstance(focus, dict) else None
     nearest = task_region is not None and task_region.get('relation') == 'nearest_surface'
     if nearest:
@@ -2939,6 +3195,10 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
             if task is not None:
                 state.attempted_primary[name] = None
 
+        def retain_scene(frame, buffers):
+            nonlocal scene_frame
+            scene_frame = frame, buffers
+
         pixel_options = {} if task is None else {
             'primary_source_triangle_index': task['primary_source_triangle_index']}
         for name, _ in directions:
@@ -2949,9 +3209,9 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
             check_budget('focus_before_view')
             frame_source = prepared
             if nearest and name == 'FOCUS' and type(state.attempted.get('SCENE')) is int:
-                side, retry_normal, proposal_scope = _focus_second_view(
+                side, retry_normal, proposal_scope, edge_scope = _focus_second_view(
                     prepared, state.normal, display, work, stages, check_budget,
-                    reference_index=task['reference']['object_index'])
+                    reference_index=task['reference']['object_index'], scene_frame=scene_frame)
                 if side is None and not retry_normal:
                     break
                 if side is not None:
@@ -2966,8 +3226,9 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                         raise ValueError('focus_second_view_camera_binding_mismatch')
                     frame_source.images = _region_image_store(frame_source, directory, display)
                     stages['focus_second_view_preparation'] = _interval(started)
-            frame, sample = _capture_region_frame(frame_source, name, None, display, work, stages,
-                                                   charge, check_budget, sampled_pixel=True, **pixel_options)
+            frame, sample = _capture_region_frame(
+                frame_source, name, None, display, work, stages, charge, check_budget, sampled_pixel=True,
+                _verified_frame_callback=retain_scene if nearest and name == 'SCENE' else None, **pixel_options)
             pixels = sample['selected_surface_pixels']
             state.attempted[name] = pixels
             if task is not None:
@@ -3014,6 +3275,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
         # Kept in the producer receipt; the public projection uses its
         # existing diagnostic field allowlist.
         result['focus_proposal_geometry'] = proposal_scope
+    if edge_scope is not None:
+        result['focus_occluder_edge'] = edge_scope
     return result
 
 

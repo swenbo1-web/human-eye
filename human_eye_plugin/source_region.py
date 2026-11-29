@@ -439,7 +439,7 @@ def _classify_view(region, triangles, pose, check_budget):
 
 def _capture_region_frame(prepared, view, geometry_status, image_scope, work, stages,
                           construction_callback, check_budget, *, sampled_pixel=False,
-                          primary_source_triangle_index=None):
+                          primary_source_triangle_index=None, _verified_frame_callback=None):
     if primary_source_triangle_index is not None and (
             not sampled_pixel or primary_source_triangle_index not in prepared.source_triangle_indices):
         raise ValueError('source_region_primary_source_not_in_selection')
@@ -511,6 +511,8 @@ def _capture_region_frame(prepared, view, geometry_status, image_scope, work, st
         elif samples:
             visibility['reason'] = 'selected_region_boundary_or_surface_pixels_insufficient'
     stages['frame_validation_and_selected_pixels_' + view] = _interval(started)
+    if _verified_frame_callback is not None:
+        _verified_frame_callback(frame, buffers)
     for destination, key in (('PNG_bytes', 'PNG_bytes'), ('NPZ_bytes', 'compressed_array_file_bytes'),
                              ('array_payload_bytes', 'array_payload_bytes')):
         work[destination] += frame[key]
