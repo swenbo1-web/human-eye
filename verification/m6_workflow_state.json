@@ -23,8 +23,22 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-FENGCHI-NATIVE-REFINE-016",
+    "id": "M6-PLUGIN-FENGCHI-NATIVE-REFINE-016-R1",
     "status": "implementation_active_awaiting_callback",
+    "contract": "docs/M6_PLUGIN_FENGCHI_NATIVE_REFINE_016_R1_TASK.md",
+    "contract_commit": "89017770e9a0ea1e027d967ee82dbf0a6dd080f4",
+    "contract_blob": "ce3695d00969acb15689f4e8220729c0c40600f9",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "75086223f8312c129772fe7cd8ccbbdf59bce019",
+    "implementation_turn_id": "01a2275d-9599-74d1-af32-83e30a5565df",
+    "baseline_version": "9.7.2+k049ne002mm006",
+    "scope": "Use corrected v22 fixture 003 in the three unsubmitted slots s02 B, s03 B, s04 A. s01 remains operator-interrupted. Only s03/s04 can give a same-input pair. Actual native edits and anonymous user acceptance.",
+    "candidate_deployed": false,
+    "awaiting_implementation_callback": true
+  },
+  "prior_plugin_fengchi_native_refine_016": {
+    "id": "M6-PLUGIN-FENGCHI-NATIVE-REFINE-016",
+    "status": "independently_reviewed_operator_interruption_three_unsubmitted",
     "contract": "docs/M6_PLUGIN_FENGCHI_NATIVE_REFINE_016_TASK.md",
     "contract_commit": "669ccb5261f99daedbe914f012ab2329f1be2b25",
     "contract_blob": "13f41eeca82b7b07e9d68b3166bdf63e923cfa23",
@@ -34,7 +48,14 @@
     "baseline_version": "9.7.2+k049ne002mm006",
     "scope": "Two counterbalanced pairs on real Fengchi v22. Both models have the same ordinary BlenderMCP capabilities and perform every edit. B adds only a local read-only observation. Trace inspection, native editing, saved results and blind user visual judgment separately.",
     "candidate_deployed": false,
-    "awaiting_implementation_callback": true
+    "awaiting_implementation_callback": false,
+    "implementation_commit": "75086223f8312c129772fe7cd8ccbbdf59bce019",
+    "review_doc": "docs/M6_PLUGIN_FENGCHI_NATIVE_REFINE_016_REVIEW.md",
+    "review_results": "verification/m6_plugin_fengchi_native_refine_016_review/RESULTS.json",
+    "review_commit": "89017770e9a0ea1e027d967ee82dbf0a6dd080f4",
+    "model_slots_submitted_of_four": 1,
+    "complete_slots": 0,
+    "anonymous_model_outputs": 0
   },
   "prior_plugin_contour_direction_015": {
     "id": "M6-PLUGIN-CONTOUR-DIRECTION-015",
@@ -779,10 +800,17 @@
   },
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:26",
-  "last_observed_status": "015 independently reviewed and closed. The sole implementation thread has started the native Fengchi face trial 016. Its completion or a concrete blocker triggers review. Aesthetic acceptance is reserved for the user.",
+  "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:28",
+  "last_observed_status": "016 independently reviewed. The sole implementation thread has accepted 016-R1 for the remaining three original slots. Completion or a concrete blocker triggers review, then soliciting blind user evaluation for real outputs.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-PLUGIN-FENGCHI-NATIVE-REFINE-016",
+      "implementation_commit": "75086223f8312c129772fe7cd8ccbbdf59bce019",
+      "evidence_sha256": "103aae6478a89b88db31d9756c898292c4dcb258169fc7e03c1130b8d7ac90d2",
+      "review_doc": "docs/M6_PLUGIN_FENGCHI_NATIVE_REFINE_016_REVIEW.md",
+      "decision": "Ordinary Blender and read-only local eye observation qualified in the original engineering fixture. The operator interrupted the only model slot after two genuine overview images and six calls. No draft or user file. The revised input matches 21 source arrays and eight rendered RGB views. Resume only unsubmitted slots; one eligible same-revision pair."
+    },
     {
       "cycle_id": "M6-PLUGIN-CONTOUR-DIRECTION-015",
       "implementation_commit": "86396d2e5451c2fcb4dcbff9f272b4a8f99d4577",
@@ -1492,6 +1520,16 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-FENGCHI-NATIVE-REFINE-016-R1",
+    "contract_commit": "89017770e9a0ea1e027d967ee82dbf0a6dd080f4",
+    "accepted": true,
+    "attempts": 1,
+    "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "turn_id": "01a2275d-9599-74d1-af32-83e30a5565df",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_fengchi_native_refine_016_history": {
     "cycle_id": "M6-PLUGIN-FENGCHI-NATIVE-REFINE-016",
     "contract_commit": "669ccb5261f99daedbe914f012ab2329f1be2b25",
     "accepted": true,
