@@ -79,6 +79,12 @@ _FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT = 4096
 _FOCUS_CROSS_PLANE_CELL_LIMIT = 64
 _FOCUS_CROSS_PLANE_VIEW_LIMIT = 3
 _FOCUS_CROSS_PLANE_SLOPE_LIMIT = 16
+_FOCUS_TESSELLATION_FACE_LIMIT = 2048
+_FOCUS_TESSELLATION_MIN_FACES = 128
+_FOCUS_TESSELLATION_LOOP_LIMIT = 4
+_FOCUS_TESSELLATION_CORNER_LIMIT = 24
+_FOCUS_TESSELLATION_PIECE_LIMIT = 32
+_FOCUS_TESSELLATION_COMPONENT_LIMIT = 16
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -2880,6 +2886,11 @@ def _focus_occluder_edge_view(prepared, normal, mask, bounds, poses, scene_frame
                         focus_occluder_cross_plane_detailed_faces=cross_plane['faces_scanned'],
                         focus_occluder_cross_plane_excluded_faces=scope['object_rejected_faces']
                         + scope['partition_rejected_faces'])
+        if 'tessellation' in cross_plane:
+            tessellation = cross_plane['tessellation']
+            work.update(focus_occluder_tessellation_source_faces=tessellation['source_faces_checked'],
+                        focus_occluder_tessellation_covered_faces=tessellation['covered_source_faces'],
+                        focus_occluder_tessellation_analytic_faces=len(tessellation['analytic_rows']))
     return alternative, stats
 
 
@@ -3252,6 +3263,242 @@ def _cross_plane_shadow(points, anchor, basis, window):
     return 'angular_shadow' if signed_area(outline) > 0 else 'outside_chart', outline, planes
 
 
+def _tessellation_plane_groups(mesh, rows, stats, check_budget):
+    points = {}
+    grouped = {}
+    for row in rows:
+        check_budget('focus_occluder_tessellation_source')
+        stats['source_faces_checked'] += 1
+        vertices = []
+        for index in map(int, mesh.faces[row]):
+            if index not in points:
+                points[index] = vector(mesh.vertices[index].tolist())
+                _side_channel_check_coordinates((points[index],))
+            vertices.append(points[index])
+        a, b, c = vertices
+        normal = cross(subtract(b, a), subtract(c, a))
+        pivot = max(range(3), key=lambda i: abs(normal[i]))
+        if normal[pivot] == 0:
+            continue
+        plane = tuple(x / normal[pivot] for x in normal)
+        offset = dot(plane, a)
+        _side_channel_check_coordinates((plane, (offset,)))
+        projected = tuple(tuple(x for i, x in enumerate(p) if i != pivot) for p in vertices)
+        if signed_area(projected) < 0:
+            projected = projected[::-1]
+        grouped.setdefault((plane, offset, pivot), {})[row] = projected
+    return grouped
+
+
+def _tessellation_components(triangles, check_budget):
+    # Exact-coordinate incidence permits an evaluated duplicate-index seam.
+    incidence = {}
+    for row, triangle in triangles.items():
+        check_budget('focus_occluder_tessellation_incidence')
+        for a, b in _side_channel_sides(triangle):
+            edge = tuple(sorted((a, b)))
+            sharing = incidence.setdefault(edge, [])
+            if len(sharing) >= 2 or sharing and sharing[0][1] == a:
+                raise _SideChannelLimit('ambiguous_edge_incidence')
+            sharing.append((row, a, b))
+    neighbors = {row: [] for row in triangles}
+    outer = {}
+    for sharing in incidence.values():
+        if len(sharing) == 1:
+            row, a, b = sharing[0]
+            outer.setdefault(row, []).append((a, b))
+        else:
+            (row, _, _), (other, _, _) = sharing
+            neighbors[row].append(other)
+            neighbors[other].append(row)
+    seen = set()
+    for first in triangles:
+        if first in seen:
+            continue
+        component = [first]
+        boundary = []
+        seen.add(first)
+        for row in component:
+            check_budget('focus_occluder_tessellation_component')
+            boundary.extend(outer.get(row, ()))
+            for other in neighbors[row]:
+                if other not in seen:
+                    component.append(other)
+                    seen.add(other)
+        yield sorted(component), boundary
+
+
+def _tessellation_loops(boundary, check_budget):
+    following = dict(boundary)
+    if len(following) != len(boundary) or set(following.values()) != set(following):
+        raise _SideChannelLimit('ambiguous_contour_incidence')
+    pending = dict(following)
+    loops = []
+    while pending:
+        start = point = next(iter(pending))
+        cycle = []
+        while point in pending:
+            check_budget('focus_occluder_tessellation_contour')
+            cycle.append(point)
+            point = pending.pop(point)
+        if point != start or len(loops) >= _FOCUS_TESSELLATION_LOOP_LIMIT:
+            raise _SideChannelLimit('contour_loop_limit')
+        corners = []
+        for a, b, c in zip(cycle[-1:] + cycle[:-1], cycle, cycle[1:] + cycle[:1], strict=True):
+            turn = _side_channel_turn(a, b, c)
+            if turn:
+                corners.append(b)
+            elif dot(subtract(b, a), subtract(c, b)) <= 0:
+                raise _SideChannelLimit('ambiguous_collinear_turn')
+        if not 3 <= len(corners) <= _FOCUS_TESSELLATION_CORNER_LIMIT:
+            raise _SideChannelLimit('contour_corner_limit')
+        orientation = signed_area(corners)
+        if not orientation:
+            raise _SideChannelLimit('degenerate_contour')
+        outline = tuple(corners if orientation > 0 else corners[::-1])
+        for a, b in _side_channel_sides(outline):
+            check_budget('focus_occluder_tessellation_convexity')
+            if any(p not in (a, b) and _side_channel_turn(a, b, p) <= 0 for p in outline):
+                raise _SideChannelLimit('nonconvex_contour')
+        loops.append((orientation > 0, outline, len(cycle)))
+    return loops
+
+
+def _tessellation_occupied_pieces(component, boundary, triangles, check_budget):
+    loops = _tessellation_loops(boundary, check_budget)
+    outer = [(polygon, count) for positive, polygon, count in loops if positive]
+    if len(outer) != 1:
+        raise _SideChannelLimit('ambiguous_outer_contour')
+    (outline, _), = outer
+    holes = [polygon for positive, polygon, _ in loops if not positive]
+    for i, hole in enumerate(holes):
+        check_budget('focus_occluder_tessellation_hole')
+        if any(_side_channel_turn(a, b, p) <= 0 for a, b in _side_channel_sides(outline) for p in hole):
+            raise _SideChannelLimit('hole_touches_outer_contour')
+        for other in holes[:i]:
+            if not any(all(_side_channel_turn(a, b, p) < 0 for p in y)
+                       for x, y in ((hole, other), (other, hole)) for a, b in _side_channel_sides(x)):
+                raise _SideChannelLimit('ambiguous_hole_contact')
+    area = signed_area(outline) - sum(map(signed_area, holes))
+    # Each triangle contributes positive winding. Opposite internal edges cancel,
+    # so the certified contours enclose exactly one coverage of outer minus holes.
+    if sum(signed_area(triangles[row]) for row in component) != area:
+        raise _SideChannelLimit('source_area_mismatch')
+    pieces = [outline]
+    for hole in holes:
+        remaining = []
+        for piece in pieces:
+            check_budget('focus_occluder_tessellation_subtract_hole')
+            remaining.extend(_side_channel_subtract(piece, hole))
+            if len(remaining) > _FOCUS_TESSELLATION_PIECE_LIMIT:
+                raise _SideChannelLimit('contour_piece_limit')
+        pieces = remaining
+    if sum(map(signed_area, pieces)) != area:
+        raise _SideChannelLimit('analytic_area_mismatch')
+    return loops, pieces, area
+
+
+def _cross_plane_tessellation(prepared, retained, input_count, stats, check_budget):
+    pending = {owner: rows for owner, rows in retained.items() if len(rows) >= _FOCUS_TESSELLATION_MIN_FACES}
+    if input_count < _FOCUS_CROSS_PLANE_FACE_LIMIT or not pending:
+        return {}, set()
+    check_budget('focus_before_occluder_tessellation')
+    started = time.perf_counter_ns()
+    proof = dict(schema='exact-planar-contours-v1', state='no_equivalent_contour',
+                 source_face_limit=_FOCUS_TESSELLATION_FACE_LIMIT, component_limit=_FOCUS_TESSELLATION_COMPONENT_LIMIT,
+                 minimum_component_faces=_FOCUS_TESSELLATION_MIN_FACES, loop_limit=_FOCUS_TESSELLATION_LOOP_LIMIT,
+                 corner_limit=_FOCUS_TESSELLATION_CORNER_LIMIT, piece_limit=_FOCUS_TESSELLATION_PIECE_LIMIT,
+                 retained_faces_before=input_count, angular_faces_before=input_count,
+                 source_faces_checked=0, covered_source_faces=0, analytic_faces=0,
+                 components_checked=0, patches=[], refusals=[], analytic_rows=[])
+    stats['tessellation'] = proof
+    substitutions = {}
+    consumed = set()
+    try:
+        if sum(map(len, pending.values())) > _FOCUS_TESSELLATION_FACE_LIMIT:
+            raise _SideChannelLimit('tessellation_face_limit')
+        for owner, rows in pending.items():
+            groups = _tessellation_plane_groups(prepared.meshes[owner], rows, proof, check_budget)
+            for (plane, offset, pivot), triangles in groups.items():
+                if len(triangles) < _FOCUS_TESSELLATION_MIN_FACES:
+                    continue
+                try:
+                    for component, boundary in _tessellation_components(triangles, check_budget):
+                        if len(component) < _FOCUS_TESSELLATION_MIN_FACES:
+                            continue
+                        if proof['components_checked'] >= _FOCUS_TESSELLATION_COMPONENT_LIMIT:
+                            raise _SideChannelLimit('tessellation_component_limit')
+                        proof['components_checked'] += 1
+                        try:
+                            loops, pieces, area = _tessellation_occupied_pieces(component, boundary, triangles, check_budget)
+                        except _SideChannelLimit as error:
+                            proof['refusals'].append(dict(object_index=owner, first_source_row=component[0], state=str(error)))
+                            continue
+                        count = sum(len(piece) - 2 for piece in pieces)
+                        if not 0 < count < len(component) or count > _FOCUS_TESSELLATION_PIECE_LIMIT:
+                            continue
+
+                        def restore(point):
+                            world = list(point)
+                            world.insert(pivot, Fraction(0))
+                            world[pivot] = offset - dot(plane, world)
+                            return tuple(world)
+
+                        geometry = []
+                        for piece in pieces:
+                            check_budget('focus_occluder_tessellation_restore')
+                            polygon = tuple(map(restore, piece))
+                            _side_channel_check_coordinates(polygon)
+                            geometry.extend((polygon[0], a, b) for a, b in zip(polygon[1:-1], polygon[2:], strict=True))
+                        index = len(proof['patches'])
+                        proof['patches'].append(dict(object_index=owner, source_triangle_indices=component,
+                            plane_world_exact=list(map(str, plane)), plane_offset_exact=str(offset), projection_drop_axis=pivot,
+                            contour_loops=[dict(role='outer' if positive else 'hole', original_edges=edges,
+                                corners_world_exact=[list(map(str, restore(p))) for p in outline])
+                                for positive, outline, edges in loops],
+                            covered_projected_area_exact=str(area), analytic_triangle_count=count))
+                        proof['covered_source_faces'] += len(component)
+                        proof['analytic_faces'] += count
+                        substitutions[owner, component[0]] = index, geometry
+                        consumed.update((owner, row) for row in component[1:])
+                except _SideChannelLimit as error:
+                    if str(error) == 'tessellation_component_limit':
+                        raise
+                    proof['refusals'].append(dict(object_index=owner, first_source_row=next(iter(triangles)), state=str(error)))
+    except _SideChannelLimit as error:
+        proof['state'] = str(error)
+    else:
+        if substitutions:
+            proof['state'] = 'equivalent_contours'
+    proof['angular_faces_after'] = input_count - proof['covered_source_faces'] + proof['analytic_faces']
+    proof.update(_interval(started))
+    check_budget('focus_after_occluder_tessellation')
+    return substitutions, consumed
+
+
+def _cross_plane_angular_operands(prepared, retained, substitutions, consumed, check_budget):
+    for owner, rows in retained.items():
+        mesh = prepared.meshes[owner]
+        points = {}
+        for row in rows:
+            if (owner, row) in consumed:
+                continue
+            if (owner, row) in substitutions:
+                patch, triangles = substitutions[owner, row]
+                for index, triangle in enumerate(triangles):
+                    check_budget('focus_occluder_cross_plane_source')
+                    yield owner, None, (patch, index), triangle
+                continue
+            check_budget('focus_occluder_cross_plane_source')
+            vertices = []
+            for vertex in map(int, mesh.faces[row]):
+                if vertex not in points:
+                    points[vertex] = vector(mesh.vertices[vertex].tolist())
+                    _side_channel_check_coordinates((points[vertex],))
+                vertices.append(points[vertex])
+            yield owner, row, None, tuple(vertices)
+
+
 def _cross_plane_cells(prepared, mask, bounds, evidence, anchor, basis, stats, check_budget):
     # The witness starts this fallback, but every displayed original triangle
     # can constrain the search, including unselected faces of the target.
@@ -3261,51 +3508,49 @@ def _cross_plane_cells(prepared, mask, bounds, evidence, anchor, basis, stats, c
     chart_planes = ()
     if stats['input_faces'] > _FOCUS_CROSS_PLANE_FACE_LIMIT:
         retained, chart_planes = _cross_plane_scope(prepared, owners, bounds, basis, anchor, stats, check_budget)
-        if stats['geometry_scope']['retained_faces'] > _FOCUS_CROSS_PLANE_FACE_LIMIT:
+        count = stats['geometry_scope']['retained_faces']
+        substitutions, consumed = _cross_plane_tessellation(prepared, retained, count, stats, check_budget)
+        if stats.get('tessellation', {}).get('angular_faces_after', count) > _FOCUS_CROSS_PLANE_FACE_LIMIT:
             raise _SideChannelLimit('face_limit')
     else:
         retained = {owner: range(len(prepared.meshes[owner].faces)) for owner in owners}
+        substitutions, consumed = {}, set()
     extent = Fraction(_FOCUS_CROSS_PLANE_SLOPE_LIMIT)
     window = ((-extent, -extent), (extent, -extent), (extent, extent), (-extent, extent))
     cells = [window]
     camera_planes = []
-    for owner, rows in retained.items():
-        mesh = prepared.meshes[owner]
-        points = {}
-        for source in rows:
-            check_budget('focus_occluder_cross_plane_source')
-            stats['faces_scanned'] += 1
-            face = mesh.faces[source]
-            for vertex in map(int, face):
-                if vertex not in points:
-                    points[vertex] = vector(mesh.vertices[vertex].tolist())
-                    _side_channel_check_coordinates((points[vertex],))
-            state, shadow, planes = _cross_plane_shadow(tuple(points[int(v)] for v in face), anchor, basis, window)
+    for owner, source, analytic, points in _cross_plane_angular_operands(
+            prepared, retained, substitutions, consumed, check_budget):
+        stats['faces_scanned'] += 1
+        state, shadow, planes = _cross_plane_shadow(points, anchor, basis, window)
+        if analytic is not None:
+            stats['tessellation']['analytic_rows'].append([owner, *analytic, state])
+        else:
             stats['source_rows'].append([owner, source, state])
-            if planes:
-                camera_planes.append(planes)
-            if state != 'angular_shadow':
-                continue
-            stats['shadow_faces'] += 1
-            xlo, xhi = min(p[0] for p in shadow), max(p[0] for p in shadow)
-            ylo, yhi = min(p[1] for p in shadow), max(p[1] for p in shadow)
-            pending = []
-            for cell in cells:
-                check_budget('focus_occluder_cross_plane_cell')
-                if stats['cell_checks'] >= _FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT:
-                    raise _SideChannelLimit('cell_check_limit')
-                stats['cell_checks'] += 1
-                if (max(p[0] for p in cell) < xlo or min(p[0] for p in cell) > xhi
-                        or max(p[1] for p in cell) < ylo or min(p[1] for p in cell) > yhi):
-                    pending.append(cell)
-                else:
-                    pending.extend(_side_channel_subtract(cell, shadow))
-                if len(pending) > _FOCUS_CROSS_PLANE_CELL_LIMIT:
-                    raise _SideChannelLimit('cell_limit')
-            cells = pending
-            stats['peak_cells'] = max(stats['peak_cells'], len(cells))
-            if not cells:
-                return (), camera_planes, chart_planes
+        if planes:
+            camera_planes.append(planes)
+        if state != 'angular_shadow':
+            continue
+        stats['shadow_faces'] += 1
+        xlo, xhi = min(p[0] for p in shadow), max(p[0] for p in shadow)
+        ylo, yhi = min(p[1] for p in shadow), max(p[1] for p in shadow)
+        pending = []
+        for cell in cells:
+            check_budget('focus_occluder_cross_plane_cell')
+            if stats['cell_checks'] >= _FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT:
+                raise _SideChannelLimit('cell_check_limit')
+            stats['cell_checks'] += 1
+            if (max(p[0] for p in cell) < xlo or min(p[0] for p in cell) > xhi
+                    or max(p[1] for p in cell) < ylo or min(p[1] for p in cell) > yhi):
+                pending.append(cell)
+            else:
+                pending.extend(_side_channel_subtract(cell, shadow))
+            if len(pending) > _FOCUS_CROSS_PLANE_CELL_LIMIT:
+                raise _SideChannelLimit('cell_limit')
+        cells = pending
+        stats['peak_cells'] = max(stats['peak_cells'], len(cells))
+        if not cells:
+            return (), camera_planes, chart_planes
     return sorted(cells, key=signed_area, reverse=True), camera_planes, chart_planes
 
 
