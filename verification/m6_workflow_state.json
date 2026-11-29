@@ -24,7 +24,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-FIRST-CALL-MODELS-008",
-    "status": "cross_model_first_scene_call_comparison_dispatched",
+    "status": "independently_reviewed_models_comparison_closed",
     "contract": "docs/M6_PLUGIN_FIRST_CALL_MODELS_008_TASK.md",
     "contract_commit": "7b91be76ec38ea888309e9086d0e5c8a4a6e6020",
     "historical_research": "docs/M6_PLUGIN_FIRST_CALL_MODELS_008_RESEARCH.md",
@@ -32,7 +32,14 @@
     "implementation_start_head": "b10aebe5cc139b5b7d245574098d8bfa5c0c339c",
     "baseline_version": "9.7.2+k049ne002mm006",
     "baseline_source_sha256": "3227b50f63de0af593184e9426b4afb437b879a13379e27e1e0168caac62ec8d",
-    "awaiting_implementation_callback": true
+    "awaiting_implementation_callback": false,
+    "implementation_turn_id": "01a22532-d0b5-72b2-a182-aedc4e7de31b",
+    "implementation_commit": "3743b8aa1bec257e74eb5a97e2da6c1b95bdc2c5",
+    "review_doc": "docs/M6_PLUGIN_FIRST_CALL_MODELS_008_REVIEW.md",
+    "independent_results": "verification/m6_plugin_first_call_models_008_review/RESULTS.json",
+    "first_call_sufficient": "15/18; 5/6 per model",
+    "grounded_answers": "17/18; one Terra resource discovery interrupted by the harness",
+    "product_followup_observation": "Sol and Luna both used query.focal_id on B02 without a legal selector. A same-session or default-session name correction is actionable."
   },
   "prior_plugin_nearest_name_hint_007": {
     "id": "M6-PLUGIN-NEAREST-NAME-HINT-007",
@@ -607,10 +614,17 @@
   },
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
-  "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:9",
-  "last_observed_status": "008 was dispatched once to the existing implementation chat. Historical first-turn timing reviewed for 48 separate sessions. Multi-model measurements pending.",
+  "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:10",
+  "last_observed_status": "008 complete and independently reviewed. Both comparisons missed the prespecified advantage over Sol. The common misplaced selector was reproduced against 006.",
   "pending_followup": false,
   "reviewed_deliveries": [
+    {
+      "cycle_id": "M6-PLUGIN-FIRST-CALL-MODELS-008",
+      "implementation_commit": "3743b8aa1bec257e74eb5a97e2da6c1b95bdc2c5",
+      "evidence_sha256": "081ca029aa4ca1315cd68b88d59b9dc9a7e9847f57009aefb1b4fddde0fd0452",
+      "review_doc": "docs/M6_PLUGIN_FIRST_CALL_MODELS_008_REVIEW.md",
+      "decision": "Keep the common plugin interface. Luna was later in five of six pairs. Terra's five comparable pairs were close to Sol, with one interrupted discovery. No model-specific changes."
+    },
     {
       "cycle_id": "M6-PLUGIN-NEAREST-NAME-HINT-007",
       "implementation_commit": "b10aebe5cc139b5b7d245574098d8bfa5c0c339c",
