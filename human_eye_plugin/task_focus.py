@@ -15,6 +15,8 @@ _CANDIDATE_ROWS = 12
 _FOOTPRINT_FACES = 4096
 _FOOTPRINT_CHECKS = 8192
 _FOOTPRINT_CELLS = 256
+_FOOTPRINT_CONTOUR_MIN_FACES = 32
+_FOOTPRINT_CONTOUR_EDGES = 64
 _NUMBER = r'(?:[0-9]{1,12}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})'
 _LENGTH = rf'{_NUMBER}(?:mm|m)?'
 _DIMENSIONS = rf'{_LENGTH}×{_LENGTH}×{_LENGTH}'
@@ -24,6 +26,8 @@ _PART = r'(?:导轨|构件|部件|零件|模块|板件|参照件|参考件|物�
 _ACT = r'(?:观察|观测|查看|检查|查找|找出|选择|测量|量测|计算|寻找|确定)'
 _NEAREST = r'(?:最近|最靠近|最接近)'
 _MEASURE = r'(?:表面(?:最短)?(?:间隙|距离)|(?:最短|最近)?距离|间隙)'
+_MINIMUM_SURFACE_GAP = r'(?:(?:最小|最短)(?:的)?表面(?:间隙|距离)|表面(?:间隙|距离)(?:的)?(?:最小值|最小))'
+_SELECT = r'(?:找出|选出|选择|找到|确定|查找)'
 _SIDE = re.compile(r'(?:世界(?:轴(?:向)?)?)?(?:(正|负|[+-])([xyz])|([xyz])(?:轴)?(正|负|[+-]))'
                    r'(?:轴)?(?:一侧|侧|方向|边)(?:上)?')
 
@@ -47,6 +51,24 @@ def _dimensions(text):
     return tuple(number / (1000 if (unit or default) == 'mm' else 1) for number, unit in lengths)
 
 
+def _focal_expression(before):
+    """Return one role clause. A second-sentence demonstrative must name it."""
+    local = r'(?:它|其|该板|这块板|此板|这块|该对象)'
+    relation = re.fullmatch(rf'(.+)[.;](?:请|再|然后|随后)?{_ACT}{local}(?:与|和|及)'
+                            rf'(?:{_NEAREST}(?:的)?(?:一根|一个|一件)?)?', before)
+    if relation:
+        first = relation[1]
+        choice = re.fullmatch(rf'(?:请|先|请先)?在({_PLATE})(?:中|里|之中),?{_SELECT}'
+                             rf'({_BOX_WORD}{_DIMENSIONS})(?:的)?(?:那块|一块|那件|一件)', first)
+        if choice:
+            return f'{choice[2]}的{choice[1]}'
+        selection = re.fullmatch(rf'(?:请|先|请先)?{_SELECT}(.+)', first)
+        return selection[1] if selection else None
+    before = re.sub(rf'^(?:请|先|请先)?{_ACT}(?:一下)?(?:世界(?:中|里|下))?', '', before, count=1)
+    return re.sub(rf'[,.;]*(?:(?:并|再|然后)?{_ACT})?(?:{local}(?:与|和|及)?|(?:与|和|及){local}?)?'
+                  rf'(?:{_NEAREST}(?:的)?(?:一根|一个|一件)?)?$', '', before, count=1)
+
+
 def parse_task_focus(instruction):
     """A fully consumed geometric grammar, with no names or inferred roles."""
     if len(instruction.encode('utf8')) > _TEXT_BYTES:
@@ -68,15 +90,19 @@ def parse_task_focus(instruction):
             return None
         text = (text[:part.start()] + text[part.end():]).strip('.,;')
     sides = list(_SIDE.finditer(text))
-    if len(sides) != 1 or len(re.findall(_NEAREST, text)) != 1:
+    if len(sides) != 1:
         return None
     side, = sides
-    before = text[:side.start()]
+    before = _focal_expression(text[:side.start()])
+    if before is None:
+        return None
     after = text[side.end():]
-    before = re.sub(rf'^(?:请|先|请先)?{_ACT}(?:一下)?(?:世界(?:中|里|下))?', '', before, count=1)
-    before = re.sub(rf'[,.;]*(?:(?:并|再|然后)?{_ACT})?(?:(?:它|其|该板|这块板|此板)(?:与|和|及)?'
-                    rf'|(?:与|和|及)(?:它|其|该板|这块板|此板)?)?'
-                    rf'(?:{_NEAREST}(?:的)?(?:一根|一个|一件)?)?$', '', before, count=1)
+    minimum = re.search(rf'(?:之间|间|的)(?:的)?{_MINIMUM_SURFACE_GAP}$', after)
+    nearest = len(re.findall(_NEAREST, text))
+    if nearest > 1 or not (nearest or minimum):
+        return None
+    if minimum:
+        after = after[:minimum.start()]
     square = re.fullmatch(rf'(?:边长(?:为|是|=)?({_LENGTH})的水平正方形(?:板|板件)'
                           rf'|水平正方形(?:板|板件)(?:的)?边长(?:为|是|=)?({_LENGTH}))', before)
     if square:
@@ -143,13 +169,108 @@ class _FootprintLimit(Exception):
     pass
 
 
-def _projected_union(mesh, work, check_budget):
+def _footprint_check(work, check_budget, *, boundary=False):
+    check_budget('task_focus_projected_boundary' if boundary else 'task_focus_projected_union')
+    if work['footprint_clip_checks'] + work.get('footprint_boundary_checks', 0) >= _FOOTPRINT_CHECKS:
+        raise _FootprintLimit
+    key = 'footprint_boundary_checks' if boundary else 'footprint_clip_checks'
+    work[key] = work.get(key, 0) + 1
+
+
+def _edges(polygon):
+    return zip(polygon, polygon[1:]+polygon[:1], strict=True)
+
+
+def _segments_touch(a, b, c, d):
+    p, q = _turn(a, b, c), _turn(a, b, d)
+    r, s = _turn(c, d, a), _turn(c, d, b)
+    if p * q < 0 and r * s < 0:
+        return True
+    return any(not turn and all(min(x, y) <= z <= max(x, y) for x,y,z in zip(lo,hi,v,strict=True))
+               for turn,lo,hi,v in ((p,a,b,c),(q,a,b,d),(r,c,d,a),(s,c,d,b)))
+
+
+def _inside_loop(point, polygon, work, check_budget):
+    crossings = 0
+    for a, b in _edges(polygon):
+        _footprint_check(work, check_budget, boundary=True)
+        if (a[1] > point[1]) != (b[1] > point[1]):
+            crossings ^= int((_turn(a, b, point) > 0) == (b[1] > a[1]))
+    return crossings
+
+
+def _projected_contour_area(triangles, work, check_budget):
+    # The signed boundary of a positive-winding triangle chain has the same
+    # winding as its coverage count. Only simple, disjoint, alternating loops
+    # certify a union with coverage zero or one. All other inputs use clipping.
+    boundary = set()
+    paired = set()
+    for triangle in triangles:
+        check_budget('task_focus_projected_incidence')
+        for a, b in _edges(triangle):
+            if (a, b) in boundary or (a, b) in paired or (b, a) in paired:
+                return None
+            if (b, a) in boundary:
+                boundary.remove((b, a))
+                paired.add((a, b))
+            else:
+                boundary.add((a, b))
+    following = dict(boundary)
+    if not following or len(following) != len(boundary) or set(following) != set(following.values()):
+        return None
+    loops = []
+    edge_count = 0
+    while following:
+        start = point = next(iter(following))
+        ring = []
+        while point in following:
+            check_budget('task_focus_projected_contour')
+            ring.append(point)
+            point = following.pop(point)
+        if point != start:
+            return None
+        corners = []
+        previous = ring[-1:]+ring[:-1]
+        for a,b,c in zip(previous,ring,ring[1:]+ring[:1],strict=True):
+            turn = _turn(a,b,c)
+            if turn:
+                corners.append(b)
+            elif (b[0]-a[0])*(c[0]-b[0]) + (b[1]-a[1])*(c[1]-b[1]) <= 0:
+                return None
+        if len(corners) < 3 or not signed_area(corners):
+            return None
+        edge_count += len(corners)
+        if edge_count > _FOOTPRINT_CONTOUR_EDGES:
+            return None
+        loops.append(corners)
+    edges = [(i,j,len(loop),a,b) for i,loop in enumerate(loops) for j,(a,b) in enumerate(_edges(loop))]
+    for index, (i,j,n,a,b) in enumerate(edges):
+        for other in range(index):
+            k,l,_,c,d = edges[other]
+            if i == k and (j-l) % n in (1, n-1):
+                continue
+            _footprint_check(work, check_budget, boundary=True)
+            if _segments_touch(a,b,c,d):
+                return None
+    for i, loop in enumerate(loops):
+        depth = sum(_inside_loop(loop[0], other, work, check_budget)
+                    for j,other in enumerate(loops) if j != i)
+        if (signed_area(loop) > 0) != (depth % 2 == 0):
+            return None
+    area = sum(map(signed_area, loops))
+    if area != sum(map(signed_area, triangles)):
+        return None
+    return area
+
+
+def _projected_union(mesh, work, check_budget, *, proof=None):
     from .observation_focus import _side_channel_subtract, _SideChannelLimit
 
     if work['footprint_source_faces'] + len(mesh['faces']) > _FOOTPRINT_FACES:
         raise _FootprintLimit
     points = {}
-    occupied = []
+    triangles = []
+    unique = set()
     for indices in mesh['faces']:
         check_budget('task_focus_projected_face')
         work['footprint_source_faces'] += 1
@@ -160,15 +281,29 @@ def _projected_union(mesh, work, check_budget):
         area = signed_area(triangle)
         if not area:
             continue
-        fragments = [triangle if area > 0 else triangle[::-1]]
+        key = tuple(sorted(triangle))
+        if key in unique:
+            work['footprint_duplicate_faces'] = work.get('footprint_duplicate_faces',0)+1
+            continue
+        unique.add(key)
+        triangles.append(triangle if area > 0 else triangle[::-1])
+    if len(triangles) >= _FOOTPRINT_CONTOUR_MIN_FACES:
+        area = _projected_contour_area(triangles, work, check_budget)
+        if area is not None:
+            work['footprint_winding_certificates'] = work.get('footprint_winding_certificates',0)+1
+            if proof is not None:
+                proof['projected_area_method'] = 'exact_oriented_boundary'
+            return area
+    if proof is not None:
+        proof['projected_area_method'] = 'exact_polygon_union'
+    occupied = []
+    for triangle in triangles:
+        fragments = [triangle]
         for previous in occupied:
             remaining = []
             extent = bounds(previous)
             for fragment in fragments:
-                check_budget('task_focus_projected_union')
-                if work['footprint_clip_checks'] >= _FOOTPRINT_CHECKS:
-                    raise _FootprintLimit
-                work['footprint_clip_checks'] += 1
+                _footprint_check(work, check_budget)
                 if bounds_overlap(extent, bounds(fragment)):
                     try:
                         remaining.extend(_side_channel_subtract(fragment, previous))
@@ -270,7 +405,9 @@ def _rounded(value):
 def resolve_task_focus(capture, spec, binding, display, ordered_sha, cache, check_budget):
     """Return public role evidence plus the already computed winning surface witness."""
     result = task_focus_resolution(spec, binding, ordered_sha)
-    work = dict(footprint_source_faces=0, footprint_clip_checks=0, square_hull_source_faces=0,
+    work = dict(footprint_source_faces=0, footprint_clip_checks=0, footprint_boundary_checks=0,
+                footprint_duplicate_faces=0, footprint_winding_certificates=0,
+                footprint_bound_pruned_candidates=0, footprint_bound_pruned_faces=0, square_hull_source_faces=0,
                 horizontal_source_faces=0,
                 surface_pair_count=0, surface_pair_cache_hits=0)
     if binding['capture_state'] is None or display.get('status') != 'captured':
@@ -284,13 +421,22 @@ def resolve_task_focus(capture, spec, binding, display, ordered_sha, cache, chec
     rule = spec['focal']
     mode = rule['criterion']
     candidates, ranks = [], {}
-    for i, (mesh, box, obj) in enumerate(zip(capture['meshes'], boxes, binding['objects'], strict=True)):
+    indices = range(len(boxes))
+    largest = mode == 'largest_horizontal_projected_area'
+    if largest:
+        # The upper bound schedules work only. It is never an area rank.
+        upper = [(x1-x0)*(y1-y0) for (x0,x1),(y0,y1),_ in boxes]
+        indices = sorted(indices, key=upper.__getitem__, reverse=True)
+    best_area = None
+    best_index = None
+    for i in indices:
         check_budget('task_focus_focal_candidate')
         # The focal role is an observation target. Hidden meshes may still
         # qualify as complete geometric references.
         if display['participation_mask'][i] is not True:
             continue
-        dims = _size(box)
+        mesh, obj = capture['meshes'][i], binding['objects'][i]
+        dims = _size(boxes[i])
         if mode == 'world_aabb_dimensions' and rule['horizontal']:
             if dims[2] != 0 or min(dims[:2]) <= 0:
                 continue
@@ -307,7 +453,16 @@ def resolve_task_focus(capture, spec, binding, display, ordered_sha, cache, chec
                     expected = _square_hull_area(mesh, Fraction(rule['side_m']), tolerance, work, check_budget)
                     if expected is None:
                         continue
-                area = _projected_union(mesh, work, check_budget)
+                if (largest and len(mesh['faces']) >= _FOOTPRINT_CONTOUR_MIN_FACES and best_area is not None
+                        and upper[i] < best_area):
+                    row.update(projected_area_method='strict_upper_bound',
+                        projected_area_upper_m2_exact=str(upper[i]),
+                        competing_area_m2_exact=str(best_area), competing_object_index=best_index)
+                    candidates.append(row)
+                    work['footprint_bound_pruned_candidates'] += 1
+                    work['footprint_bound_pruned_faces'] += len(mesh['faces'])
+                    continue
+                area = _projected_union(mesh, work, check_budget, proof=row)
             except _FootprintLimit:
                 result.update(reason='projected_footprint_budget', focal=_role('unknown', candidates))
                 return result, None, work
@@ -316,10 +471,12 @@ def resolve_task_focus(capture, spec, binding, display, ordered_sha, cache, chec
             row['projected_area_m2'] = _rounded(area)
             row['projected_area_m2_exact'] = str(area)
             ranks[i] = area
+            if best_area is None or area > best_area:
+                best_area, best_index = area, i
         candidates.append(row)
-    if mode == 'largest_horizontal_projected_area' and ranks:
-        highest = max(ranks.values())
-        winners = [r for r in candidates if ranks[r['object_index']] == highest]
+    candidates.sort(key=lambda row: row['object_index'])
+    if largest and ranks:
+        winners = [r for r in candidates if ranks.get(r['object_index']) == best_area]
     else:
         winners = candidates
     if len(winners) != 1:
