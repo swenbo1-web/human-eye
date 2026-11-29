@@ -60,10 +60,13 @@ _FOCUS_RECTANGULAR_PARTIAL_VERTEX_VISIT_LIMIT = 8192
 _FOCUS_LOCALIZED_SAMPLE_LIMIT = 64
 _FOCUS_LOCALIZED_VIEW_LIMIT = 4
 _FOCUS_LOCALIZED_SCANLINE_LIMIT = 2048
+_FOCUS_ITERATIVE_BATCH_SIZE = 8
 _FOCUS_FOREGROUND_OWNER_LIMIT = 4
 _FOCUS_FOREGROUND_FACE_LIMIT = 128
 _FOCUS_FOREGROUND_SCANLINE_LIMIT = 8192
 _FOCUS_FOREGROUND_SPAN_CHECK_LIMIT = 8192
+_FOCUS_FOREGROUND_PROOF_LIMIT = 192
+_FOCUS_FOREGROUND_CLIP_GUARD = Fraction(1, 1 << 32)
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -2049,15 +2052,20 @@ def _localized_sample_batch(prepared, mask, camera, pixels, record, stats, check
                                       owner_source_triangle_index=face, depth_m=depth, target_hit=hit))
 
 
-def _foreground_plane_sources(mesh, seeds, faces, check_budget):
-    """Only extend a sampled source through its own indexed coplanar surface."""
+def _foreground_mesh_edges(mesh, check_budget):
+    faces = [tuple(map(int, face)) for face in mesh.faces.tolist()]
     edges = {}
     for index, face in enumerate(faces):
         if index % 16 == 0:
             check_budget('focus_foreground_source_search')
         for a, b in _side_channel_sides(face):
             edges.setdefault(tuple(sorted((a, b))), []).append(index)
-    vertices = {}
+    return faces, edges, {}
+
+
+def _foreground_plane_sources(mesh, seed, graph, added):
+    """Extend a measured seed only across indexed two-face edges on its plane."""
+    faces, edges, vertices = graph
 
     def points(row):
         for index in faces[row]:
@@ -2065,45 +2073,36 @@ def _foreground_plane_sources(mesh, seeds, faces, check_budget):
                 vertices[index] = vector(mesh.vertices[index].tolist())
         return tuple(vertices[index] for index in faces[row])
 
-    added = set()
-    for sample in seeds:
-        seed = sample['source_triangle_index']
-        if seed in added:
-            continue
-        a, b, c = points(seed)
-        normal = cross(subtract(b, a), subtract(c, a))
-        if not any(normal):
-            continue
-        offset = dot(normal, a)
-        queue = [(seed, None, (a, b, c))]
-        added.add(seed)
-        for row, previous, triangle in queue:
-            yield row, seed, previous, triangle
-            for a, b in _side_channel_sides(faces[row]):
-                neighbours = edges[tuple(sorted((a, b)))]
-                if len(neighbours) != 2:
+    a, b, c = points(seed)
+    normal = cross(subtract(b, a), subtract(c, a))
+    if not any(normal):
+        return
+    offset = dot(normal, a)
+    queue = [(seed, (a, b, c))]
+    for row, triangle in queue:
+        for a, b in _side_channel_sides(faces[row]):
+            neighbours = edges[tuple(sorted((a, b)))]
+            if len(neighbours) != 2:
+                continue
+            for neighbour in neighbours:
+                if neighbour in added:
                     continue
-                for neighbour in neighbours:
-                    if neighbour in added:
-                        continue
-                    adjacent = points(neighbour)
-                    if all(dot(normal, point) == offset for point in adjacent):
-                        added.add(neighbour)
-                        queue.append((neighbour, row, adjacent))
+                adjacent = points(neighbour)
+                if all(dot(normal, point) == offset for point in adjacent):
+                    queue.append((neighbour, adjacent))
+                    # The caller admits each row before requesting the next.
+                    yield neighbour, row, adjacent
 
 
 def _foreground_depth_triangle(triangle, view, projection, size):
-    screen, depths = [], []
+    screen, depths, clip_z = [], [], []
     for point in triangle:
         camera = tuple(dot(point, row[:3]) + row[3] for row in view)
         x, y, z = (dot(camera, row[:3]) + row[3] for row in projection)
-        # Leave near/far crossings to the actual sparse raster. XY remains
-        # affine on the viewport portion of an orthographic triangle.
-        if not -1 < z < 1 or camera[2] >= 0:
-            return None
         screen.append(((x + 1) * (size - 1) / 2, (1 - y) * (size - 1) / 2))
         depths.append(-camera[2])
-    _side_channel_check_coordinates(tuple(screen) + (tuple(depths),))
+        clip_z.append(z)
+    _side_channel_check_coordinates(tuple(screen) + (tuple(depths), tuple(clip_z)))
     area = _side_channel_turn(*screen)
     extent = max(abs(x) for point in screen for x in point)
     if abs(area) * (1 << 36) <= max(size, extent) ** 2:
@@ -2111,20 +2110,23 @@ def _foreground_depth_triangle(triangle, view, projection, size):
     if area < 0:
         screen.reverse()
         depths.reverse()
-    return tuple(screen), tuple(depths), abs(area)
+        clip_z.reverse()
+    return tuple(screen), tuple(depths), abs(area), tuple(clip_z)
 
 
-def _foreground_depth_at(triangle, point):
-    (a, b, c), (z0, z1, z2), area = triangle
+def _foreground_depth_at(triangle, point, *, clip=False):
+    (a, b, c), depths, area, clip_z = triangle
+    z0, z1, z2 = clip_z if clip else depths
     return z0 + ((z1 - z0) * _side_channel_turn(a, point, c)
                  + (z2 - z0) * _side_channel_turn(a, b, point)) / area
 
 
 def _foreground_exclude(spans, blocked, stats, check_budget):
     excluded = []
+    changed = {}
     for row, lo, hi in blocked:
         check_budget('focus_foreground_span_exclusion')
-        pending = spans.get(row, ())
+        pending = changed.get(row, spans.get(row, ()))
         if stats['span_checks'] + len(pending) > _FOCUS_FOREGROUND_SPAN_CHECK_LIMIT:
             raise _SideChannelLimit('span_check_limit')
         stats['span_checks'] += len(pending)
@@ -2140,83 +2142,154 @@ def _foreground_exclude(spans, blocked, stats, check_budget):
             if right < last:
                 clipped.append((right + 1, last))
         if pending:
-            spans[row] = clipped
+            changed[row] = clipped
+    spans.update(changed)
     return excluded
 
 
-def _foreground_candidate(prepared, mask, camera, support, spans, record, stats, check_budget):
-    view, projection = (tuple(tuple(map(Fraction, row)) for row in camera[key][:3])
-                        for key in ('view_matrix', 'projection_matrix'))
+def _foreground_clip_depth(support, target, foreground, size, evidence):
+    overlap = clip_convex(support, foreground[0])
+    _side_channel_check_coordinates(overlap)
+    if signed_area(overlap) <= 0:
+        evidence['state'] = 'no_positive_overlap'
+        return ()
+
+    def gap(p):
+        return _foreground_depth_at(target, p) - _foreground_depth_at(foreground, p)
+
+    def depth(p):
+        return _foreground_depth_at(foreground, p)
+
+    def ndc(p):
+        return _foreground_depth_at(foreground, p, clip=True)
+
+    slope_scale = max(size ** 2 / target[2], size ** 2 / foreground[2], 1)
+    margin = max(map(abs, target[1] + foreground[1])) * slope_scale / (1 << 36)
+    clip_guard = _FOCUS_FOREGROUND_CLIP_GUARD
+    gaps = tuple(map(gap, overlap))
+    _side_channel_check_coordinates((gaps + (margin,),))
+    evidence.update(overlap_xy_px_exact=[list(map(str, p)) for p in overlap],
+                    min_depth_gap_m_exact=str(min(gaps)), max_depth_gap_m_exact=str(max(gaps)),
+                    depth_guard_m_exact=str(margin), clip_guard_ndc_exact=str(clip_guard),
+                    state='depth_or_clip_uncertain')
+    if max(gaps) <= margin:
+        return ()
+    # Orthographic depth and clip z are affine on screen. Intersect the
+    # overlap with each closed, inward-offset half-space. Their strict
+    # positive guards retain a margin even at a newly cut vertex.
+    front = overlap
+    for field, bound, sign in ((gap, margin, 1), (depth, margin, 1),
+                               (ndc, -1 + clip_guard, 1), (ndc, 1 - clip_guard, -1)):
+        front = _side_channel_clip(front, tuple(sign * (field(p) - bound) for p in front))
+        if signed_area(front) <= 0:
+            return ()
+    depths, clips = tuple(map(depth, front)), tuple(map(ndc, front))
+    front_gaps = tuple(map(gap, front))
+    evidence.update(excluded_xy_px_exact=[list(map(str, p)) for p in front],
+                    excluded_min_depth_gap_m_exact=str(min(front_gaps)),
+                    excluded_min_source_depth_m_exact=str(min(depths)),
+                    excluded_clip_z_bounds_exact=[str(min(clips)), str(max(clips))])
+    return front
+
+
+@dataclass
+class _ForegroundTrial:
+    camera: dict
+    support: tuple
+    spans: list
+    record: dict
+    ordinary: list
+    trace: dict = field(default_factory=lambda: dict(seed_samples=[], sources=[], adjacency={},
+                                                   excluded_centres=0, surviving_centres=None))
+    seeds: set = field(default_factory=set)
+    rows: dict = field(default_factory=dict)
+    adjacency: dict = field(default_factory=dict)
+    projection: tuple | None = None
+    almost_visible: bool = False
+    stopped_geometry: bool = False
+
+
+def _foreground_update(prepared, mask, trial, stats, batch, check_budget):
+    check_budget('focus_before_foreground_feedback')
+    size = trial.camera['size_px'][0]
     selected, = prepared.source_triangle_indices
     target = prepared.object_index
-    size = camera['size_px'][0]
-    source = prepared.meshes[target]
-    triangle = tuple(vector(p.tolist()) for p in source.vertices[source.faces[selected]])
-    target_depth = _foreground_depth_triangle(triangle, view, projection, size)
-    if target_depth is None:
-        raise _SideChannelLimit('target_projection_uncertain')
-    if signed_area(support) < 0:
-        support = support[::-1]
+    if trial.projection is None:
+        view, projection = (tuple(tuple(map(Fraction, row)) for row in trial.camera[key][:3])
+                            for key in ('view_matrix', 'projection_matrix'))
+        source = prepared.meshes[target]
+        triangle = tuple(vector(p.tolist()) for p in source.vertices[source.faces[selected]])
+        target_depth = _foreground_depth_triangle(triangle, view, projection, size)
+        if target_depth is None or min(target_depth[1]) <= 0 or any(not -1 < z < 1 for z in target_depth[3]):
+            raise _SideChannelLimit('target_projection_uncertain')
+        support = trial.support if signed_area(trial.support) > 0 else trial.support[::-1]
+        trial.projection = view, projection, target_depth, clip_convex(support, target_depth[0])
+    view, projection, target_depth, support = trial.projection
     by_row = {}
-    for row, first, last in spans:
+    for row, first, last in trial.spans:
         by_row.setdefault(row, []).append((first, last))
-    observed = {}
-    for i, sample in enumerate(record['samples']):
-        owner = sample.get('owner_object_index')
-        face = sample.get('owner_source_triangle_index')
-        depth = sample.get('depth_m')
-        if (owner is None or not 0 <= owner < len(mask) or not mask[owner] or face is None
-                or not 0 <= face < len(prepared.meshes[owner].faces)
-                or (owner, face) == (target, selected) or not (depth > 0 and math.isfinite(depth))):
-            continue
-        seeds = observed.setdefault(owner, {})
-        seeds.setdefault(face, dict(sample_index=i, row=sample['row'], column=sample['column'],
-            object_index=owner, source_triangle_index=face, depth_m=depth))
-    if len(observed) > _FOCUS_FOREGROUND_OWNER_LIMIT:
-        raise _SideChannelLimit('owner_limit')
-    candidate = stats['candidates'][camera['name']]
-    for owner, seeds in observed.items():
-        check_budget('focus_foreground_source_search')
-        mesh = prepared.meshes[owner]
-        if stats['faces_checked'] + len(mesh.faces) > _FOCUS_FOREGROUND_FACE_LIMIT:
-            raise _SideChannelLimit('face_limit')
-        stats['faces_checked'] += len(mesh.faces)
-        candidate['seed_samples'].extend(seeds.values())
-        faces = [tuple(map(int, face)) for face in mesh.faces.tolist()]
-        for face, seed, via, points in _foreground_plane_sources(mesh, seeds.values(), faces, check_budget):
-            if (owner, face) == (target, selected):
-                continue
-            check_budget('focus_foreground_depth_proof')
-            evidence = dict(object_index=owner, source_triangle_index=face, seed_source_triangle_index=seed,
-                            via_source_triangle_index=via, state='projection_uncertain')
-            candidate['sources'].append(evidence)
+
+    def admit(owner, face, seed, via, points):
+        check_budget('focus_foreground_depth_proof')
+        if stats['proofs_checked'] >= _FOCUS_FOREGROUND_PROOF_LIMIT:
+            raise _SideChannelLimit('proof_limit')
+        stats['proofs_checked'] += 1
+        trial.rows[owner].add(face)
+        evidence = dict(object_index=owner, source_triangle_index=face, seed_source_triangle_index=seed,
+                        via_source_triangle_index=via, batch_index=batch, state='projection_uncertain')
+        trial.trace['sources'].append(evidence)
+        try:
             foreground = _foreground_depth_triangle(points, view, projection, size)
             if foreground is None:
-                continue
-            overlap = clip_convex(clip_convex(support, target_depth[0]), foreground[0])
-            _side_channel_check_coordinates(overlap)
-            evidence['state'] = 'no_positive_overlap'
-            if signed_area(overlap) <= 0:
-                continue
-            gaps = [_foreground_depth_at(target_depth, point) - _foreground_depth_at(foreground, point)
-                    for point in overlap]
-            _side_channel_check_coordinates((tuple(gaps),))
-            minimum, maximum = min(gaps), max(gaps)
-            # Guard very close and ill-conditioned overlaps in addition to
-            # demanding exact strict depth ordering over the whole footprint.
-            slope_scale = max(size ** 2 / target_depth[2], size ** 2 / foreground[2], 1)
-            margin = max(*target_depth[1], *foreground[1]) * slope_scale / (1 << 36)
-            evidence.update(overlap_xy_px_exact=[list(map(str, point)) for point in overlap],
-                min_depth_gap_m_exact=str(minimum), max_depth_gap_m_exact=str(maximum),
-                depth_guard_m_exact=str(margin), state='depth_not_strict')
-            if minimum <= margin:
-                continue
-            blocked = _localized_pixel_spans(overlap, size, stats, check_budget, foreground=True)
+                return
+            front = _foreground_clip_depth(support, target_depth, foreground, size, evidence)
+            if not front:
+                return
+            blocked = _localized_pixel_spans(front, size, stats, check_budget, foreground=True)
             removed = _foreground_exclude(by_row, blocked, stats, check_budget)
-            stats['certified_faces'] += 1
-            candidate['excluded_centres'] += sum(last - first + 1 for _, first, last in removed)
-            evidence.update(state='strictly_foreground', excluded_spans=removed)
-    return [(row, first, last) for row, intervals in by_row.items() for first, last in intervals]
+        except _SideChannelLimit as error:
+            evidence['state'] = str(error)
+            if str(error) in ('span_check_limit', 'scanline_limit'):
+                raise
+            return
+        stats['certified_faces'] += 1
+        trial.trace['excluded_centres'] += sum(last - first + 1 for _, first, last in removed)
+        evidence.update(state='strictly_foreground', excluded_spans=removed)
+
+    try:
+        for i, sample in enumerate(trial.record['samples']):
+            owner, face = sample.get('owner_object_index'), sample.get('owner_source_triangle_index')
+            depth = sample.get('depth_m')
+            if (owner is None or not 0 <= owner < len(mask) or not mask[owner] or face is None
+                    or not 0 <= face < len(prepared.meshes[owner].faces) or (owner, face) == (target, selected)
+                    or not (depth > 0 and math.isfinite(depth)) or (owner, face) in trial.seeds):
+                continue
+            trial.seeds.add((owner, face))
+            trial.trace['seed_samples'].append(dict(sample_index=i, row=sample['row'], column=sample['column'],
+                object_index=owner, source_triangle_index=face, depth_m=depth, batch_index=batch))
+            known = trial.rows.setdefault(owner, {selected} if owner == target else set())
+            mesh = prepared.meshes[owner]
+            if face in known:
+                continue
+            admit(owner, face, face, None, tuple(vector(p.tolist()) for p in mesh.vertices[mesh.faces[face]]))
+            if owner not in trial.adjacency:
+                check_budget('focus_foreground_source_search')
+                reason = 'searched'
+                if len([graph for graph in trial.adjacency.values() if graph is not None]) >= _FOCUS_FOREGROUND_OWNER_LIMIT:
+                    reason = 'owner_limit'
+                elif stats['faces_checked'] + len(mesh.faces) > _FOCUS_FOREGROUND_FACE_LIMIT:
+                    reason = 'face_limit'
+                trial.trace['adjacency'][owner] = dict(state=reason, mesh_face_count=len(mesh.faces))
+                trial.adjacency[owner] = None
+                if reason == 'searched':
+                    stats['faces_checked'] += len(mesh.faces)
+                    trial.adjacency[owner] = _foreground_mesh_edges(mesh, check_budget)
+            graph = trial.adjacency[owner]
+            if graph is not None:
+                for row, via, points in _foreground_plane_sources(mesh, face, graph, known):
+                    admit(owner, row, face, via, points)
+    finally:
+        trial.spans = [(row, first, last) for row, intervals in by_row.items() for first, last in intervals]
 
 
 def _foreground_remaining_spans(spans, samples):
@@ -2237,52 +2310,113 @@ def _foreground_remaining_spans(spans, samples):
     return remaining
 
 
+def _foreground_trial_size(trial):
+    return sum(last - first + 1 for _, first, last in trial.spans)
+
+
+def _foreground_probe_batch(prepared, mask, trial, localized, stats, *, scout, reserved, check_budget):
+    record = trial.record
+    allowance = _FOCUS_LOCALIZED_SAMPLE_LIMIT - localized['samples_checked'] - reserved
+    available = _foreground_trial_size(trial)
+    if record['state'] == 'sampler_unavailable' or min(allowance, available) + record['hits'] < _MIN_SURFACE_PIXELS:
+        return False
+    count = min(_FOCUS_ITERATIVE_BATCH_SIZE, allowance, available)
+    use_mask = trial.trace['excluded_centres'] > 0
+    phase = 'feedback' if use_mask else 'scout' if scout else 'ordinary_remainder'
+    if use_mask:
+        pixels = _localized_pixel_order(trial.spans, count)
+    else:
+        tested = {(sample['row'], sample['column']) for sample in record['samples']}
+        pixels = [point for point in trial.ordinary if point not in tested][:count]
+    if not pixels:
+        return False
+    check_budget('focus_before_iterative_feedback_batch')
+    begin = time.perf_counter_ns()
+    current = len(stats['batches'])
+    first = len(record['samples'])
+    prior_hits = record['hits']
+    source_count, seed_count = len(trial.trace['sources']), len(trial.trace['seed_samples'])
+    before_excluded = trial.trace['excluded_centres']
+    _localized_sample_batch(prepared, mask, trial.camera, pixels, record, localized, check_budget)
+    probe_ns = time.perf_counter_ns() - begin
+    stats['probe_ns'] += probe_ns
+    stats[phase + '_samples'] += len(pixels)
+    tested = record['samples'][first:]
+    trial.spans = _foreground_remaining_spans(trial.spans, tested)
+    if not first and scout:
+        # Keep the original two batches for a nearly complete early view.
+        # A missed point is insufficient reason to move an otherwise useful
+        # pose ahead of another camera's existing early result.
+        trial.almost_visible = len(pixels) == _FOCUS_ITERATIVE_BATCH_SIZE and record['hits'] >= len(pixels) - 1
+    after_samples = _foreground_trial_size(trial)
+    update_state = 'not_needed'
+    prepare_ns = 0
+    if (record['hits'] < _MIN_SURFACE_PIXELS and record['state'] != 'sampler_unavailable'
+            and not trial.stopped_geometry and not (trial.almost_visible and not first)
+            and localized['samples_checked'] < _FOCUS_LOCALIZED_SAMPLE_LIMIT):
+        start_prepare = time.perf_counter_ns()
+        update_state = 'processed'
+        try:
+            _foreground_update(prepared, mask, trial, stats, current, check_budget)
+        except _SideChannelLimit as error:
+            update_state = str(error)
+            trial.stopped_geometry = True
+        prepare_ns = time.perf_counter_ns() - start_prepare
+        stats['prepare_ns'] += prepare_ns
+    trial.trace['surviving_centres'] = _foreground_trial_size(trial)
+    stats['batches'].append(dict(batch_index=current, candidate=trial.camera['name'], phase=phase,
+        sample_range=[first, len(record['samples'])], source_range=[source_count, len(trial.trace['sources'])],
+        seed_range=[seed_count, len(trial.trace['seed_samples'])], update_state=update_state,
+        available_before=available, available_after_samples=after_samples,
+        available_after_update=trial.trace['surviving_centres'],
+        excluded_centres=trial.trace['excluded_centres'] - before_excluded,
+        hits_in_batch=record['hits'] - prior_hits, candidate_hits=record['hits'],
+        total_samples=localized['samples_checked'], reserved_samples=reserved, prepare_ns=prepare_ns, probe_ns=probe_ns))
+    return True
+
+
 def _probe_foreground_feedback(prepared, mask, trials, localized, check_budget):
-    check_budget('focus_before_foreground_feedback')
     started = time.perf_counter_ns()
     binding = {key: prepared.binding[key] for key in (
         'capture_state', 'scene_revision', 'binding_sha256', 'display_identity', 'ordered_geometry_sha256')}
-    stats = dict(state='no_supported_mask', binding=binding, candidates={}, faces_checked=0, scanlines_checked=0,
-                 span_checks=0, certified_faces=0, initial_samples=localized['samples_checked'], feedback_samples=0,
+    stats = dict(state='insufficient', binding=binding, candidates={}, batches=[], faces_checked=0, scanlines_checked=0,
+                 span_checks=0, certified_faces=0, proofs_checked=0, scout_samples=0, feedback_samples=0,
+                 ordinary_remainder_samples=0, batch_limit=_FOCUS_ITERATIVE_BATCH_SIZE,
                  owner_limit=_FOCUS_FOREGROUND_OWNER_LIMIT, face_limit=_FOCUS_FOREGROUND_FACE_LIMIT,
                  scanline_limit=_FOCUS_FOREGROUND_SCANLINE_LIMIT, span_check_limit=_FOCUS_FOREGROUND_SPAN_CHECK_LIMIT,
+                 proof_limit=_FOCUS_FOREGROUND_PROOF_LIMIT,
                  prepare_ns=0, probe_ns=0, elapsed_ns=0)
     localized['foreground_feedback'] = stats
-    for camera, support, spans, record in trials:
-        if record['state'] == 'sampler_unavailable':
-            continue
+    for trial in trials:
+        stats['candidates'][trial.camera['name']] = trial.trace
+
+    def probe(trial, *, scout, reserved=0):
+        tested = _foreground_probe_batch(prepared, mask, trial, localized, stats,
+                                         scout=scout, reserved=reserved, check_budget=check_budget)
+        if tested and trial.record['hits'] >= _MIN_SURFACE_PIXELS:
+            localized['selected_candidate'] = trial.camera['name']
+            stats['state'] = localized['state'] = trial.record['state'] = 'matched'
+        return tested
+
+    for index, trial in enumerate(trials):
+        for _ in range(2):
+            if not probe(trial, scout=True) or localized['selected_candidate'] is not None:
+                break
+        # If the mask has made the remaining search enumerable, finish it
+        # while a later camera can still receive one full threshold's effort.
         allowance = _FOCUS_LOCALIZED_SAMPLE_LIMIT - localized['samples_checked']
-        if allowance < _MIN_SURFACE_PIXELS - record['hits']:
-            continue
-        candidate = dict(state='no_supported_mask', seed_samples=[], sources=[], excluded_centres=0,
-                         surviving_centres=None, feedback_sample_range=None)
-        stats['candidates'][camera['name']] = candidate
-        prepare_started = time.perf_counter_ns()
-        try:
-            remaining = _foreground_remaining_spans(spans, record['samples'])
-            remaining = _foreground_candidate(prepared, mask, camera, support, remaining, record, stats, check_budget)
-            if not candidate['excluded_centres']:
-                continue
-            count = sum(last - first + 1 for _, first, last in remaining)
-            candidate['surviving_centres'] = count
-            if count + record['hits'] < _MIN_SURFACE_PIXELS:
-                candidate['state'] = 'too_few_surviving_centres'
-                continue
-            pixels = _localized_pixel_order(remaining, allowance)
-        except _SideChannelLimit as error:
-            candidate['state'] = str(error)
-            continue
-        finally:
-            stats['prepare_ns'] += time.perf_counter_ns() - prepare_started
-        stats['state'] = candidate['state'] = 'sampled'
-        first = len(record['samples'])
-        started_probe = time.perf_counter_ns()
-        _localized_sample_batch(prepared, mask, camera, pixels, record, localized, check_budget)
-        stats['probe_ns'] += time.perf_counter_ns() - started_probe
-        stats['feedback_samples'] += len(pixels)
-        candidate['feedback_sample_range'] = [first, len(record['samples'])]
-        if record['hits'] >= _MIN_SURFACE_PIXELS:
-            stats['state'] = candidate['state'] = 'matched'
+        if (not trial.almost_visible and trial.trace['excluded_centres']
+                and _foreground_trial_size(trial) <= allowance):
+            reserved = _MIN_SURFACE_PIXELS if index + 1 < len(trials) else 0
+            while localized['selected_candidate'] is None and probe(trial, scout=False, reserved=reserved):
+                pass
+        if localized['selected_candidate'] is not None:
+            break
+    while localized['selected_candidate'] is None:
+        # Give the remaining budget to the strongest observed camera. A
+        # certified foreground mask breaks ties without pooling actual hits.
+        ranked = sorted(trials, key=lambda t: (-t.record['hits'], -t.trace['excluded_centres']))
+        if not any(probe(trial, scout=False) for trial in ranked):
             break
     check_budget('focus_after_foreground_feedback')
     stats['elapsed_ns'] = time.perf_counter_ns() - started
@@ -2323,41 +2457,13 @@ def _probe_localized_partial(prepared, mask, cameras, pending, rectangular, unif
         record['state'] = 'too_few_support_centres'
         if count >= _MIN_SURFACE_PIXELS:
             record['state'] = 'ready'
-            trials.append((camera, polygon, spans, record))
+            ordinary = _localized_pixel_order(spans, _FOCUS_LOCALIZED_SAMPLE_LIMIT)
+            trials.append(_ForegroundTrial(camera, polygon, spans, record, ordinary))
     stats['setup_ns'] = time.perf_counter_ns() - started
-    # Give each viable pose one threshold-sized batch before spending the
-    # remaining allowance on a pose with the strongest partial support.
-    ordinary = [(camera, _localized_pixel_order(spans, _FOCUS_LOCALIZED_SAMPLE_LIMIT), record)
-                for camera, _, spans, record in trials]
-    for first_round in (True, False):
-        if not first_round and stats['samples_checked'] < _FOCUS_LOCALIZED_SAMPLE_LIMIT and trials:
-            _probe_foreground_feedback(prepared, mask, trials, stats, check_budget)
-        queued = ordinary if first_round else sorted(ordinary, key=lambda row: -row[2]['hits'])
-        for camera, pixels, record in queued:
-            count = _MIN_SURFACE_PIXELS if first_round else _FOCUS_LOCALIZED_SAMPLE_LIMIT
-            tested = {(sample['row'], sample['column']) for sample in record['samples']}
-            unqueried = [pixel for pixel in pixels if pixel not in tested]
-            remaining = min(count, _FOCUS_LOCALIZED_SAMPLE_LIMIT - stats['samples_checked'], len(unqueried))
-            if record['hits'] >= _MIN_SURFACE_PIXELS:
-                stats['selected_candidate'] = camera['name']
-                stats['state'] = record['state'] = 'matched'
-                break
-            if record['state'] == 'sampler_unavailable' or record['hits'] + remaining < _MIN_SURFACE_PIXELS:
-                continue
-            _localized_sample_batch(prepared, mask, camera, unqueried[:remaining], record, stats,
-                                    check_budget)
-            if record['hits'] >= _MIN_SURFACE_PIXELS:
-                stats['selected_candidate'] = camera['name']
-                stats['state'] = record['state'] = 'matched'
-                break
-        if stats['selected_candidate'] is not None:
-            break
-    if not trials:
+    if trials:
+        _probe_foreground_feedback(prepared, mask, trials, stats, check_budget)
+    else:
         stats['state'] = 'no_eligible_centres'
-    foreground = stats.get('foreground_feedback')
-    if foreground is not None:
-        foreground['ordinary_remainder_samples'] = (stats['samples_checked'] - foreground['initial_samples']
-                                                     - foreground['feedback_samples'])
     check_budget('focus_after_localized_probes')
     stats['elapsed_ns'] = time.perf_counter_ns() - started
 
