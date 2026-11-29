@@ -1,6 +1,6 @@
 # 按位置找到物体，再测最近表面
 
-**建议保留正式 006，把下一次隔离实验用在没有提供物体名称的空间问题上。** 第一题可以直接问“一排方块沿世界 X 轴摆放，最右边那件离谁最近？”要测的是插件能否找对所指的物体，以及用户多久能看到有几何依据的答案。
+**下一轮只研究插件自身。** 用“一排方块沿世界 X 轴摆放，最右边那件离谁最近？”检查插件能否从现有入口拿到位置条件、能否在当前场景找对目标，以及从收到请求到交付完整测量要花多少时间。正式 006 是对照版本。
 
 ## 前几轮的钱和时间花在哪里
 
@@ -27,10 +27,10 @@
 
 两份快照的 SHA-256 分别为 `05e2de16…7539bb` 和 `19d44375…d3b58f`，均与原试验计划一致。距离由既有独立原生三角计算或方块面证明得出。复原角点只证明这两份记录上的可行性，普通 Blender 现场取盒成本、旋转重叠件的适用率和新用户等待均未测。这两个资产已用于设计，另留未看过的资产作正式验收。[方块原生几何](D:/HumanEye/runs/M6-PLUGIN-FIRST-ANSWER-001/fixtures/recovery_001/native/C1.json) · [B02 原生几何](D:/HumanEye/runs/M6-PLUGIN-FIRST-ANSWER-001/fixtures/native/Y.json) · [独立几何算法](D:/CodexStorage/worktrees/m6-model-selection/hefe/verification/m6_plugin_first_answer_001/fixtures/truth.py)
 
-## 建议只验证这一项
+## 本轮的插件实验
 
-1. **让现有最近查询能接受明确的空间条件。** 第一版只处理独立静态网格和明示的世界坐标方向。模型把用户所说的条件交给插件，插件在同一次 Blender 读取里确定目标，再复用 006 的精确测距。若某件沿该方向的下界严格超过其余所有件的上界，便能直接确认整件领先。几何范围重叠而题意明确时，走现有精细读取。若“最右”确实会因中心或表面定义而换答案，则列出实际候选，问清一个区别即可。屏幕右方另需当前视图投影，人物眼角、袖口还需部位证据，均留待后续。[006 最近查询取数](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/blender_host.py:1864) · [Blender 视图投影接口](https://docs.blender.org/api/current/bpy_extras.view3d_utils.html#bpy_extras.view3d_utils.location_3d_to_region_2d)
-2. **先证明选对，兼顾采集成本。** 正式 006 的目录冷读会遍历求值后的顶点，最近查询有自己的候选物体包围盒。两者公开的绑定字段也不同。优先复用最近查询已有的对象遍历，记录实际读取和展开了几份几何。新结果须同时给出选中的物体、依据、最近物体、距离、并列与未决。隔离普通 Blender 验收覆盖明确方向、语义冲突、并列和同帧编辑后目标改变，原点名入口保留作为控制。只把两次调用包装在一起仍须实测，035 曾在普通宿主把两次请求合成一次，整段反而慢了 16.97%。[006 目录采集](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/blender_host.py:1744) · [006 求解与来源核对](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/live_service.py:2048) · [035 普通入口对照](M6_SCOPED_BATCH_ENTRY_035_REVIEW.md)
-3. **达到工程条件后只跑一轮自然提问。** 对照用正式 006，候选只增加这项空间条件。事先选两个独立的新资产家族，每家族两道可判定题，另留歧义与原点名控制。同一模型、同一权限、相同场景和题面，交错运行。建议四对答案均正确有据，两族都实际用到新能力，至少三对少一次中间决策且更早看到完整正确答案，四对配对中位至少提前 2 秒。错选目标、漏并列或把未决说成确定即停止。记录首调、取得依据、首次正确答案和最终回答时刻，同时保留宿主读取、插件时间、往返字节和模型用量。未过就结案，四对只用于这次研发决定。
+1. **先核实入口实际拿到了什么。** C1 两个历史会话的第一条工具请求都只要求目录，之后各自的工具请求也都没有传任务原文。单改文本解析器无法影响这两条目录请求。006 的普通观察入口可以接收显式的 `task_instruction`。宿主启用并派发 `UserPromptSubmit` 时，现有 Hook 还能从该事件取得本轮原文。先分别核对普通请求和 Hook 的实际入站数据，以及客户端收到的正文。Hook 启动时，还要核对观察结果是否进入了它交给宿主的文本。006 的历史手动 Hook 验收与桌面自动派发分别记录。[C1 普通组首问](D:/HumanEye/runs/M6-PLUGIN-FIRST-ANSWER-001/runtime/formal_001/s17/turn_1/TURN.json) · [C1 短入口组首问](D:/HumanEye/runs/M6-PLUGIN-FIRST-ANSWER-001/runtime/formal_001/s18/turn_1/TURN.json) · [Hook 取得当前原文](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_hook.py:48) · [Hook 交付观察正文](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/live_hooks.py:175)
+2. **只在插件确实拿到明确条件时定位并测距。** 在现有只读观察路径，识别原文中明示的世界轴、端点和最近表面请求。在同一次 Blender 读取里核对当前候选，能证实整件领先时复用 006 原测距。如果包围盒有重叠而题意明确，转用精细读取。如果按中心和按表面会选中不同对象，回包列出区别和候选。直接传入名称或内部编号的调用沿用其字面含义，纯目录请求返回目录。开发例为 C1 和 B02，另留新的资产验证。视图方向和人物部位留到取得相应依据后再研究。[现有文本处理](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/prompt_pairing.py:217) · [006 最近查询取数](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/blender_host.py:1864)
+3. **用固定请求、普通隔离 Blender 和独立几何答案验收。** 将相同原文分别送入 006 和候选已有的文本入口，逐项核对一次回包能否给齐目标、最近邻、距离、并列与未决。另用固定客户端在 006 上立即连做“取目录、按题意选目标、按名精确测距”，作为得到同等完整答案的耗时对照。两组每题从相同场景状态开始，记录完整往返、宿主读取次数、几何展开量、回包字节和实际用时。若走 Hook，计入其完整执行及同任务的重复读取。历史两次模型调用之间的 5.517 秒单列。出现错选、漏并列、编辑后沿用旧结论，就停止候选。功能通过而等质量耗时没有改善，只报告新增能力。实验可由固定客户端完成，衡量的是插件收到输入后交付了什么。[006 目录采集](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/blender_host.py:1744) · [006 求解与来源核对](D:/hefe/.human-eye/releases/9.7.2+k049ne002mm006/site-packages/human_eye_plugin/live_service.py:2048)
 
-另一个可保留的研究题是让模型读懂“目前只能确定这些”。001 的 C2 首次回包在 14.56 秒给出了已知最佳与一个可能更近的未决物体，模型又发四次查询，约 49.52 秒才答完。独立原生几何显示未决物体实际约 88.388 毫米，确实比已知最佳 176.777 毫米更近。未来可以验证模型能否更早告诉用户已经测到什么、哪一件仍可能改变结论。当前只有这一对直接对照，优先级排在位置定位之后。[C2 原始回合](D:/HumanEye/runs/M6-PLUGIN-FIRST-ANSWER-001/runtime/formal_001/s19/turn_1/TURN.json) · [独立几何参考](../verification/m6_plugin_first_answer_001_review/GEOMETRY.json)
+另一项可留待后续的插件研究是把“已知最佳、仍有谁可能更近、原因是什么”直接显示在回包开头。001 的 C2 首次回包在 14.56 秒给出了已知最佳与一个未决物体，模型又发四次查询，约 49.52 秒才答完。独立原生几何显示未决物体实际约 88.388 毫米，确实比已知最佳 176.777 毫米更近。现有材料提供了一个检查展示是否准确的案例，披露方式对用户等待的影响仍未知。[C2 原始回合](D:/HumanEye/runs/M6-PLUGIN-FIRST-ANSWER-001/runtime/formal_001/s19/turn_1/TURN.json) · [独立几何参考](../verification/m6_plugin_first_answer_001_review/GEOMETRY.json)
