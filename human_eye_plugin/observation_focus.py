@@ -52,6 +52,9 @@ _FOCUS_CHANNEL_STRAIGHT_CREASE_METERS = (
 )
 _FOCUS_RECTANGULAR_CHANNEL_LAYER_LIMIT = 24
 _FOCUS_RECTANGULAR_CHANNEL_FACE_LIMIT = 512
+_FOCUS_RECTANGULAR_PARTIAL_CONSTRAINT_LIMIT = 2048
+_FOCUS_RECTANGULAR_PARTIAL_VERTEX_LIMIT = 64
+_FOCUS_RECTANGULAR_PARTIAL_VERTEX_VISIT_LIMIT = 8192
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -1726,6 +1729,84 @@ def _rectangular_wall_strip(faces, layers, path, stats, check_budget):
         len(rows) == 2 and rows[0] == rows[1] for rows in fills.values())
 
 
+def _partial_rectangular_source(depths, limits, target, target_local, path, stats, check_budget):
+    """Find a common strict source point after eliminating the two slope variables."""
+    check_budget('focus_before_partial_source_proposal')
+    trace = dict(state='no_positive_source_support', constraints_checked=0, polygon_vertex_visits=0,
+                 polygon_vertices_peak=3)
+    path['partial_source'] = trace
+    aggregate = stats.setdefault('partial_source', dict(constraints_checked=0, polygon_vertex_visits=0))
+    zero, one = Fraction(0), Fraction(1)
+    support = ((zero, zero), (one, zero), (zero, one))
+    layers = tuple(zip(depths, limits, strict=True))
+    for axis in range(2):
+        for i, (near_depth, near_bounds) in enumerate(layers):
+            lo = near_bounds[2 * axis]
+            for j, (far_depth, far_bounds) in enumerate(layers):
+                if i == j:
+                    continue
+                if aggregate['constraints_checked'] % 32 == 0:
+                    check_budget('focus_partial_source_constraints')
+                if aggregate['constraints_checked'] >= _FOCUS_RECTANGULAR_PARTIAL_CONSTRAINT_LIMIT:
+                    trace['state'] = 'constraint_limit'
+                    return None
+                aggregate['constraints_checked'] += 1
+                trace['constraints_checked'] += 1
+                hi = far_bounds[2 * axis + 1]
+                # All ray denominators are positive. Multiplying lower_i <=
+                # upper_j cancels the source coordinate/depth product, so
+                # this slack is affine on the SAME target triangle for u and v.
+                corners = [(hi - p[axis]) * (near_depth - p[2]) - (lo - p[axis]) * (far_depth - p[2])
+                           for p in target_local]
+                largest = max(corners)
+                if largest <= 0:
+                    trace['state'] = ('no_strict_slope' if all(c == 0 for c in corners)
+                                      else 'zero_area_contact' if largest == 0 else 'no_positive_source_support')
+                    return None
+                if min(corners) >= 0:
+                    continue
+                if aggregate['polygon_vertex_visits'] + len(support) > _FOCUS_RECTANGULAR_PARTIAL_VERTEX_VISIT_LIMIT:
+                    trace['state'] = 'polygon_visit_limit'
+                    return None
+                trace['polygon_vertex_visits'] += len(support)
+                aggregate['polygon_vertex_visits'] += len(support)
+                a, b, c = corners
+                slacks = tuple(a + (b - a) * x + (c - a) * y for x, y in support)
+                support = tuple(dict.fromkeys(clip_halfspace(support, slacks)))
+                trace['polygon_vertices_peak'] = max(trace['polygon_vertices_peak'], len(support))
+                if len(support) > _FOCUS_RECTANGULAR_PARTIAL_VERTEX_LIMIT:
+                    trace['state'] = 'polygon_limit'
+                    return None
+                area = signed_area(support)
+                if area <= 0:
+                    if support:
+                        trace['state'] = 'zero_area_contact'
+                    return None
+                try:
+                    _side_channel_check_coordinates(support)
+                except _SideChannelLimit:
+                    trace['state'] = 'coordinate_limit'
+                    return None
+
+    x, y = (sum(values) / len(support) for values in zip(*support, strict=True))
+    weights = (one - x - y, x, y)
+    local = tuple(dot(weights, column) for column in zip(*target_local, strict=True))
+    world = tuple(dot(weights, column) for column in zip(*target, strict=True))
+    slopes = []
+    for axis in range(2):
+        intervals = [((bounds[2 * axis] - local[axis]) / (depth - local[2]),
+                      (bounds[2 * axis + 1] - local[axis]) / (depth - local[2])) for depth, bounds in layers]
+        slopes.append((max(lo for lo, _ in intervals), min(hi for _, hi in intervals)))
+    if min(weights) <= 0 or any(lo >= hi for lo, hi in slopes):
+        trace['state'] = 'no_strict_slope'
+        return None
+    check_budget('focus_after_partial_source_proposal')
+    trace.update(state='positive_area_support', feasible_source_area_fraction_exact=str(2 * signed_area(support)),
+                 source_support_barycentric_exact=[[str(one - x - y), str(x), str(y)] for x, y in support],
+                 anchor_barycentric_exact=list(map(str, weights)), anchor_world_m_exact=list(map(str, world)))
+    return world, local[2], tuple(slopes)
+
+
 def _rectangular_channel_window(mesh, first, second, rows, target_vertices, path, stats, check_budget):
     """Certify original rectangular rings and intersect all whole-target slope constraints."""
     check_budget('focus_before_rectangular_channel_proposal')
@@ -1821,7 +1902,12 @@ def _rectangular_channel_window(mesh, first, second, rows, target_vertices, path
     # at every station also cover the whole target triangle between stations.
     if any(lo >= hi for lo, hi in slopes):
         path['state'] = 'no_common_slope'
-        return None
+        partial = _partial_rectangular_source(depths, limits, target, target_local, path, stats, check_budget)
+        if partial is None:
+            return None
+        anchor, depth, slopes = partial
+        path['state'] = 'partial_slope_window'
+        return _RectangularWindow(basis, dual, anchor, depth, tuple(depths), slopes)
     centroid = tuple(sum(axis) / 3 for axis in zip(*target, strict=True))
     path['state'] = 'slope_window'
     return _RectangularWindow(basis, dual, centroid, local(centroid)[2], tuple(depths), tuple(slopes))
@@ -1910,6 +1996,10 @@ def _probe_rectangular_channel(prepared, normal, poses, world_bounds, inputs, th
         ready.append(camera)
         stats['candidates'][name] = dict(path_index=path_idx, object_index=stats['paths'][path_idx]['object_index'],
                                          **proof)
+        path = stats['paths'][path_idx]
+        if path['state'] == 'partial_slope_window':
+            stats['candidates'][name]['proposal_scope'] = 'partial_source'
+            stats['candidates'][name]['anchor_barycentric_exact'] = path['partial_source']['anchor_barycentric_exact']
     votes = probe(ready) if ready else {}
     poses.extend(ready)
     stats['state'] = ('sampled' if len(votes) == len(ready) else 'probe_incomplete') if ready else 'numeric_direction'
