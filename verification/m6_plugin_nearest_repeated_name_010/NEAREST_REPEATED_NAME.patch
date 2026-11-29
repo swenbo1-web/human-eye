@@ -1,0 +1,95 @@
+--- a/human_eye_plugin/live_spatial_mcp.py
++++ b/human_eye_plugin/live_spatial_mcp.py
+@@ -16,6 +16,7 @@
+ import json
+ import math
+ from pathlib import Path
++import re
+ import sys
+ import time
+ import uuid
+@@ -45,6 +46,7 @@
+ 
+ 
+ _ID_SCHEMA = {"type": "string", "minLength": 1}
++_BLENDER_ID_PATTERN = r"^[bB][lL][eE][nN][dD][eE][rR]:[0-9a-fA-F]{64}(?![\s\S])"
+ _SOURCE_TRIANGLE_ROWS_SCHEMA = {"type": "array", "minItems": 1, "maxItems": MAX_SOURCE_REGION_TRIANGLES,
+     "uniqueItems": True, "items": {"type": "integer", "minimum": 0}}
+ _SOURCE_REGION_REF_SCHEMA = {
+@@ -95,6 +97,8 @@
+     "description": "Selectors use name OR id. Legacy exact_pairs/nearest/top1 use object_ids/max_exact_pairs. nearest needs complete exact nonpenetrating order; top1 may prune by strict outward bounds and reports ties. Unknown/budget-limited proofs do not certify nearest.",
+     "properties": {
+         "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region"]},
++        "focal_id": {"type": "string", "minLength": 1, "not": {"pattern": _BLENDER_ID_PATTERN},
++            "description": "Optional in surface_nearest only. Must exactly repeat the sole query.objects[0].name."},
+         "region": {"type": "object", "required": ["object"],
+             "properties": {"object": copy.deepcopy(SELECTOR_SCHEMA),
+                 "source_triangle_indices": copy.deepcopy(_SOURCE_TRIANGLE_ROWS_SCHEMA),
+@@ -156,7 +160,12 @@
+               {"if": {"properties": {"mode": {"const": "directory"}}, "required": ["mode"]},
+                "then": {"properties": {"mode": {}}, "additionalProperties": False}},
+               {"if": {"properties": {"mode": {"const": "surface_nearest"}}, "required": ["mode"]},
+-               "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}}, "additionalProperties": False}},
++               "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}, "focal_id": {}},
++                        "additionalProperties": False}},
++              {"if": {"required": ["focal_id"]},
++               "then": {"required": ["mode", "objects"],
++                        "properties": {"mode": {"const": "surface_nearest"},
++                                       "objects": {"items": {"required": ["name"]}}}}},
+               {"if": {"properties": {"mode": {"const": "surface_scan"}}, "required": ["mode"]},
+                "then": {"required": ["threshold_m"], "properties": {"mode": {}, "threshold_m": {}},
+                         "additionalProperties": False},
+@@ -218,8 +227,8 @@
+             "Includes world closest points and world A-to-B direction at positive distance. "
+             "A target/candidates set requires surface_proximity with spatial_relation (support proof, closed-shell fallback) or closed_solid_relation. "
+             "Optional aabb in either form. Sets retain unknown/duplicate rows. Complete sets require all evidence. "
+-            "Global surface_nearest instead uses one query.objects selector without focal_id, "
+-            "or focal_id with query={\"mode\":\"surface_nearest\"}; session_id and include_image=false required. "
++            "Global surface_nearest instead uses one query.objects selector without top-level focal_id, "
++            "or top-level focal_id with query={\"mode\":\"surface_nearest\"}; session_id and include_image=false required. "
+             "Complete means global nearest; partial means best-known. scene_revision/fingerprint bind this capture/source/revision; "
+             "runtime_source_sha256 identifies code. Scene edits expire observations. Goals are caller criteria."
+             " For all current scene mesh pairs use query={\"mode\":\"surface_scan\",\"threshold_m\":0.002}. "
+@@ -2407,6 +2416,20 @@
+         audit['elapsed_ns'] = audit['closed_ns'] - started
+ 
+ 
++def _drop_repeated_nearest_name(arguments):
++    if type(arguments) is not dict or 'focal_id' in arguments:
++        return arguments
++    query = arguments.get('query')
++    if (type(query) is not dict or query.keys() != {'mode', 'objects', 'focal_id'}
++            or query['mode'] != 'surface_nearest'):
++        return arguments
++    name = query['focal_id']
++    if (type(name) is not str or query['objects'] != [{'name': name}]
++            or re.fullmatch(_BLENDER_ID_PATTERN, name)):
++        return arguments
++    return {**arguments, 'query': {'mode': 'surface_nearest', 'objects': query['objects']}}
++
++
+ def _nearest_argument_correction(arguments):
+     """Offer a valid named selector for the isolated nested focal_id error."""
+     if type(arguments) is not dict or arguments.get('include_image') is not False:
+@@ -2698,8 +2721,19 @@
+         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
+         if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
+             raise ValueError('Tool not exposed by this server mode: ' + name)
+-        scoped_query = _validate_arguments(name, arguments,
+-                                           source_region_measurement=self.source_region_measurement)
++        normalized = _drop_repeated_nearest_name(arguments) if name == 'human_eye_scene_observe' else arguments
++        try:
++            scoped_query = _validate_arguments(name, normalized,
++                                               source_region_measurement=self.source_region_measurement)
++        except ValueError:
++            if normalized is arguments:
++                raise
++            # Preserve the original diagnosis when dropping the field would still
++            # leave an invalid request.
++            scoped_query = _validate_arguments(name, arguments,
++                                               source_region_measurement=self.source_region_measurement)
++        else:
++            arguments = normalized
+         if scoped_query is not None:
+             from .source_region import project_scoped_measurement
+             session_id = arguments.get('session_id', self.default_session_id)
