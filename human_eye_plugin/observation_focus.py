@@ -39,6 +39,11 @@ _FOCUS_CHANNEL_FACE_VISIT_LIMIT = 32_768
 _FOCUS_CHANNEL_REFINEMENT_FACE_LIMIT = 4096
 _FOCUS_CHANNEL_REFINEMENT_VERTEX_LIMIT = 256
 _FOCUS_CHANNEL_REFINEMENT_COORDINATE_BITS = 1024
+_FOCUS_CHANNEL_REFINEMENT_FAN_LIMIT = 16
+_FOCUS_CHANNEL_REFINEMENT_FAN_SPOKE_LIMIT = 2048
+_FOCUS_CHANNEL_PLANAR_FAN_METERS = (
+    'candidate_fans', 'certified_fans', 'spokes_checked', 'valence_limit_rejections', 'spoke_limit_rejections',
+)
 _FOCUS_SIDE_CHANNEL_WALL_LIMIT = 128
 _FOCUS_SIDE_CHANNEL_CELL_CHECK_LIMIT = 512
 _FOCUS_SIDE_CHANNEL_BOX_CHECK_LIMIT = 4096
@@ -960,9 +965,56 @@ class _SideChannelInput:
     projected_sections: list
 
 
-def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact):
-    """Prove a 1-to-3 triangle insertion or a two-face edge subdivision."""
-    if len(fan) not in (3, 4) or any(row not in wall_rows for row, _, _ in fan):
+def _channel_planar_fan_meter(work, key):
+    for meter in work:
+        meter[key] += 1
+
+
+def _channel_flat_disk(centre, boundary, work, check_budget):
+    """Prove one planar turn of disjoint sectors around the centre."""
+    rays = [subtract(point, centre) for point in boundary]
+    start, second = rays[:2]
+    normal = cross(start, second)
+    if not any(normal):
+        return False
+    previous = start
+    in_second_half = False
+    wraps = 0
+    for index, ray in enumerate(rays[1:] + rays[:1]):
+        if index % 8 == 0:
+            check_budget('focus_channel_planar_fan_spokes')
+        _channel_planar_fan_meter(work, 'spokes_checked')
+        if dot(normal, ray) or dot(normal, cross(previous, ray)) <= 0:
+            return False
+        side = dot(normal, cross(start, ray))
+        second_half = side < 0 or (side == 0 and dot(start, ray) < 0)
+        # Strict positive turns each cover less than half a rotation.
+        # Only a transition out of the second half crosses the starting ray.
+        if in_second_half and not second_half:
+            wraps += 1
+            if wraps > 1:
+                return False
+        previous, in_second_half = ray, second_half
+    check_budget('focus_after_channel_planar_fan')
+    return wraps == 1
+
+
+def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact, *, fan_work=None, check_budget=None):
+    """Prove an exact planar insertion or a two-face straight-edge subdivision."""
+    if len(fan) < 3:
+        return None
+    if len(fan) >= 5:
+        if fan_work is None:
+            return None
+        _channel_planar_fan_meter(fan_work, 'candidate_fans')
+        if len(fan) > _FOCUS_CHANNEL_REFINEMENT_FAN_LIMIT:
+            _channel_planar_fan_meter(fan_work, 'valence_limit_rejections')
+            return None
+        if fan_work[1]['spokes_checked'] + len(fan) > _FOCUS_CHANNEL_REFINEMENT_FAN_SPOKE_LIMIT:
+            _channel_planar_fan_meter(fan_work, 'spoke_limit_rejections')
+            return None
+        check_budget('focus_before_channel_planar_fan')
+    if any(row not in wall_rows for row, _, _ in fan):
         return None
     successor = {a: b for _, a, b in fan}
     if len(successor) != len(fan) or successor.keys() != set(successor.values()):
@@ -996,7 +1048,7 @@ def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact):
                    for x, y in zip(boundary, boundary[1:] + boundary[:1], strict=True)):
             return None
         kind = 'triangle_interior'
-    else:
+    elif len(ring) == 4:
         kind = None
         for offset in (0, 1):
             a, b, c, d = boundary[offset:] + boundary[:offset]
@@ -1011,6 +1063,13 @@ def _channel_star_refinement(vertices, vertex, fan, wall_rows, exact):
                 break
         if kind is None:
             return None
+    else:
+        if not _channel_flat_disk(centre, boundary, fan_work, check_budget):
+            return None
+        _channel_planar_fan_meter(fan_work, 'certified_fans')
+        kind = 'planar_fan'
+        return dict(vertex_index=vertex, kind=kind, angular_wraps=1, ring_vertex_indices=ring,
+                    face_source_triangle_indices=[row for row, _, _ in fan])
     return dict(vertex_index=vertex, kind=kind, ring_vertex_indices=ring,
                 face_source_triangle_indices=[row for row, _, _ in fan])
 
@@ -1058,7 +1117,12 @@ def _reduce_channel_stations(mesh, rows, used, heights, groups, scale, path, sta
             check_budget('focus_channel_section_reduction_vertices')
         report['vertices_tested'] += 1
         stats[vertex_meter] += 1
-        proofs[vertex] = _channel_star_refinement(mesh.vertices, vertex, fan, wall_rows, exact)
+        fan_work = None
+        if len(fan) >= 5:
+            fan_work = (report.setdefault('planar_fan', dict.fromkeys(_FOCUS_CHANNEL_PLANAR_FAN_METERS, 0)),
+                        stats.setdefault('planar_fan', dict.fromkeys(_FOCUS_CHANNEL_PLANAR_FAN_METERS, 0)))
+        proofs[vertex] = _channel_star_refinement(mesh.vertices, vertex, fan, wall_rows, exact,
+                                                  fan_work=fan_work, check_budget=check_budget)
     retained = []
     for group, vertices in zip(groups, members, strict=True):
         depth_m = float(scale * np.mean(group))
