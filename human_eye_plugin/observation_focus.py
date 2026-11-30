@@ -4,12 +4,16 @@ from __future__ import annotations
 from bisect import bisect_right
 from dataclasses import dataclass, field
 from fractions import Fraction
+import hashlib
 from heapq import heappop, heappush
+from io import BytesIO
 import json
 import math
+from pathlib import Path
 import time
 
 import numpy as np
+from PIL import Image
 
 from .active_observation import (
     canonical_triangle, clip_convex, clip_halfspace, cross, dot, fingerprint, signed_area, subtract, vector,
@@ -17,10 +21,12 @@ from .active_observation import (
 from .active_observation_host import CAMERA_DIRECTIONS
 from .active_observation_images import _meshes_from_objects
 from .attention_raster import _SPARSE_GRID_SIZE, sample_attention_pixels, select_sparse_attention_view
+from .attention_rendering import _contrasting_boundaries
 from .blender_host import BlenderHostError, _observation_target_cameras
 from .query_policy import MAX_SOURCE_REGION_TRIANGLES, validate_source_region_query
 from .source_region import (
-    SOURCE_INDEX_DOMAIN, _MIN_SURFACE_PIXELS, _capture_region_frame, _generation, _interval, _object_index,
+    SOURCE_INDEX_DOMAIN, _MIN_BOUNDARY_PIXELS, _MIN_RGB_CONTRAST, _MIN_SURFACE_PIXELS,
+    _capture_region_frame, _generation, _interval, _object_index,
     _region_image_store, _source_ref, _world_box_source_indices, prepare_region,
 )
 from .task_query import _surface_pair_measurement
@@ -4343,6 +4349,93 @@ def _focus_second_view(prepared, normal, display, work, stages, check_budget, *,
     return alternative, retry_normal, proposal_scope, edge_scope
 
 
+_LOCATOR_SCHEMA = 'active-observation-focus-locator-v1'
+_LOCATOR_LABEL = 'Visible source triangle locator (highlighted pixels)'
+_LOCATOR_SCOPE = 'one_visible_current_evaluated_source_triangle'
+
+
+def _focus_locator_source(frame, owner, triangle):
+    fields = ('frame_identity', 'image_ref', 'image_sha256', 'arrays_sha256',
+              'owner_mapping_identity', 'host_binding_sha256')
+    return {**{'source_' + key: frame[key] for key in fields},
+            'object_index': owner, 'source_triangle_index': triangle}
+
+
+def _focus_locator_identity(source, mask_sha, image_sha, count, contrast):
+    return fingerprint((_LOCATOR_SCHEMA, source, mask_sha, image_sha, count, contrast))
+
+
+def _focus_locator_path(frame):
+    original = Path(frame['image_path'])
+    return original.with_name(original.stem + '-focus-locator.png')
+
+
+def focus_locator_array_signature(path):
+    stat = path.stat()
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+
+def _create_focus_locator(frame, buffers, owner, triangle, offset, count, work, stages, check_budget):
+    check_budget('focus_locator_before_mask')
+    started = time.perf_counter_ns()
+    metrics = dict(state='source_pixels_unavailable', minimum_surface_pixels=_MIN_SURFACE_PIXELS,
+                   minimum_boundary_pixels=_MIN_BOUNDARY_PIXELS, minimum_rgb_boundary_contrast=_MIN_RGB_CONTRAST)
+    stages['focus_locator'] = metrics
+    work.update(focus_locator_array_reads=0, focus_locator_array_decodes=0, focus_locator_buffer_reuses=1,
+                focus_locator_array_stat_checks=0,
+                focus_locator_PNG_encodes=0, focus_locator_PNG_bytes=0, focus_locator_images_published=0)
+    try:
+        depth = buffers['depth']
+        mask = ((buffers['owners'] == owner) & (buffers['triangle_ids'] == offset + triangle)
+                & np.isfinite(depth) & (depth > 0))
+        actual = int(np.count_nonzero(mask))
+        metrics['visible_source_pixels'] = actual
+        if actual != count or actual < _MIN_SURFACE_PIXELS:
+            return None
+        color = buffers['color']
+        contrast = int(np.count_nonzero(mask & _contrasting_boundaries(color, mask)))
+        metrics['contrasting_boundary_pixels'] = contrast
+        if contrast >= _MIN_BOUNDARY_PIXELS:
+            metrics['state'] = 'original_boundary_contrast_sufficient'
+            return None
+        work['focus_locator_array_stat_checks'] = 1
+        array_signature = focus_locator_array_signature(Path(frame['arrays_path']))
+        if array_signature[2] != frame['compressed_array_file_bytes']:
+            metrics['state'] = 'source_array_changed'
+            return None
+        check_budget('focus_locator_before_encode')
+        marked = color.copy()
+        # Preserve the whole frame outside the exact source mask. Across the
+        # two marker colors, the original red channel changes by at least 128.
+        marked[mask] = np.where((color[..., 0][mask] < 128)[:, None], (255, 0, 255), (0, 255, 255))
+        encode_started = time.perf_counter_ns()
+        with BytesIO() as output:
+            Image.fromarray(marked, mode='RGB').save(output, format='PNG')
+            png = output.getvalue()
+        work.update(focus_locator_PNG_encodes=1, focus_locator_PNG_bytes=len(png))
+        metrics['encode_ns'] = time.perf_counter_ns() - encode_started
+        image_sha = hashlib.sha256(png).hexdigest()
+        mask_sha = hashlib.sha256(mask.tobytes(order='C')).hexdigest()
+        source = _focus_locator_source(frame, owner, triangle)
+        locator = dict(schema=_LOCATOR_SCHEMA, label=_LOCATOR_LABEL, scope=_LOCATOR_SCOPE,
+                       locator_identity=_focus_locator_identity(source, mask_sha, image_sha, actual, contrast),
+                       image_path=str(_focus_locator_path(frame)), image_sha256=image_sha, PNG_bytes=len(png),
+                       visible_source_pixels=actual, contrasting_boundary_pixels=contrast, mask_sha256=mask_sha,
+                       _source_array_signature=array_signature, **source)
+        check_budget('focus_locator_before_publish')
+        publish_started = time.perf_counter_ns()
+        with Path(locator['image_path']).open('xb') as output:
+            output.write(png)
+        metrics.update(state='published', publish_ns=time.perf_counter_ns() - publish_started)
+        work['focus_locator_images_published'] = 1
+        return locator
+    except OSError:
+        metrics['state'] = 'publication_unavailable'
+        return None
+    finally:
+        metrics.update(_interval(started))
+
+
 @dataclass
 class FocusState:
     source_ref: dict | None
@@ -4355,6 +4448,7 @@ class FocusState:
     best_sample: dict | None = None
     task_region: dict | None = None
     attempted_primary: dict = field(default_factory=dict)
+    best_locator: dict | None = None
 
     @property
     def pixels(self):
@@ -4371,6 +4465,7 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
     proposal_scope = None
     edge_scope = None
     scene_frame = None
+    verified = None
     task_region = focus.get('task_region') if isinstance(focus, dict) else None
     nearest = task_region is not None and task_region.get('relation') == 'nearest_surface'
     if nearest:
@@ -4444,9 +4539,11 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
             if task is not None:
                 state.attempted_primary[name] = None
 
-        def retain_scene(frame, buffers):
-            nonlocal scene_frame
-            scene_frame = frame, buffers
+        def retain_frame(frame, buffers):
+            nonlocal scene_frame, verified
+            verified = frame, buffers
+            if nearest and frame['view_name'] == 'SCENE':
+                scene_frame = verified
 
         pixel_options = {} if task is None else {
             'primary_source_triangle_index': task['primary_source_triangle_index']}
@@ -4477,7 +4574,7 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                     stages['focus_second_view_preparation'] = _interval(started)
             frame, sample = _capture_region_frame(
                 frame_source, name, None, display, work, stages, charge, check_budget, sampled_pixel=True,
-                _verified_frame_callback=retain_scene if nearest and name == 'SCENE' else None, **pixel_options)
+                _verified_frame_callback=retain_frame, **pixel_options)
             pixels = sample['selected_surface_pixels']
             state.attempted[name] = pixels
             if task is not None:
@@ -4490,6 +4587,15 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                      'primary_surface_pixels') if key in sample}
                 state.best_sample.update(target_world_m=frame['pose']['target_world_m'],
                                          target_to_eye_unit=frame['pose']['target_to_eye_unit'])
+                state.best_locator = None
+                count = sample.get('primary_surface_pixels', pixels)
+                if count >= _MIN_SURFACE_PIXELS:
+                    primary = (task['primary_source_triangle_index'] if task is not None
+                               else state.source_ref['source_triangle_indices'][0])
+                    offset = int(frame_source.images._patch_mapping['arrays']['face_patch_offsets'][index])
+                    state.best_locator = _create_focus_locator(
+                        verified[0], verified[1], index, primary, offset, count, work, stages, check_budget)
+            verified = None
         reason = 'sample_target_met' if state.pixels >= _MIN_SURFACE_PIXELS else 'view_budget_exhausted'
     check_budget('focus_before_result')
     frame = state.best_frame if include_image else None
@@ -4520,6 +4626,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
                 binding=response_binding, facts={'focus': facts}, work=work, stages=stages,
                 frames=[frame] if frame is not None else [], constructed_frames=state.verified if include_image else [],
                 read_only=True, execution_authority=False)
+    if frame is not None and state.best_locator is not None:
+        result['focus_locator'] = state.best_locator
     if proposal_scope is not None:
         # Kept in the producer receipt; the public projection uses its
         # existing diagnostic field allowlist.
@@ -4616,3 +4724,45 @@ def validate_focus_delivery(result, frames):
             raise ValueError('focus_pixel_binding_mismatch')
     elif anchor is not None:
         raise ValueError('focus_pixel_binding_mismatch')
+
+
+def validated_focus_locator(result, frame):
+    """Return an authored locator only while its source proof exactly matches delivery."""
+    value = result.get('focus_locator')
+    if type(value) is not dict or result['status'] != 'complete':
+        return None
+    try:
+        focus = result['facts']['focus']
+        reference, sample = focus['region_ref'], focus['sample']
+        rows = reference['source_triangle_indices']
+        primary = focus.get('primary_source_triangle_index', rows[0] if len(rows) == 1 else None)
+        target = focus['object']
+        owner = target['object_index']
+        if (type(primary) is not int or type(owner) is not int or owner < 0
+                or any(target[key] != reference[key] for key in ('host_id', 'instance_id'))):
+            return None
+        count, contrast = value['visible_source_pixels'], value['contrasting_boundary_pixels']
+        source = _focus_locator_source(frame, owner, primary)
+        if (any(value[key] != expected for key, expected in source.items())
+                or (value['schema'], value['label'], value['scope']) != (_LOCATOR_SCHEMA, _LOCATOR_LABEL, _LOCATOR_SCOPE)
+                or not all(type(number) is int for number in (
+                    count, contrast, value['PNG_bytes'], value['object_index'], value['source_triangle_index']))
+                or count != sample.get('primary_surface_pixels', sample['selected_surface_pixels'])
+                or count < _MIN_SURFACE_PIXELS or not 0 <= contrast < _MIN_BOUNDARY_PIXELS
+                or not 0 < value['PNG_bytes'] <= 512 * 512 * 4
+                or value['image_path'] != str(_focus_locator_path(frame))):
+            return None
+        digests = value['mask_sha256'], value['image_sha256']
+        if (not all(type(sha) is str and len(sha) == 64 and all(c in '0123456789abcdef' for c in sha)
+                    for sha in digests)
+                or digests[1] == frame['image_sha256']
+                or value['locator_identity'] != _focus_locator_identity(source, *digests, count, contrast)):
+            return None
+        constructed = [f for f in result['constructed_frames'] if f['frame_identity'] == frame['frame_identity']
+                       or f['image_ref'] == frame['image_ref']]
+        if constructed != [frame]:
+            return None
+        return {key: value[key] for key in (*source, 'schema', 'label', 'scope', 'locator_identity', 'image_path',
+            'image_sha256', 'PNG_bytes', 'visible_source_pixels', 'contrasting_boundary_pixels', 'mask_sha256')}
+    except (IndexError, KeyError, TypeError, ValueError):
+        return None

@@ -1624,7 +1624,7 @@ def project_active_observation_brief(value):
     references retain the full response through the caller's existing path.
     """
     if value.get('observation_status') == 'directed_focus':
-        fields = ('status', 'result_kind', 'observation_status', 'binding', 'facts',
+        fields = ('status', 'result_kind', 'observation_status', 'focus_locator', 'binding', 'facts',
                   'image_delivery', 'read_only', 'execution_authority')
         brief = {'schema': 'active-observation-focus-brief-v1'}
         brief.update((key, value[key]) for key in fields if key in value)
@@ -2089,6 +2089,52 @@ def _source_region_local_image_path(value, frame, image_root):
     return _observation_image_path(Path(frame['image_path']), image_root)
 
 
+def _focus_locator_block(value, frame, image_root, audit):
+    from .observation_focus import focus_locator_array_signature, validated_focus_locator
+
+    started = time.perf_counter_ns()
+    diagnostic = {'status': 'source_binding_rejected', 'PNG_bytes_read': 0, 'source_array_stat_checks': 0}
+    audit['focus_locator'] = diagnostic
+    try:
+        locator = validated_focus_locator(value, frame)
+        if locator is None or image_root is None:
+            return None
+        original = _observation_image_path(Path(frame['image_path']), image_root, strict_spelling=True)
+        path = Path(locator['image_path'])
+        local = _observation_image_path(path, image_root, strict_spelling=True)
+        if original is None or local is None or path.parent != Path(frame['image_path']).parent:
+            diagnostic['status'] = 'noncanonical_path'
+            return None
+        arrays = Path(frame['image_path']).with_suffix('.npz')
+        if frame['arrays_path'] != str(arrays) or str(arrays.resolve(strict=True)) != str(arrays):
+            diagnostic['status'] = 'source_array_path_rejected'
+            return None
+        diagnostic['source_array_stat_checks'] = 1
+        if focus_locator_array_signature(arrays) != value['focus_locator'].get('_source_array_signature'):
+            diagnostic['status'] = 'source_array_changed'
+            return None
+        mark = time.perf_counter_ns()
+        diagnostic['status'] = 'reading'
+        with path.open('rb') as stream:
+            raw = stream.read(locator['PNG_bytes'] + 1)
+        diagnostic.update(read_ns=time.perf_counter_ns() - mark, PNG_bytes_read=len(raw))
+        diagnostic['status'] = 'file_binding_rejected'
+        if (len(raw) != locator['PNG_bytes'] or hashlib.sha256(raw).hexdigest() != locator['image_sha256']
+                or _public_native_png(raw) != raw or raw[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00'):
+            return None
+        mark = time.perf_counter_ns()
+        data = base64.b64encode(raw).decode('ascii')
+        diagnostic.update(status='constructed', base64_ns=time.perf_counter_ns() - mark, base64_chars=len(data))
+        locator.update(original_image_path=original, image_path=local,
+                       original_content_block_index=1, native_content_block_index=2)
+        return locator, {'type': 'image', 'mimeType': 'image/png', 'data': data}
+    except (OSError, ValueError):
+        diagnostic['status'] = 'file_unavailable'
+        return None
+    finally:
+        diagnostic['elapsed_ns'] = time.perf_counter_ns() - started
+
+
 def _source_region_sample_image_path(value, frame, image_root, lookup_sample_path):
     """Expose the authored path of the single-view source sample already encoded."""
     if (image_root is None or not callable(lookup_sample_path)
@@ -2363,6 +2409,13 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             row.update(base64_ns=time.perf_counter_ns()-mark, base64_chars=len(data), status='constructed')
             content.append({'type': 'image', 'mimeType': 'image/png', 'data': data})
             audit['native_blocks_constructed'] = len(content)
+        if (not is_error and len(content) == 1 and value.get('observation_status') == 'directed_focus'
+                and 'focus_locator' in value):
+            located = _focus_locator_block(value, frames[0], target_observation_image_root, audit)
+            if located is not None:
+                metadata['focus_locator'], block = located
+                content.append(block)
+                audit['native_blocks_constructed'] = len(content)
         image_delivery = {
             'local_verified_image_count': len(value.get('constructed_frames', frames)),
             'mcp_content_constructed_image_count': len(content),
@@ -2370,6 +2423,8 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             'frame_reuses': value.get('work', {}).get('frame_reuses', 0),
             'new_raster_attempts': value.get('work', {}).get('raster_attempts', 0),
         }
+        if 'focus_locator' in metadata:
+            image_delivery['derived_locator_image_count'] = 1
         sampled_path = None
         if source_region_image_evidence and len(content) == 1 and 'sampled_pixel' in value['facts']['visibility']:
             # The native block already passed the original PNG checks. Reuse
@@ -2441,8 +2496,10 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         audit.update(status='constructed', mcp_content_ready=True,
             public_text_bytes=len(text.encode('utf8')),
-            PNG_bytes=sum(row['PNG_bytes_read'] for row in audit['frames']),
-            base64_chars=sum(row['base64_chars'] for row in audit['frames']))
+            PNG_bytes=sum(row['PNG_bytes_read'] for row in audit['frames']) +
+                      audit.get('focus_locator', {}).get('PNG_bytes_read', 0),
+            base64_chars=sum(row['base64_chars'] for row in audit['frames']) +
+                         audit.get('focus_locator', {}).get('base64_chars', 0))
         record_image_artifact('mcp_content', native_block_count=len(content))
         return {'content': [{'type': 'text', 'text': text}, *content], 'isError': bool(is_error)}
     except Exception as error:
@@ -2762,8 +2819,9 @@ class LiveSpatialMCPServer:
                 if isinstance(state_path, Path) and state_path.is_absolute():
                     if kind == 'source_region':
                         image_root = state_path.with_name(state_path.name + '.source_region')
-                    elif isinstance(value.get('binding'), dict) and value['binding'].get(
-                            'capture_scope') == 'target_observation_meshes':
+                    elif (value.get('observation_status') == 'directed_focus'
+                          or isinstance(value.get('binding'), dict) and value['binding'].get(
+                              'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
             try:
                 result = _tool_result(value, is_error=is_error,
