@@ -444,6 +444,9 @@ SPATIAL_TASK_TOOLS_SCHEMA = [{
         'target': copy.deepcopy(SELECTOR_SCHEMA)},
         'required': ['target'], 'additionalProperties': False}}]
 
+_SURFACE_NEAREST_TOOL_SCHEMA = next(
+    tool for tool in SPATIAL_TASK_TOOLS_SCHEMA if tool['name'] == 'human_eye_surface_nearest')
+
 
 def _spatial_task_query(arguments):
     query = {'mode': 'task', 'target': arguments.get('target'), 'candidates': arguments.get('candidates'),
@@ -862,6 +865,15 @@ def _project_spatial_relations(value):
     return result
 
 
+def _distance_mm_for_display(distance_m):
+    """Convert a validated metre value with the scan table's overflow rule."""
+    distance_mm = distance_m * 1000
+    if type(distance_mm) is float and not math.isfinite(distance_mm):
+        # A finite binary64 this large already has integral metre value.
+        return str(int(distance_m) * 1000)
+    return distance_mm
+
+
 def project_surface_scan_brief(value):
     """Project delivered scan facts into a detached, source-bound display table."""
     display_fields = ('display_encoding', 'objects', 'object_table_scope', 'object_reference',
@@ -907,10 +919,7 @@ def project_surface_scan_brief(value):
                                or type(number) is float and not math.isfinite(number)
                                for number in point)):
                     return None
-        distance_mm = distance * 1000
-        if type(distance_mm) is float and not math.isfinite(distance_mm):
-            # A finite binary64 this large already has integral metre value.
-            distance_mm = str(int(distance) * 1000)
+        distance_mm = _distance_mm_for_display(distance)
         matches.append([match['objects'][0]['name'], match['objects'][1]['name'],
                         refs[0], refs[1], distance, distance_mm])
         annotations.append({key: copy.deepcopy(item) for key, item in match.items()
@@ -2511,6 +2520,51 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         audit['elapsed_ns'] = audit['closed_ns'] - started
 
 
+def _pair_distance_display(value, query):
+    """Add millimetres only to a bound, named, ordinary pair measurement."""
+    if (value.get('result_kind') != 'task_query' or value.get('unit') != 'm'
+            or value.get('coordinate_frame') != 'world' or value.get('execution_authority') is not False
+            or not isinstance(query, dict) or query.get('mode') != 'task'):
+        return value
+    objects, requested_facts = query.get('objects'), query.get('requested_facts')
+    # Ordinary arguments have already passed the original query validator.
+    if (not isinstance(objects, list) or len(objects) != 2
+            or not isinstance(requested_facts, list) or 'surface_proximity' not in requested_facts
+            or any(type(obj) is not dict or obj.keys() != {'name'} for obj in objects)):
+        return value
+    first, second = (obj['name'] for obj in objects)
+    binding, facts = value.get('binding'), value.get('facts')
+    if first == second or not isinstance(binding, dict) or not isinstance(facts, dict):
+        return value
+    bindings = binding.get('objects')
+    if (not isinstance(bindings, list) or len(bindings) != 2
+            or any(not isinstance(row, dict) for row in bindings)
+            or tuple(row.get('name') for row in bindings) != (first, second)):
+        return value
+    fact = facts.get('surface_proximity')
+    if not isinstance(fact, dict) or fact.get('status') != 'measured':
+        return value
+    measurement = fact.get('value')
+    if not isinstance(measurement, dict) or 'distance_mm' in measurement:
+        return value
+    distance = measurement.get('distance_m')
+    if type(distance) not in (int, float) or distance < 0 or type(distance) is float and not math.isfinite(distance):
+        return value
+    distance_mm = _distance_mm_for_display(distance)
+    if type(distance_mm) is int:
+        try:
+            str(distance_mm)
+        except ValueError:
+            # Keep an otherwise encodable reply if the derived integer exceeds Python's decimal digit limit.
+            return value
+    displayed = {}
+    for key, item in measurement.items():
+        displayed[key] = item
+        if key == 'distance_m':
+            displayed['distance_mm'] = distance_mm
+    return {**value, 'facts': {**facts, 'surface_proximity': {**fact, 'value': displayed}}}
+
+
 def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = None,
                  compact_support_planes: bool = False, segment_brief: bool = False,
                  active_delivery_audit=None, observation_task_query=None, source_region_image_root=None,
@@ -2720,7 +2774,7 @@ class LiveSpatialMCPServer:
 
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
-        if spatial_task != self.spatial_task_only:
+        if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
             raise ValueError('Tool not exposed by this server mode: ' + name)
         scoped_query = _validate_arguments(name, arguments,
                                            source_region_measurement=self.source_region_measurement)
@@ -2736,6 +2790,7 @@ class LiveSpatialMCPServer:
                 record_image_artifact('mcp_content', native_block_count=0)
             self.service._check_request_budget('before_task_publication')
             return {'content': [{'type': 'text', 'text': text}], 'isError': False}
+        ordinary_observe = name == 'human_eye_scene_observe'
         spatial_relations = name == 'human_eye_spatial_relations'
         if spatial_relations:
             arguments = {'query': _spatial_task_query(arguments), 'include_image': False}
@@ -2824,7 +2879,8 @@ class LiveSpatialMCPServer:
                               'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
             try:
-                result = _tool_result(value, is_error=is_error,
+                displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
+                result = _tool_result(displayed, is_error=is_error,
                     response_detail=response_detail,
                     segment_brief=(name == 'human_eye_clearance_segment'),
                     compact_support_planes=(name == 'human_eye_scene_observe'
@@ -2877,7 +2933,9 @@ class LiveSpatialMCPServer:
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            tools = copy.deepcopy(SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else LIVE_MCP_TOOLS_SCHEMA)
+            schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
+                      [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])
+            tools = copy.deepcopy(schema)
             if self.source_region_measurement:
                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
                 _enable_scoped_measurement_schema(observe)
