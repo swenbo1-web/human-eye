@@ -2400,7 +2400,69 @@ def _foreground_probe_batch(prepared, mask, trial, localized, stats, *, scout, r
     return True
 
 
-def _probe_foreground_feedback(prepared, mask, trials, localized, check_budget):
+def _refine_rectangular_interior(prepared, mask, trial, localized, stats, check_budget):
+    """Spend the final sample reservation on interior centres of an existing pose."""
+    check_budget('focus_before_rectangular_interior')
+    proof = dict(state='not_certified', candidate=trial.camera['name'], faces_scanned=0,
+                 face_limit=_FOCUS_CROSS_PLANE_FACE_LIMIT, blocked_sources=[],
+                 initial_span_checks=stats['span_checks'], initial_scanlines=stats['scanlines_checked'],
+                 previous_local_samples=localized['samples_checked'])
+    localized['interior_refinement'] = proof
+    started = time.perf_counter_ns()
+    by_row = {}
+    for row, first, last in trial.spans:
+        by_row.setdefault(row, []).append((first, last))
+    try:
+        if trial.projection is None:
+            return False
+        displayed_faces = sum(len(mesh.faces) for mesh, visible in zip(prepared.meshes, mask, strict=True) if visible)
+        if displayed_faces > _FOCUS_CROSS_PLANE_FACE_LIMIT:
+            raise _SideChannelLimit('face_limit')
+        size = trial.camera['size_px'][0]
+        view, projection, target, support = trial.projection
+        selected, = prepared.source_triangle_indices
+        for owner, mesh in enumerate(prepared.meshes):
+            if not mask[owner]:
+                continue
+            points = {}
+            for row, face in enumerate(mesh.faces):
+                if (owner, row) == (prepared.object_index, selected):
+                    continue
+                check_budget('focus_rectangular_interior_face')
+                proof['faces_scanned'] += 1
+                for vertex in map(int, face):
+                    if vertex not in points:
+                        points[vertex] = vector(mesh.vertices[vertex].tolist())
+                projected = _foreground_depth_triangle(tuple(points[int(i)] for i in face), view, projection, size)
+                if projected is None:
+                    continue
+                candidate = {}
+                front = _foreground_clip_depth(support, target, projected, size, candidate)
+                if not front:
+                    continue
+                blocked = _localized_pixel_spans(front, size, stats, check_budget, foreground=True)
+                removed = _foreground_exclude(by_row, blocked, stats, check_budget)
+                if removed:
+                    proof['blocked_sources'].append(dict(object_index=owner, source_triangle_index=row,
+                        excluded_spans=removed, **candidate))
+        retained = [(row, first, last) for row, intervals in by_row.items() for first, last in intervals]
+        potential = sum(last - first + 1 for _, first, last in retained)
+        proof.update(remaining_pixel_centres=potential, state='insufficient_interior_support')
+        if potential + trial.record['hits'] < _MIN_SURFACE_PIXELS:
+            return False
+        trial.spans = retained
+        trial.ordinary = _localized_pixel_order(retained, _FOCUS_LOCALIZED_SAMPLE_LIMIT)
+        proof.update(state='ready', retained_spans=retained)
+        return True
+    except (ArithmeticError, _SideChannelLimit) as error:
+        proof['state'] = str(error)
+        return False
+    finally:
+        proof.update(span_checks=stats['span_checks'] - proof['initial_span_checks'],
+                     scanlines_checked=stats['scanlines_checked'] - proof['initial_scanlines'], **_interval(started))
+
+
+def _probe_foreground_feedback(prepared, mask, trials, localized, check_budget, *, refine_interior=False):
     started = time.perf_counter_ns()
     binding = {key: prepared.binding[key] for key in (
         'capture_state', 'scene_revision', 'binding_sha256', 'display_identity', 'ordered_geometry_sha256')}
@@ -2458,6 +2520,12 @@ def _probe_foreground_feedback(prepared, mask, trials, localized, check_budget):
         allocation = allocation_state()
         ranked = sorted(zip(trials, allocation['candidates'], strict=True),
                         key=lambda row: (not row[1]['enumerable'], -row[1]['hits'], -row[1]['excluded_centres']))
+        if (refine_interior and not single_view and allocation['remaining_samples'] == _MIN_SURFACE_PIXELS
+                and all(entry['hits'] < _MIN_SURFACE_PIXELS - _FOCUS_ITERATIVE_BATCH_SIZE for _, entry in ranked)):
+            leading = next((trial for trial, entry in ranked if entry['feasible']), None)
+            if leading is not None and _refine_rectangular_interior(prepared, mask, leading, localized, stats, check_budget):
+                if probe(leading, scout=False, allocation=allocation_state(), reason='interior_support'):
+                    continue
         for trial, entry in ranked:
             reason = 'enumerable_view' if entry['enumerable'] else 'baseline_rank'
             if probe(trial, scout=False, allocation=allocation, reason=reason):
@@ -2507,7 +2575,7 @@ def _probe_localized_partial(prepared, mask, cameras, pending, rectangular, unif
             trials.append(_ForegroundTrial(camera, polygon, spans, record, ordinary))
     stats['setup_ns'] = time.perf_counter_ns() - started
     if trials:
-        _probe_foreground_feedback(prepared, mask, trials, stats, check_budget)
+        _probe_foreground_feedback(prepared, mask, trials, stats, check_budget, refine_interior=True)
     else:
         stats['state'] = 'no_eligible_centres'
     check_budget('focus_after_localized_probes')
@@ -3249,26 +3317,38 @@ def _cross_plane_scope(prepared, owners, bounds, basis, anchor, stats, check_bud
     return retained, planes
 
 
-def _cross_plane_shadow(points, anchor, basis, window):
-    p, q, r = (subtract(p, anchor) for p in points)
-    if max(dot(basis[2], ray) for ray in (p, q, r)) <= 0:
-        return 'behind_anchor', (), ()
+def _cross_plane_cone(p, q, r):
     p_q = cross(p, q)
     determinant = dot(p_q, r)
     if determinant == 0:
         # A ray not lying in this plane meets it only at the anchor.
         # Keep the original plane for the rounded-ray ambiguity check.
         plane = cross(subtract(q, p), subtract(r, p))
-        return 'anchor_plane', (), (plane,) if any(plane) else ()
+        return (plane,) if any(plane) else ()
     sign = 1 if determinant > 0 else -1
     planes = tuple(tuple(sign * x for x in n) for n in (cross(q, r), cross(r, p), p_q))
     _side_channel_check_coordinates(planes)
+    return planes
+
+
+def _cross_plane_outline(planes, basis, window):
     outline = window
     for plane in planes:
         a, b, c = (dot(axis, plane) for axis in basis)
         outline = _side_channel_clip(outline, tuple(a * x + b * y + c for x, y in outline))
         if not outline:
             break
+    return outline
+
+
+def _cross_plane_shadow(points, anchor, basis, window):
+    rays = tuple(subtract(p, anchor) for p in points)
+    if max(dot(basis[2], ray) for ray in rays) <= 0:
+        return 'behind_anchor', (), ()
+    planes = _cross_plane_cone(*rays)
+    if len(planes) != 3:
+        return 'anchor_plane', (), planes
+    outline = _cross_plane_outline(planes, basis, window)
     return 'angular_shadow' if signed_area(outline) > 0 else 'outside_chart', outline, planes
 
 
@@ -3606,6 +3686,26 @@ def _cross_plane_angular_operands(prepared, retained, substitutions, consumed, c
             yield owner, row, None, tuple(vertices)
 
 
+def _cross_plane_subtract_shadow(cells, shadow, stats, check_budget, checkpoint):
+    xlo, xhi = min(p[0] for p in shadow), max(p[0] for p in shadow)
+    ylo, yhi = min(p[1] for p in shadow), max(p[1] for p in shadow)
+    pending = []
+    for cell in cells:
+        check_budget(checkpoint)
+        if stats['cell_checks'] >= _FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT:
+            raise _SideChannelLimit('cell_check_limit')
+        stats['cell_checks'] += 1
+        if (max(p[0] for p in cell) < xlo or min(p[0] for p in cell) > xhi
+                or max(p[1] for p in cell) < ylo or min(p[1] for p in cell) > yhi):
+            pending.append(cell)
+        else:
+            pending.extend(_side_channel_subtract(cell, shadow))
+        if len(pending) > _FOCUS_CROSS_PLANE_CELL_LIMIT:
+            raise _SideChannelLimit('cell_limit')
+    stats['peak_cells'] = max(stats['peak_cells'], len(pending))
+    return pending
+
+
 def _cross_plane_cells(prepared, mask, bounds, evidence, anchor, basis, stats, check_budget):
     # The witness starts this fallback, but every displayed original triangle
     # can constrain the search, including unselected faces of the target.
@@ -3639,23 +3739,7 @@ def _cross_plane_cells(prepared, mask, bounds, evidence, anchor, basis, stats, c
         if state != 'angular_shadow':
             continue
         stats['shadow_faces'] += 1
-        xlo, xhi = min(p[0] for p in shadow), max(p[0] for p in shadow)
-        ylo, yhi = min(p[1] for p in shadow), max(p[1] for p in shadow)
-        pending = []
-        for cell in cells:
-            check_budget('focus_occluder_cross_plane_cell')
-            if stats['cell_checks'] >= _FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT:
-                raise _SideChannelLimit('cell_check_limit')
-            stats['cell_checks'] += 1
-            if (max(p[0] for p in cell) < xlo or min(p[0] for p in cell) > xhi
-                    or max(p[1] for p in cell) < ylo or min(p[1] for p in cell) > yhi):
-                pending.append(cell)
-            else:
-                pending.extend(_side_channel_subtract(cell, shadow))
-            if len(pending) > _FOCUS_CROSS_PLANE_CELL_LIMIT:
-                raise _SideChannelLimit('cell_limit')
-        cells = pending
-        stats['peak_cells'] = max(stats['peak_cells'], len(cells))
+        cells = _cross_plane_subtract_shadow(cells, shadow, stats, check_budget, 'focus_occluder_cross_plane_cell')
         if not cells:
             return (), camera_planes, chart_planes
     return sorted(cells, key=signed_area, reverse=True), camera_planes, chart_planes
@@ -3675,6 +3759,142 @@ def _cross_plane_camera_clear(ray, camera_planes, stats, check_budget):
         elif all(value >= -guard for value, guard in zip(values, guards, strict=True)):
             return False
     return True
+
+
+def _cross_plane_complement_charts(basis):
+    u, v, forward = basis
+    margin = Fraction(1, _FOCUS_CROSS_PLANE_SLOPE_LIMIT)
+    side = ((-1, -1), (1, -1), (1, margin), (-1, margin))
+    back = ((-1, -1), (1, -1), (1, 1), (-1, 1))
+    # Each ray is represented where one coefficient of the same orthogonal
+    # basis dominates. The four side charts include the grazing band and
+    # the remaining rear directions are represented in the back chart.
+    for axis, other in ((u, v), (v, u)):
+        for sign in (1, -1):
+            yield (other, forward, tuple(sign * q for q in axis)), side
+    yield (u, v, tuple(-q for q in forward)), back
+
+
+def _cross_plane_complement_cells(cones, basis, window, stats, check_budget):
+    cells = [window]
+    for planes in cones:
+        if len(planes) != 3:
+            continue
+        check_budget('focus_reachable_chart_shadow')
+        shadow = _cross_plane_outline(planes, basis, window)
+        if signed_area(shadow) <= 0:
+            continue
+        cells = _cross_plane_subtract_shadow(cells, shadow, stats, check_budget, 'focus_reachable_chart_cell')
+        if not cells:
+            break
+    return cells
+
+
+def _cross_plane_anchor_order(polygon, spans):
+    x, y = (sum(axis) / len(polygon) - Fraction(1, 2) for axis in zip(*polygon, strict=True))
+    closest = round(x)
+    pending = []
+
+    def put(row, col, stop, step):
+        distance = (float(col - x) ** 2 + float(row - y) ** 2)
+        heappush(pending, (distance, row, col, stop, step))
+
+    for row, lo, hi in spans:
+        first = max(lo, min(hi, closest))
+        put(row, first, hi, 1)
+        if lo < first:
+            put(row, first - 1, lo, -1)
+    result = []
+    while pending and len(result) < _FOCUS_LOCALIZED_SAMPLE_LIMIT:
+        _, row, col, stop, step = heappop(pending)
+        result.append((row, col))
+        if col != stop:
+            put(row, col + step, stop, step)
+    return result
+
+
+def _cross_plane_complement_trials(prepared, mask, bounds, existing, anchor, basis, primary, check_budget):
+    check_budget('focus_before_reachable_view_charts')
+    started = time.perf_counter_ns()
+    stats = dict(schema='reachable-view-charts-v1', state='no_open_cell',
+                 initial_faces=primary['faces_scanned'], faces_scanned=0, source_rows=[],
+                 face_limit=_FOCUS_CROSS_PLANE_FACE_LIMIT, cell_limit=_FOCUS_CROSS_PLANE_CELL_LIMIT,
+                 initial_cell_checks=primary['cell_checks'], cell_checks=primary['cell_checks'],
+                 cell_check_limit=_FOCUS_CROSS_PLANE_CELL_CHECK_LIMIT, peak_cells=1,
+                 view_limit=_FOCUS_CROSS_PLANE_VIEW_LIMIT, camera_shadow_checks=0, charts=[], candidates={},
+                 scanlines_checked=primary['scanlines_checked'], edge_local_samples=0)
+    primary['chart_extension'] = stats
+    trials = []
+    try:
+        if (stats['initial_faces'] + sum(len(mesh.faces) for mesh, active in zip(
+                prepared.meshes, mask, strict=True) if active) > _FOCUS_CROSS_PLANE_FACE_LIMIT):
+            raise _SideChannelLimit('face_limit')
+        cones = []
+        for owner, (mesh, active) in enumerate(zip(prepared.meshes, mask, strict=True)):
+            if not active:
+                continue
+            for row, face in enumerate(mesh.faces):
+                check_budget('focus_reachable_chart_source')
+                rays = tuple(subtract(vector(mesh.vertices[int(i)].tolist()), anchor) for i in face)
+                _side_channel_check_coordinates(rays)
+                planes = _cross_plane_cone(*rays)
+                stats['faces_scanned'] += 1
+                stats['source_rows'].append([owner, row, len(planes)])
+                if planes:
+                    cones.append(planes)
+        cells = []
+        for chart, (axes, window) in enumerate(_cross_plane_complement_charts(basis)):
+            detail = dict(basis_world_exact=[list(map(str, row)) for row in axes],
+                          window_xy_exact=[list(map(str, row)) for row in window],
+                          initial_cell_checks=stats['cell_checks'], completed=False)
+            stats['charts'].append(detail)
+            try:
+                open_cells = _cross_plane_complement_cells(cones, axes, window, stats, check_budget)
+            except _SideChannelLimit as error:
+                detail.update(state=str(error), closed_cell_checks=stats['cell_checks'])
+                stats['state'] = str(error)
+                if str(error) == 'cell_check_limit':
+                    break
+                continue
+            detail.update(completed=True, final_cells=len(open_cells), closed_cell_checks=stats['cell_checks'])
+            cells.extend((chart, axes, cell) for cell in open_cells)
+        if cells:
+            stats['state'] = 'no_supported_camera'
+        # Propose cameras from the largest complete cells. We prove the
+        # rounded physical ray again before giving its pixels to the sampler.
+        ranked = sorted(cells, key=lambda item: signed_area(item[2]), reverse=True)
+        for chart, axes, cell in ranked[:_FOCUS_CROSS_PLANE_VIEW_LIMIT]:
+            x, y = (Fraction(math.fsum(map(float, axis)) / len(cell)) for axis in zip(*cell, strict=True))
+            if any(_side_channel_turn(a, b, (x, y)) <= 0 for a, b in _side_channel_sides(cell)):
+                continue
+            direction = tuple(n + x * u + y * v for u, v, n in zip(*axes, strict=True))
+            _side_channel_check_coordinates((direction,))
+            name = f'OCCLUDER_REACHABLE_{len(stats["candidates"])}'
+            scale = max(map(abs, direction))
+            camera, = _observation_target_cameras(prepared.region_mesh.vertices.tolist(), bounds,
+                                                  directions=[(name, [float(q / scale) for q in direction])])['views']
+            ray = vector(camera['target_to_eye_unit'])
+            record = dict(pose=camera, chart=chart, cell_xy_exact=[list(map(str, p)) for p in cell],
+                          slopes_exact=[str(x), str(y)], ray_world_exact=list(map(str, direction)),
+                          state='camera_clearance_uncertain', hits=0, samples=[], eligible_pixel_centres=0)
+            stats['candidates'][name] = record
+            if (not _cross_plane_camera_clear(ray, cones, stats, check_budget)
+                    or any(math.dist(camera['target_to_eye_unit'], old) <= 1e-12 for old in existing)):
+                continue
+            target = _occluder_target_projection(prepared, camera)
+            spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
+            count = sum(hi - lo + 1 for _, lo, hi in spans)
+            record.update(state='insufficient_target_footprint', eligible_pixel_centres=count)
+            if count < _MIN_SURFACE_PIXELS:
+                continue
+            existing.append(camera['target_to_eye_unit'])
+            record['state'] = 'ready'
+            trials.append(_ForegroundTrial(camera, target[0], spans, record, _cross_plane_anchor_order(target[0], spans)))
+    except (ArithmeticError, BlenderHostError, _SideChannelLimit) as error:
+        stats['state'] = str(error)
+        trials.clear()
+    stats['proposal_ns'] = time.perf_counter_ns() - started
+    return trials, stats, started
 
 
 def _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets, whole, samples_used, check_budget):
@@ -3756,6 +3976,15 @@ def _focus_occluder_cross_plane(prepared, mask, bounds, poses, forward, targets,
         trials.clear()
     stats['proposal_ns'] = time.perf_counter_ns() - started
     alternative = _probe_occluder_trials(prepared, mask, trials, samples_used, stats, check_budget)
+    if stats['state'] == 'no_open_cell' and not stats['final_cells']:
+        more, extension, extension_started = _cross_plane_complement_trials(
+            prepared, mask, bounds, existing, anchor, basis, stats, check_budget)
+        alternative = _probe_occluder_trials(prepared, mask, more, samples_used, extension, check_budget)
+        extension.update(_interval(extension_started))
+        stats['scanlines_checked'] = extension['scanlines_checked']
+        stats['edge_local_samples'] += extension['edge_local_samples']
+        if alternative is not None:
+            stats.update(state='matched', selected_candidate=extension['selected_candidate'])
     whole['scanlines_checked'] = stats['scanlines_checked']
     whole['edge_local_samples'] += stats['edge_local_samples']
     stats.update(_interval(started))
