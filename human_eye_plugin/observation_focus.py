@@ -2001,22 +2001,59 @@ def _localized_patch_polygon(window, pose, vertices, slopes, check_budget):
     return polygon if signed_area(polygon) else ()
 
 
-def _localized_pixel_spans(polygon, size, stats, check_budget, *, foreground=False):
+def _localized_pixel_rows(polygon, size):
+    if not polygon:
+        return range(0)
+    ymin, ymax = min(p[1] for p in polygon), max(p[1] for p in polygon)
+    first, last = max(0, math.floor(ymin - Fraction(1, 2)) + 1), min(size - 1, math.ceil(ymax - Fraction(1, 2)) - 1)
+    return range(first, last + 1)
+
+
+def _localized_anchor_rows(rows, anchor_y):
+    if not rows:
+        return
+    first = max(rows.start, min(rows.stop - 1, math.ceil(anchor_y) - 1))
+    yield first
+    lower, upper = first - 1, first + 1
+    while lower >= rows.start or upper < rows.stop:
+        if lower >= rows.start and (upper >= rows.stop or 2 * anchor_y <= lower + upper + 1):
+            yield lower
+            lower -= 1
+        else:
+            yield upper
+            upper += 1
+
+
+def _localized_pixel_spans(polygon, size, stats, check_budget, *, foreground=False, bounded=None):
     """Find eligible integer-centre spans without materializing any image-sized grid."""
     if not polygon:
         return []
-    ymin, ymax = min(p[1] for p in polygon), max(p[1] for p in polygon)
-    first, last = max(0, math.floor(ymin - Fraction(1, 2)) + 1), min(size - 1, math.ceil(ymax - Fraction(1, 2)) - 1)
+    rows = _localized_pixel_rows(polygon, size)
+    if bounded is not None:
+        check_budget('focus_before_bounded_scanline_prepare')
+        anchor_y = sum(p[1] for p in polygon) / len(polygon)
+        bounded.update(anchor_y_px_exact=str(anchor_y), first_row=rows.start, last_row=rows.stop - 1,
+                       checked_rows=[], scanlines_before=stats['scanlines_checked'],
+                       scanline_limit=_FOCUS_LOCALIZED_SCANLINE_LIMIT)
+        rows = _localized_anchor_rows(rows, anchor_y)
+        centres = 0
+        state = 'rows_complete'
     grid = tuple((2 * i + 1) * size // (2 * _SPARSE_GRID_SIZE) for i in range(_SPARSE_GRID_SIZE))
     spans = []
     limit = _FOCUS_FOREGROUND_SCANLINE_LIMIT if foreground else _FOCUS_LOCALIZED_SCANLINE_LIMIT
     checkpoint = 'focus_foreground_span_exclusion' if foreground else 'focus_localized_probe_scanlines'
-    for row in range(first, last + 1):
+    for row in rows:
         if stats['scanlines_checked'] % 16 == 0:
             check_budget(checkpoint)
         if stats['scanlines_checked'] >= limit:
+            if bounded is not None:
+                state = 'scanline_limit'
+                break
             raise _LocalizedScanlineLimit('scanline_limit')
         stats['scanlines_checked'] += 1
+        if bounded is not None:
+            bounded['checked_rows'].append(row)
+            old_length = len(spans)
         y = Fraction(2 * row + 1, 2)
         intersections = [x0 + (x1 - x0) * (y - y0) / (y1 - y0)
                          for (x0, y0), (x1, y1) in _side_channel_sides(polygon)
@@ -2033,6 +2070,15 @@ def _localized_pixel_spans(polygon, size, stats, check_budget, *, foreground=Fal
                     left = column + 1
         if left <= right:
             spans.append((row, left, right))
+        if bounded is not None:
+            centres += sum(hi - lo + 1 for _, lo, hi in spans[old_length:])
+            if centres >= bounded['target_centres']:
+                state = 'enough_centres'
+                break
+    if bounded is not None:
+        check_budget('focus_after_bounded_scanline_prepare')
+        bounded.update(state=state, scanlines_checked=stats['scanlines_checked'], eligible_pixel_centres=centres)
+        spans.sort()
     return spans
 
 
@@ -3887,8 +3933,19 @@ def _cross_plane_complement_trials(prepared, mask, bounds, existing, anchor, bas
                 continue
             target = _occluder_target_projection(prepared, camera)
             scanlines_before = stats['scanlines_checked']
+            bounded = None
+            if target and not trials:
+                available_rows = _FOCUS_LOCALIZED_SCANLINE_LIMIT - scanlines_before
+                if 0 < available_rows < len(_localized_pixel_rows(target[0], camera['size_px'][0])):
+                    remaining = _FOCUS_LOCALIZED_SAMPLE_LIMIT - primary['previous_local_samples']
+                    if remaining >= _MIN_SURFACE_PIXELS:
+                        bounded = dict(target_centres=remaining)
+                        record['bounded_scanlines'] = bounded
             try:
-                spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
+                if bounded is not None:
+                    spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget, bounded=bounded)
+                else:
+                    spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
             except _LocalizedScanlineLimit as error:
                 # No spans from this camera have returned. Keep the complete
                 # trials and let the normal shared-budget sampler verify them.
@@ -3899,11 +3956,16 @@ def _cross_plane_complement_trials(prepared, mask, bounds, existing, anchor, bas
                 break
             count = sum(hi - lo + 1 for _, lo, hi in spans)
             record.update(state='insufficient_target_footprint', eligible_pixel_centres=count)
-            if count < _MIN_SURFACE_PIXELS:
-                continue
-            existing.append(camera['target_to_eye_unit'])
-            record['state'] = 'ready'
-            trials.append(_ForegroundTrial(camera, target[0], spans, record, _cross_plane_anchor_order(target[0], spans)))
+            if count >= _MIN_SURFACE_PIXELS:
+                existing.append(camera['target_to_eye_unit'])
+                record['state'] = 'ready'
+                trials.append(_ForegroundTrial(
+                    camera, target[0], spans, record, _cross_plane_anchor_order(target[0], spans)))
+            if bounded is not None:
+                if not trials:
+                    record['state'] = 'insufficient_bounded_centres'
+                    stats['state'] = bounded['state']
+                break
     except (ArithmeticError, BlenderHostError, _SideChannelLimit) as error:
         stats['state'] = str(error)
         trials.clear()
