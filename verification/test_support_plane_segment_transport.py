@@ -76,7 +76,8 @@ class SupportPlaneTransportTests(unittest.TestCase):
         tools = self.server.handle_jsonrpc_message({'jsonrpc': '2.0', 'id': 1,
             'method': 'tools/list'})['result']['tools']
         self.assertEqual([t['name'] for t in tools], ['human_eye_scene_observe',
-            'human_eye_transform', 'human_eye_connection_status', 'human_eye_clearance_segment', 'human_eye_arm_twist_observe'])
+            'human_eye_transform', 'human_eye_connection_status', 'human_eye_clearance_segment',
+            'human_eye_arm_twist_observe', 'human_eye_surface_nearest'])
         clearance = next(t for t in tools if t['name'] == 'human_eye_clearance_segment')
         schema = clearance['inputSchema']['properties']['request']
         self.assertEqual(schema, CLEARANCE_SEGMENT_REQUEST_SCHEMA)

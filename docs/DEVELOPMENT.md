@@ -14,11 +14,11 @@ python -B verification/run_portable_tests.py
 选用尚不存在的输出目录。构建器从运行身份清单读取源文件，另收录包内两份 JSON，校验 wheel 的 RECORD，并在同一轮检查重复构建的字节。以下命令从源码生成 wheel、源码包和 `BUILD.json`。
 
 ```powershell
-python -B verification/build_candidate_release.py --version 9.7.2+k049final --output ../human-eye-k049-build
-Get-FileHash ../human-eye-k049-build/human_eye_spatial_plugin-9.7.2+k049final-py3-none-any.whl -Algorithm SHA256
+python -B verification/build_candidate_release.py --version 9.7.2+m4activeobservationdesktopintegration001 --output ../human-eye-m4-build
+Get-FileHash ../human-eye-m4-build/human_eye_spatial_plugin-9.7.2+m4activeobservationdesktopintegration001-py3-none-any.whl -Algorithm SHA256
 ```
 
-期望 wheel 的 SHA-256 为 `308dd624cb4916b28bbe2decae87ac0a80d05dfad793da5afecebc65ac698964`。源码文件的原始换行也是身份的一部分。常规编辑安装用于开发；核对桌面二进制产物使用上述构建入口。[构建脚本](../verification/build_candidate_release.py)
+以已验收的 147 件运行源构建，wheel 的 SHA-256 为 `8f06d9e3c3fbc858f5cd6b1ed1d73805aa7ada353db8c946b90beee9217b4678`。源码文件的原始换行也是身份的一部分。常规编辑安装用于开发。核对桌面二进制产物使用上述构建入口。[构建脚本](../verification/build_candidate_release.py)
 
 ## 在实验完成后提交
 

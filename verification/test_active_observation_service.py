@@ -100,11 +100,28 @@ class ActiveObservationServiceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_query({'mode': 'active_observation', 'camera': 'SCENE'})
         _validate_arguments('human_eye_scene_observe', {'query': {'mode': 'active_observation'}, 'include_image': False})
-        for extra in ({'focal_id': 'panel'}, {'goal': {}}, {'task_instruction': 'select panel'}, {'scene_delta': {}}):
+        for extra in ({'focal_id': 'panel'}, {'goal': {}}, {'scene_delta': {}}):
             with self.subTest(extra=extra), self.assertRaises(ValueError):
                 _validate_arguments('human_eye_scene_observe', {'query': {'mode': 'active_observation'}, **extra})
         tool = next(row for row in LIVE_MCP_TOOLS_SCHEMA if row['name'] == 'human_eye_scene_observe')
         self.assertIn('active_observation', tool['inputSchema']['properties']['query']['properties']['mode']['enum'])
+        self.assertEqual(tool['inputSchema']['properties']['task_instruction']['type'], 'string')
+
+    def test_unsupported_task_returns_unknown_before_host_capture(self):
+        args = {'query': {'mode': 'active_observation'}, 'task_instruction': 'select panel'}
+        server = LiveSpatialMCPServer(self.service)
+        reply = server.handle_jsonrpc_message({
+            'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+            'params': {'name': 'human_eye_scene_observe', 'arguments': args},
+        })['result']
+        self.assertFalse(reply['isError'])
+        self.assertEqual([part['type'] for part in reply['content']], ['text'])
+        body = json.loads(reply['content'][0]['text'])
+        self.assertEqual(body['status'], 'unknown')
+        self.assertEqual(body['facts']['task_focus']['reason'], 'unsupported_instruction')
+        self.assertEqual(body['frames'], [])
+        self.assertEqual(self.host.captures, 0)
+        self.assertEqual(self.compute_calls, 0)
 
     def test_repeat_captures_source_and_rename_rebuilds_without_write_service(self):
         with self.patches():
