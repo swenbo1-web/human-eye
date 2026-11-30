@@ -120,14 +120,22 @@ def _sparse_depths(triangles, x, y, size):
     return np.where(inside & (values > 0), values, np.inf)
 
 
-def _sparse_attention_owner_count(meshes, pose, object_mask, selected_object, selected, check_budget):
+def _sparse_attention_owner_count(meshes, pose, object_mask, selected_object, selected, check_budget, *,
+                                  sample_pixels=None):
     view = np.asarray(pose['view_matrix'], dtype=np.float64)
     projection = np.asarray(pose['projection_matrix'], dtype=np.float64)
     size = pose['size_px'][0]
-    pixels = (2 * np.arange(_SPARSE_GRID_SIZE) + 1) * size // (2 * _SPARSE_GRID_SIZE)
-    x, y = (coordinate.ravel() for coordinate in np.meshgrid(pixels + .5, pixels + .5))
+    if sample_pixels is None:
+        pixels = (2 * np.arange(_SPARSE_GRID_SIZE) + 1) * size // (2 * _SPARSE_GRID_SIZE)
+        x, y = (coordinate.ravel() for coordinate in np.meshgrid(pixels + .5, pixels + .5))
+        selected_winner = np.zeros(x.size, dtype=np.bool_)
+    else:
+        rows, columns = np.asarray(sample_pixels, dtype=np.intp).T
+        x, y = columns + .5, rows + .5
+        axis_pixels = (np.unique(columns), np.unique(rows))
+        winning_objects = np.full(x.size, -1, dtype=np.intp)
+        winning_sources = np.full(x.size, -1, dtype=np.intp)
     nearest = np.full(x.size, np.inf)
-    selected_winner = np.zeros(x.size, dtype=np.bool_)
     locations = np.arange(x.size)
     for object_index, mesh in enumerate(meshes):
         if not object_mask[object_index]:
@@ -147,8 +155,13 @@ def _sparse_attention_owner_count(meshes, pose, object_mask, selected_object, se
             pa, pb, pc = screen[a], screen[b], screen[c]
             lo = np.floor(np.minimum(np.minimum(pa, pb), pc)) - 1
             hi = np.ceil(np.maximum(np.maximum(pa, pb), pc)) + 1
-            eligible &= (np.searchsorted(pixels, lo, side='left') <
-                         np.searchsorted(pixels, hi, side='right')).all(axis=1)
+            if sample_pixels is None:
+                eligible &= (np.searchsorted(pixels, lo, side='left') <
+                             np.searchsorted(pixels, hi, side='right')).all(axis=1)
+            else:
+                for i, coordinates in enumerate(axis_pixels):
+                    eligible &= (np.searchsorted(coordinates, lo[:, i], side='left') <
+                                 np.searchsorted(coordinates, hi[:, i], side='right'))
             rows = np.flatnonzero(eligible)
             if not rows.size:
                 continue
@@ -184,9 +197,30 @@ def _sparse_attention_owner_count(meshes, pose, object_mask, selected_object, se
                 block_face[nearer] = winning_face[nearer]
             nearer = block_depth < nearest
             nearest[nearer] = block_depth[nearer]
-            selected_winner[nearer] = (selected[start + block_face[nearer]]
-                                       if object_index == selected_object else False)
+            if sample_pixels is None:
+                selected_winner[nearer] = (selected[start + block_face[nearer]]
+                                           if object_index == selected_object else False)
+            else:
+                winning_objects[nearer] = object_index
+                winning_sources[nearer] = start + block_face[nearer]
+    if sample_pixels is not None:
+        return [(int(obj), int(face), float(depth)) if obj >= 0 else None
+                for obj, face, depth in zip(winning_objects, winning_sources, nearest, strict=True)]
     return int(np.count_nonzero(selected_winner))
+
+
+def sample_attention_pixels(meshes, pose, *, object_mask, pixels, check_budget):
+    """Return sparse raster winners at distinct integer (row, column) addresses."""
+    size = pose['size_px'][0]
+    if (not 0 < len(pixels) <= _SPARSE_GRID_SIZE ** 2 or len(set(pixels)) != len(pixels)
+            or any(type(row) is not int or type(col) is not int or not (0 <= row < size and 0 <= col < size)
+                   for row, col in pixels)):
+        raise ValueError('invalid_attention_sample_pixels')
+    if not work_budget_status(meshes, purpose='render')['within_budget']:
+        return None
+    with np.errstate(over='raise', divide='raise', invalid='raise'):
+        return _sparse_attention_owner_count(meshes, pose, object_mask, None, None, check_budget,
+                                             sample_pixels=pixels)
 
 
 def select_sparse_attention_view(meshes, poses, *, object_mask, object_index, source_triangle_indices, check_budget):

@@ -69,6 +69,10 @@ _SOURCE_REGION_REF_SCHEMA = {
 _VECTOR_SCHEMA = {
     "type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3,
 }
+_WORLD_BOX_SCHEMA = {
+    "type": "object", "required": ["min", "max"], "additionalProperties": False,
+    "properties": {"min": copy.deepcopy(_VECTOR_SCHEMA), "max": copy.deepcopy(_VECTOR_SCHEMA)},
+}
 _TASK_GEOMETRY_SCHEMA = {
     'type': 'object',
     'description': 'Opt-in geometry from the original relation bindings. Vertices use world metres; captured triangles are optional.',
@@ -98,8 +102,7 @@ _QUERY_SCHEMA = {
         "region": {"type": "object", "required": ["object"],
             "properties": {"object": copy.deepcopy(SELECTOR_SCHEMA),
                 "source_triangle_indices": copy.deepcopy(_SOURCE_TRIANGLE_ROWS_SCHEMA),
-                "world_box_m": {"type": "object", "required": ["min", "max"], "additionalProperties": False,
-                    "properties": {"min": copy.deepcopy(_VECTOR_SCHEMA), "max": copy.deepcopy(_VECTOR_SCHEMA)}}},
+                "world_box_m": copy.deepcopy(_WORLD_BOX_SCHEMA)},
             "oneOf": [{"required": ["source_triangle_indices"]}, {"required": ["world_box_m"]}],
             "additionalProperties": False,
             "description": "Current evaluated rows or a closed world-metre box with finite binary64 endpoints. All three vertices must be inside. The full selected set participates in measurement."},
@@ -115,6 +118,21 @@ _QUERY_SCHEMA = {
                     "items": {"type": "string", "enum": list(TASK_FACTS)}}},
             "additionalProperties": False},
         'region_task': copy.deepcopy(REGION_TASK_SCHEMA),
+        'focus': {'description': 'On one active_observation object, auto prefers a source triangle poorly faced by the registered views, normal_world selects a facing triangle, or supply its current source_triangle_index. Use task_region for a group of current evaluated triangles. At most two images are constructed; the best verified sample is delivered.',
+                  'oneOf': [{'const': 'auto'},
+                            {'type': 'object', 'required': ['source_triangle_index'], 'additionalProperties': False,
+                             'properties': {'source_triangle_index': {'type': 'integer', 'minimum': 0}}},
+                            {'type': 'object', 'required': ['normal_world'], 'additionalProperties': False,
+                             'properties': {'normal_world': {**_VECTOR_SCHEMA, 'not': {'const': [0, 0, 0]}}}},
+                            {'type': 'object', 'required': ['task_region'], 'additionalProperties': False,
+                             'properties': {'task_region': {
+                                 'type': 'object', 'required': ['reference'], 'additionalProperties': False,
+                                 'description': 'Select a distinct reference object. A closed world-metre box selects target triangles with all three vertices inside. The reference prioritizes the primary triangle by centroid distance to its world AABB. With reference alone the group contains the equal-nearest nondegenerate target triangles by that distance. Use relation=nearest_surface to focus on one witnessed target triangle nearest to the actual surface of the reference.',
+                                 'properties': {'reference': copy.deepcopy(SELECTOR_SCHEMA),
+                                                'world_box_m': copy.deepcopy(_WORLD_BOX_SCHEMA),
+                                                'relation': {'const': 'nearest_surface'}},
+                                 'not': {'required': ['world_box_m', 'relation']},
+                             }}}]},
         "target": copy.deepcopy(SELECTOR_SCHEMA),
         "candidates": {"type": "array", "items": copy.deepcopy(SELECTOR_SCHEMA), "minItems": 1, "maxItems": 3,
             "description": "1..3 explicit candidates in request order; one capture with target. Requires surface_proximity with spatial_relation or closed_solid_relation. Optional aabb supplies bounds."},
@@ -151,8 +169,12 @@ _QUERY_SCHEMA = {
                                   {"required": ["region_ref"], "not": {"required": ["region"]}}],
                         "additionalProperties": False}},
               {"if": {"properties": {"mode": {"const": "active_observation"}}, "required": ["mode"]},
-               "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}, "task_query": {}, 'region_task': {}},
+               "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}, "task_query": {}, 'region_task': {}, 'focus': {}},
                         'not': {'required': ['objects', 'region_task']}, "additionalProperties": False}},
+              {'if': {'required': ['focus']},
+               'then': {'required': ['mode', 'objects'], 'properties': {
+                   'mode': {'const': 'active_observation'}, 'objects': {'minItems': 1, 'maxItems': 1},
+                   'focus': {}}, 'additionalProperties': False}},
               {"if": {"properties": {"mode": {"const": "directory"}}, "required": ["mode"]},
                "then": {"properties": {"mode": {}}, "additionalProperties": False}},
               {"if": {"properties": {"mode": {"const": "surface_nearest"}}, "required": ["mode"]},
@@ -213,7 +235,15 @@ LIVE_MCP_TOOLS_SCHEMA = [
     {
         "name": "human_eye_scene_observe",
         "description": (
-            "Current Blender facts. Directory query={mode:directory} with include_image=false returns tight evaluated world bounds, AABB centers and an independent directory binding. For whole-object A-to-B distance use "
+            "Current Blender facts. To view the target surface nearest to the actual surface of a reference, use "
+            '{"query":{"mode":"active_observation","objects":[{"name":"Target"}],"focus":{"task_region":{"reference":{"name":"Reference"},"relation":"nearest_surface"}}}}. '
+            "A successful image brief can provide the global closest gap, one target source triangle at that gap, "
+            "the original PNG and a sampled pixel. Measure the respective selections to report gaps for separate pieces. "
+            "With query={mode:active_observation} alone, top-level task_instruction can select roles from current "
+            "world bounds, horizontal filled-square or largest projected footprint evidence, and the nearest actual "
+            "surface among references of given dimensions strictly on one world axis side. Supported Chinese geometry "
+            "instructions use m or mm and optional dimension tolerance. Unmatched or ambiguous roles return unknown. "
+            "Directory query={mode:directory} with include_image=false returns tight evaluated world bounds, AABB centers and an independent directory binding. For whole-object A-to-B distance use "
             "{\"include_image\":false,\"query\":{\"mode\":\"task\",\"objects\":[{\"name\":\"A\"},{\"name\":\"B\"}],\"requested_facts\":[\"surface_proximity\"]}}. "
             "Includes world closest points and world A-to-B direction at positive distance. "
             "A target/candidates set requires surface_proximity with spatial_relation (support proof, closed-shell fallback) or closed_solid_relation. "
@@ -246,9 +276,17 @@ LIVE_MCP_TOOLS_SCHEMA = [
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
-                "then": {"properties": {"task_instruction": {"const": ""}},
-                         "not": {"anyOf": [{"required": [field]} for field in
+                "then": {"not": {"anyOf": [{"required": [field]} for field in
                              ("focal_id", "reference_id", "goal", "scene_delta")]}}},
+              {"if": {"required": ["query"], "properties": {"query": {
+                    "required": ["mode"], "properties": {"mode": {"const": "source_region"}}}}},
+                "then": {"properties": {"task_instruction": {"const": ""}}}},
+              {"if": {"required": ["query", "task_instruction"], "properties": {
+                    "query": {"required": ["mode"], "properties": {"mode": {"const": "active_observation"}}},
+                    "task_instruction": {"minLength": 1}}},
+                "then": {"not": {"required": ["task_context"]}, "properties": {
+                    "task_instruction": {"pattern": r"\S"},
+                    "query": {"properties": {"mode": {}}, "additionalProperties": False}}}},
               {"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"const": "directory"}}}}},
                 "then": {"required": ["include_image"],
@@ -406,6 +444,9 @@ SPATIAL_TASK_TOOLS_SCHEMA = [{
         'target': copy.deepcopy(SELECTOR_SCHEMA)},
         'required': ['target'], 'additionalProperties': False}}]
 
+_SURFACE_NEAREST_TOOL_SCHEMA = next(
+    tool for tool in SPATIAL_TASK_TOOLS_SCHEMA if tool['name'] == 'human_eye_surface_nearest')
+
 
 def _spatial_task_query(arguments):
     query = {'mode': 'task', 'target': arguments.get('target'), 'candidates': arguments.get('candidates'),
@@ -539,9 +580,11 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
         if selected_query['mode'] == 'active_observation':
-            if (arguments.get('task_instruction', '')
-                    or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
+            if any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta')):
                 raise ValueError('active_observation accepts visual observation without instruction, pair, goal or scene_delta')
+            instruction = arguments.get('task_instruction', '')
+            if instruction and (not instruction.strip() or set(selected_query) != {'mode'} or 'task_context' in arguments):
+                raise ValueError('active_observation task_instruction requires nonempty text and query.mode only')
         if selected_query['mode'] == 'source_region':
             if (arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
@@ -822,6 +865,15 @@ def _project_spatial_relations(value):
     return result
 
 
+def _distance_mm_for_display(distance_m):
+    """Convert a validated metre value with the scan table's overflow rule."""
+    distance_mm = distance_m * 1000
+    if type(distance_mm) is float and not math.isfinite(distance_mm):
+        # A finite binary64 this large already has integral metre value.
+        return str(int(distance_m) * 1000)
+    return distance_mm
+
+
 def project_surface_scan_brief(value):
     """Project delivered scan facts into a detached, source-bound display table."""
     display_fields = ('display_encoding', 'objects', 'object_table_scope', 'object_reference',
@@ -867,10 +919,7 @@ def project_surface_scan_brief(value):
                                or type(number) is float and not math.isfinite(number)
                                for number in point)):
                     return None
-        distance_mm = distance * 1000
-        if type(distance_mm) is float and not math.isfinite(distance_mm):
-            # A finite binary64 this large already has integral metre value.
-            distance_mm = str(int(distance) * 1000)
+        distance_mm = _distance_mm_for_display(distance)
         matches.append([match['objects'][0]['name'], match['objects'][1]['name'],
                         refs[0], refs[1], distance, distance_mm])
         annotations.append({key: copy.deepcopy(item) for key, item in match.items()
@@ -1583,6 +1632,15 @@ def project_active_observation_brief(value):
     first image follows its text at index one. Unsupported or conflicting
     references retain the full response through the caller's existing path.
     """
+    if value.get('observation_status') == 'directed_focus':
+        fields = ('status', 'result_kind', 'observation_status', 'focus_locator', 'binding', 'facts',
+                  'image_delivery', 'read_only', 'execution_authority')
+        brief = {'schema': 'active-observation-focus-brief-v1'}
+        brief.update((key, value[key]) for key in fields if key in value)
+        brief['frames'] = [{key: frame[key] for key in
+            ('view_name', 'frame_identity', 'image_ref', 'image_path', 'image_sha256', 'PNG_bytes')}
+            for frame in value['frames']]
+        return brief
     if 'region_task' in value.get('facts', {}):
         return _project_region_task_brief(value)
     object_columns = ['object_index', 'host_id', 'instance_id', 'object_name']
@@ -2040,6 +2098,52 @@ def _source_region_local_image_path(value, frame, image_root):
     return _observation_image_path(Path(frame['image_path']), image_root)
 
 
+def _focus_locator_block(value, frame, image_root, audit):
+    from .observation_focus import focus_locator_array_signature, validated_focus_locator
+
+    started = time.perf_counter_ns()
+    diagnostic = {'status': 'source_binding_rejected', 'PNG_bytes_read': 0, 'source_array_stat_checks': 0}
+    audit['focus_locator'] = diagnostic
+    try:
+        locator = validated_focus_locator(value, frame)
+        if locator is None or image_root is None:
+            return None
+        original = _observation_image_path(Path(frame['image_path']), image_root, strict_spelling=True)
+        path = Path(locator['image_path'])
+        local = _observation_image_path(path, image_root, strict_spelling=True)
+        if original is None or local is None or path.parent != Path(frame['image_path']).parent:
+            diagnostic['status'] = 'noncanonical_path'
+            return None
+        arrays = Path(frame['image_path']).with_suffix('.npz')
+        if frame['arrays_path'] != str(arrays) or str(arrays.resolve(strict=True)) != str(arrays):
+            diagnostic['status'] = 'source_array_path_rejected'
+            return None
+        diagnostic['source_array_stat_checks'] = 1
+        if focus_locator_array_signature(arrays) != value['focus_locator'].get('_source_array_signature'):
+            diagnostic['status'] = 'source_array_changed'
+            return None
+        mark = time.perf_counter_ns()
+        diagnostic['status'] = 'reading'
+        with path.open('rb') as stream:
+            raw = stream.read(locator['PNG_bytes'] + 1)
+        diagnostic.update(read_ns=time.perf_counter_ns() - mark, PNG_bytes_read=len(raw))
+        diagnostic['status'] = 'file_binding_rejected'
+        if (len(raw) != locator['PNG_bytes'] or hashlib.sha256(raw).hexdigest() != locator['image_sha256']
+                or _public_native_png(raw) != raw or raw[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00'):
+            return None
+        mark = time.perf_counter_ns()
+        data = base64.b64encode(raw).decode('ascii')
+        diagnostic.update(status='constructed', base64_ns=time.perf_counter_ns() - mark, base64_chars=len(data))
+        locator.update(original_image_path=original, image_path=local,
+                       original_content_block_index=1, native_content_block_index=2)
+        return locator, {'type': 'image', 'mimeType': 'image/png', 'data': data}
+    except (OSError, ValueError):
+        diagnostic['status'] = 'file_unavailable'
+        return None
+    finally:
+        diagnostic['elapsed_ns'] = time.perf_counter_ns() - started
+
+
 def _source_region_sample_image_path(value, frame, image_root, lookup_sample_path):
     """Expose the authored path of the single-view source sample already encoded."""
     if (image_root is None or not callable(lookup_sample_path)
@@ -2266,6 +2370,13 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
     try:
         if type(frames) is not list or len(frames) > (1 if source_region else 6):
             raise ValueError('Active observation requires at most six frame references')
+        if value.get('observation_status') == 'directed_focus':
+            from .observation_focus import validate_focus_delivery
+            validate_focus_delivery(value, frames)
+            for stage_key in ('stages', 'generation_stages'):
+                selection = metadata.get(stage_key, {}).get('focus_view_direction_selection', {})
+                rectangular = selection.get('rectangular_channel', {})
+                rectangular.pop('localized_probe', None)
         if source_region:
             _validate_source_region_projection(value)
         else:
@@ -2307,6 +2418,13 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             row.update(base64_ns=time.perf_counter_ns()-mark, base64_chars=len(data), status='constructed')
             content.append({'type': 'image', 'mimeType': 'image/png', 'data': data})
             audit['native_blocks_constructed'] = len(content)
+        if (not is_error and len(content) == 1 and value.get('observation_status') == 'directed_focus'
+                and 'focus_locator' in value):
+            located = _focus_locator_block(value, frames[0], target_observation_image_root, audit)
+            if located is not None:
+                metadata['focus_locator'], block = located
+                content.append(block)
+                audit['native_blocks_constructed'] = len(content)
         image_delivery = {
             'local_verified_image_count': len(value.get('constructed_frames', frames)),
             'mcp_content_constructed_image_count': len(content),
@@ -2314,6 +2432,8 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             'frame_reuses': value.get('work', {}).get('frame_reuses', 0),
             'new_raster_attempts': value.get('work', {}).get('raster_attempts', 0),
         }
+        if 'focus_locator' in metadata:
+            image_delivery['derived_locator_image_count'] = 1
         sampled_path = None
         if source_region_image_evidence and len(content) == 1 and 'sampled_pixel' in value['facts']['visibility']:
             # The native block already passed the original PNG checks. Reuse
@@ -2385,8 +2505,10 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         audit.update(status='constructed', mcp_content_ready=True,
             public_text_bytes=len(text.encode('utf8')),
-            PNG_bytes=sum(row['PNG_bytes_read'] for row in audit['frames']),
-            base64_chars=sum(row['base64_chars'] for row in audit['frames']))
+            PNG_bytes=sum(row['PNG_bytes_read'] for row in audit['frames']) +
+                      audit.get('focus_locator', {}).get('PNG_bytes_read', 0),
+            base64_chars=sum(row['base64_chars'] for row in audit['frames']) +
+                         audit.get('focus_locator', {}).get('base64_chars', 0))
         record_image_artifact('mcp_content', native_block_count=len(content))
         return {'content': [{'type': 'text', 'text': text}, *content], 'isError': bool(is_error)}
     except Exception as error:
@@ -2396,6 +2518,51 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
     finally:
         audit['closed_ns'] = time.perf_counter_ns()
         audit['elapsed_ns'] = audit['closed_ns'] - started
+
+
+def _pair_distance_display(value, query):
+    """Add millimetres only to a bound, named, ordinary pair measurement."""
+    if (value.get('result_kind') != 'task_query' or value.get('unit') != 'm'
+            or value.get('coordinate_frame') != 'world' or value.get('execution_authority') is not False
+            or not isinstance(query, dict) or query.get('mode') != 'task'):
+        return value
+    objects, requested_facts = query.get('objects'), query.get('requested_facts')
+    # Ordinary arguments have already passed the original query validator.
+    if (not isinstance(objects, list) or len(objects) != 2
+            or not isinstance(requested_facts, list) or 'surface_proximity' not in requested_facts
+            or any(type(obj) is not dict or obj.keys() != {'name'} for obj in objects)):
+        return value
+    first, second = (obj['name'] for obj in objects)
+    binding, facts = value.get('binding'), value.get('facts')
+    if first == second or not isinstance(binding, dict) or not isinstance(facts, dict):
+        return value
+    bindings = binding.get('objects')
+    if (not isinstance(bindings, list) or len(bindings) != 2
+            or any(not isinstance(row, dict) for row in bindings)
+            or tuple(row.get('name') for row in bindings) != (first, second)):
+        return value
+    fact = facts.get('surface_proximity')
+    if not isinstance(fact, dict) or fact.get('status') != 'measured':
+        return value
+    measurement = fact.get('value')
+    if not isinstance(measurement, dict) or 'distance_mm' in measurement:
+        return value
+    distance = measurement.get('distance_m')
+    if type(distance) not in (int, float) or distance < 0 or type(distance) is float and not math.isfinite(distance):
+        return value
+    distance_mm = _distance_mm_for_display(distance)
+    if type(distance_mm) is int:
+        try:
+            str(distance_mm)
+        except ValueError:
+            # Keep an otherwise encodable reply if the derived integer exceeds Python's decimal digit limit.
+            return value
+    displayed = {}
+    for key, item in measurement.items():
+        displayed[key] = item
+        if key == 'distance_m':
+            displayed['distance_mm'] = distance_mm
+    return {**value, 'facts': {**facts, 'surface_proximity': {**fact, 'value': displayed}}}
 
 
 def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = None,
@@ -2607,7 +2774,7 @@ class LiveSpatialMCPServer:
 
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
-        if spatial_task != self.spatial_task_only:
+        if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
             raise ValueError('Tool not exposed by this server mode: ' + name)
         scoped_query = _validate_arguments(name, arguments,
                                            source_region_measurement=self.source_region_measurement)
@@ -2623,6 +2790,7 @@ class LiveSpatialMCPServer:
                 record_image_artifact('mcp_content', native_block_count=0)
             self.service._check_request_budget('before_task_publication')
             return {'content': [{'type': 'text', 'text': text}], 'isError': False}
+        ordinary_observe = name == 'human_eye_scene_observe'
         spatial_relations = name == 'human_eye_spatial_relations'
         if spatial_relations:
             arguments = {'query': _spatial_task_query(arguments), 'include_image': False}
@@ -2706,11 +2874,13 @@ class LiveSpatialMCPServer:
                 if isinstance(state_path, Path) and state_path.is_absolute():
                     if kind == 'source_region':
                         image_root = state_path.with_name(state_path.name + '.source_region')
-                    elif isinstance(value.get('binding'), dict) and value['binding'].get(
-                            'capture_scope') == 'target_observation_meshes':
+                    elif (value.get('observation_status') == 'directed_focus'
+                          or isinstance(value.get('binding'), dict) and value['binding'].get(
+                              'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
             try:
-                result = _tool_result(value, is_error=is_error,
+                displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
+                result = _tool_result(displayed, is_error=is_error,
                     response_detail=response_detail,
                     segment_brief=(name == 'human_eye_clearance_segment'),
                     compact_support_planes=(name == 'human_eye_scene_observe'
@@ -2763,7 +2933,9 @@ class LiveSpatialMCPServer:
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            tools = copy.deepcopy(SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else LIVE_MCP_TOOLS_SCHEMA)
+            schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
+                      [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])
+            tools = copy.deepcopy(schema)
             if self.source_region_measurement:
                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
                 _enable_scoped_measurement_schema(observe)

@@ -1,6 +1,12 @@
-# 当前发行版本
+# 桌面发行记录
 
-2026-11-28 以正在使用的桌面 MCP、已安装文件和原 wheel 核对本版身份。
+## 主动观察集成版
+
+本次真实 Blender 验收使用 `9.7.2+m4activeobservationdesktopintegration001`。其 147 件运行源码的 SHA-256 为 `f21b26f6512a18460efa0a66c1b3337ac16af5fa8fe059f7673070a211b05775`，wheel 的 SHA-256 为 `8f06d9e3c3fbc858f5cd6b1ed1d73805aa7ada353db8c946b90beee9217b4678`。它集成了任务文字定焦、遮挡换视和同帧定位图，也保留了已注册桌面版 `9.7.2+k049ne002mm006` 的最近物入口和具名距离毫米显示。发布核对时，以实际客户端状态查询返回的发行身份为准。[桌面集成验收](https://github.com/swenbo1-web/human-eye/blob/605faeeb87c81e95e62b30fb895f964abc52e20f/verification/m4_active_observation_desktop_integration_001/REPORT.md)
+
+## 2026-11-28 桌面基线
+
+2026-11-28 以当时的桌面 MCP、已安装文件和原 wheel 核对以下身份。复现该发行版使用对应提交的构建步骤。[历史构建说明](https://github.com/swenbo1-web/human-eye/blob/d2c054c533ea513ad2e2a03f846d43f7a3d4a73c/docs/DEVELOPMENT.md)
 
 | 项目 | 已核对的值 |
 | --- | --- |

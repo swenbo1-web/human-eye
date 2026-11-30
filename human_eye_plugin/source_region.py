@@ -166,6 +166,11 @@ def _object_index(binding, selector):
     return matches[0]
 
 
+def _world_box_source_indices(vertices, triangles, box):
+    inside = ((vertices >= box['min']) & (vertices <= box['max'])).all(axis=1)
+    return np.flatnonzero(inside[triangles].all(axis=1))
+
+
 def resolve_region_selection(capture, region, binding, ordered_sha, check_budget, *, normalized_from=None):
     """Resolve an explicit selection to a reference on the current ordered capture."""
     object_index = _object_index(binding, region['object'])
@@ -186,9 +191,7 @@ def resolve_region_selection(capture, region, binding, ordered_sha, check_budget
     else:
         normalized = normalized_from.meshes[object_index]
         vertices, triangles = normalized.vertices, normalized.faces
-    box = region['world_box_m']
-    inside = np.all((vertices >= box['min']) & (vertices <= box['max']), axis=1)
-    selected = np.flatnonzero(inside[triangles].all(axis=1))
+    selected = _world_box_source_indices(vertices, triangles, region['world_box_m'])
     check_budget('after_source_region_world_box_selection')
     if not selected.size:
         raise ValueError('source_region_world_box_empty')
@@ -251,7 +254,7 @@ class PreparedSourceRegion:
 
 def prepare_region(capture, query, check_budget=_checkpoint, *, _binding=None,
                    _validated_region_ref=False, _ordered_geometry_sha256=None, _normalized_from=None,
-                   _scene_validation_stage=None):
+                   _scene_validation_stage=None, _camera_directions=None):
     """Prepare the selected submesh. A borrowed source must be from the same locked read selection."""
     started = time.perf_counter_ns()
     check_budget('source_region_prepare_source')
@@ -316,7 +319,8 @@ def prepare_region(capture, query, check_budget=_checkpoint, *, _binding=None,
     started = time.perf_counter_ns()
     world_bounds = [[item.vertices.min(axis=0).tolist(), item.vertices.max(axis=0).tolist()]
                     for item in meshes]
-    cameras = _observation_target_cameras(compact_vertices.tolist(), world_bounds)
+    camera_options = {} if _camera_directions is None else {'directions': _camera_directions}
+    cameras = _observation_target_cameras(compact_vertices.tolist(), world_bounds, **camera_options)
     cameras.update(schema='active-coverage-source-region-cameras-v1',
                    scope='source_region_fitted_XY_whole_scene_conservative_depth')
     cameras['margin']['square_fit'] = 'selected source triangle world vertices about one common center'
@@ -326,6 +330,9 @@ def prepare_region(capture, query, check_budget=_checkpoint, *, _binding=None,
     binding['camera_policy'].update(scope='region_fitted_viewport_full_scene_depth',
                                     region_id=region_ref['region_id'],
                                     display_scope=current_display['scope'])
+    if _camera_directions is not None:
+        binding['camera_policy'].update(order=list(cameras['directions']),
+            directions={name: list(direction) for name, direction in _camera_directions})
     binding.pop('source_binding_sha256')
     binding['source_binding_sha256'] = fingerprint(binding)
     binding.update(ordered_geometry_sha256=ordered_sha, geometry_identity=scene_identity,
@@ -431,7 +438,11 @@ def _classify_view(region, triangles, pose, check_budget):
 
 
 def _capture_region_frame(prepared, view, geometry_status, image_scope, work, stages,
-                          construction_callback, check_budget, *, sampled_pixel=False):
+                          construction_callback, check_budget, *, sampled_pixel=False,
+                          primary_source_triangle_index=None, _verified_frame_callback=None):
+    if primary_source_triangle_index is not None and (
+            not sampled_pixel or primary_source_triangle_index not in prepared.source_triangle_indices):
+        raise ValueError('source_region_primary_source_not_in_selection')
     check_budget('source_region_before_frame')
     started = time.perf_counter_ns()
     if construction_callback is not None:
@@ -455,6 +466,8 @@ def _capture_region_frame(prepared, view, geometry_status, image_scope, work, st
     mask = np.isin(buffers['triangle_ids'], selected)
     if sampled_pixel:
         mask &= buffers['owners'] == prepared.object_index
+    if primary_source_triangle_index is not None:
+        mask &= np.isfinite(buffers['depth'])
     visible = sorted(int(index) - offset for index in np.unique(buffers['triangle_ids'][mask]))
     y, x = np.nonzero(mask)
     samples = len(x)
@@ -468,6 +481,9 @@ def _capture_region_frame(prepared, view, geometry_status, image_scope, work, st
         'frame_identity': frame['frame_identity'], 'image_scope': copy.deepcopy(image_scope),
         'selected_source_triangle_count': len(prepared.source_triangle_indices),
         'selected_object_participates': image_scope['participation_mask'][prepared.object_index]}
+    if primary_source_triangle_index is not None:
+        visibility['primary_surface_pixels'] = int(np.count_nonzero(
+            mask & (buffers['triangle_ids'] == offset + primary_source_triangle_index)))
     if sampled_pixel and samples:
         row, column = int(y[0]), int(x[0])
         visibility['sampled_pixel'] = {'row': row, 'column': column,
@@ -495,6 +511,8 @@ def _capture_region_frame(prepared, view, geometry_status, image_scope, work, st
         elif samples:
             visibility['reason'] = 'selected_region_boundary_or_surface_pixels_insufficient'
     stages['frame_validation_and_selected_pixels_' + view] = _interval(started)
+    if _verified_frame_callback is not None:
+        _verified_frame_callback(frame, buffers)
     for destination, key in (('PNG_bytes', 'PNG_bytes'), ('NPZ_bytes', 'compressed_array_file_bytes'),
                              ('array_payload_bytes', 'array_payload_bytes')):
         work[destination] += frame[key]
@@ -503,16 +521,20 @@ def _capture_region_frame(prepared, view, geometry_status, image_scope, work, st
     return {key: value for key, value in frame.items() if key != 'buffers'}, visibility
 
 
+def _region_image_store(prepared, directory, image_scope):
+    return SceneObservationImages(prepared.objects, prepared.cameras, directory,
+        scene_identity=prepared.binding['geometry_identity'],
+        candidate_identity=prepared.binding['camera_identity'],
+        display_identity=prepared.binding['display_identity'],
+        object_mask=tuple(image_scope['participation_mask']), image_scope=image_scope,
+        _prepared_meshes=prepared.meshes, _measure_stages=True, _reuse_published_payload=True)
+
+
 def _observe_displayed_region(prepared, directory, image_scope, work, stages,
                                construction_callback, check_budget):
     check_budget('source_region_before_frame')
     mask = tuple(image_scope['participation_mask'])
-    prepared.images = SceneObservationImages(prepared.objects, prepared.cameras, directory,
-        scene_identity=prepared.binding['geometry_identity'],
-        candidate_identity=prepared.binding['camera_identity'],
-        display_identity=prepared.binding['display_identity'],
-        object_mask=mask, image_scope=image_scope,
-        _prepared_meshes=prepared.meshes, _measure_stages=True, _reuse_published_payload=True)
+    prepared.images = _region_image_store(prepared, directory, image_scope)
     started = time.perf_counter_ns()
     region = _selected_rectangle(prepared) if mask[prepared.object_index] else None
     stages['source_region_rectangle_selection'] = _interval(started)
