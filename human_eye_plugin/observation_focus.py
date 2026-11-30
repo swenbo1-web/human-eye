@@ -1399,6 +1399,10 @@ class _SideChannelLimit(Exception):
     """An incomplete side-channel search cannot contribute a candidate ray."""
 
 
+class _LocalizedScanlineLimit(_SideChannelLimit):
+    """The cumulative projected-pixel scanline allowance was exhausted."""
+
+
 def _side_channel_clip(polygon, distances):
     result = clip_halfspace(polygon, distances)
     result = tuple(point for i, point in enumerate(result) if point != result[i - 1])
@@ -2011,7 +2015,7 @@ def _localized_pixel_spans(polygon, size, stats, check_budget, *, foreground=Fal
         if stats['scanlines_checked'] % 16 == 0:
             check_budget(checkpoint)
         if stats['scanlines_checked'] >= limit:
-            raise _SideChannelLimit('scanline_limit')
+            raise _LocalizedScanlineLimit('scanline_limit')
         stats['scanlines_checked'] += 1
         y = Fraction(2 * row + 1, 2)
         intersections = [x0 + (x1 - x0) * (y - y0) / (y1 - y0)
@@ -3882,7 +3886,17 @@ def _cross_plane_complement_trials(prepared, mask, bounds, existing, anchor, bas
                     or any(math.dist(camera['target_to_eye_unit'], old) <= 1e-12 for old in existing)):
                 continue
             target = _occluder_target_projection(prepared, camera)
-            spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
+            scanlines_before = stats['scanlines_checked']
+            try:
+                spans = _localized_pixel_spans(target[0], camera['size_px'][0], stats, check_budget) if target else []
+            except _LocalizedScanlineLimit as error:
+                # No spans from this camera have returned. Keep the complete
+                # trials and let the normal shared-budget sampler verify them.
+                record['state'] = stats['state'] = str(error)
+                stats['preparation_stop'] = dict(reason=str(error), candidate=name, scanlines_before=scanlines_before,
+                    scanlines_checked=stats['scanlines_checked'], scanline_limit=_FOCUS_LOCALIZED_SCANLINE_LIMIT,
+                    retained_candidates=[trial.camera['name'] for trial in trials])
+                break
             count = sum(hi - lo + 1 for _, lo, hi in spans)
             record.update(state='insufficient_target_footprint', eligible_pixel_centres=count)
             if count < _MIN_SURFACE_PIXELS:
