@@ -1,0 +1,329 @@
+{
+  "delivery": "04db0c967edeb46de95fe7f15bd1ab0739bb8321",
+  "inventory": {
+    "inventory_sha256": "0c8aad9bf158b303424ad28d471c39e12c629861e160979c8871e5ad4ab0d92e",
+    "files": 2923,
+    "bytes": 585828005,
+    "source": {
+      "original": {
+        "commit": "982a3b96a82f9fc1eca89351c7e9773cc156b1f6",
+        "files": 158,
+        "identity": "e91704471abd34de667d046e2be38432dbb10adb5cc05e1cfcb7e091a999591c"
+      },
+      "candidate": {
+        "commit": "9e91f6fab6fd4dbc16e5764859255a0e5c47134c",
+        "files": 158,
+        "identity": "74dde640b41abfd5991bfb9e3d8c42989f9eea2cbf8948b0787fcc3d709b13f0"
+      }
+    }
+  },
+  "engineering": {
+    "real_bind_replays": 18,
+    "app_preflights": 5,
+    "files": {
+      "holdout": {
+        "shape_key_sha256": "b4554c05fce072ccb23d717c31dd31acca9f0cc0e7bfd3538fed78bb3c6f9919",
+        "peak_mm": 0.39973482489585876,
+        "sum_mm": 1.1995621025562286,
+        "native_reopen_pid": 12072,
+        "pngs": 6,
+        "guard": "pass"
+      },
+      "new_config": {
+        "shape_key_sha256": "03cb09c82911e95bea4493e01f97cb0b4d1b83434d6ecd049af5b84e109ff8c3",
+        "peak_mm": 0.7167905569076538,
+        "sum_mm": 21.942615509033203,
+        "native_reopen_pid": 32012,
+        "pngs": 6,
+        "guard": "pass"
+      }
+    }
+  },
+  "model": {
+    "results": {
+      "s01": {
+        "arm": "A",
+        "case": "holdout",
+        "times_s": {
+          "region": 111.839358,
+          "bind": 212.3748937,
+          "measure": 227.7714962
+        },
+        "calls": 18,
+        "returned_images": 7,
+        "previews_accepted": 0,
+        "files": 0,
+        "final_s": 282.6998971,
+        "bind_action_exposed": false,
+        "unchanged": true,
+        "usage": {
+          "totalTokens": 666193,
+          "inputTokens": 659444,
+          "cachedInputTokens": 601856,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 6749,
+          "reasoningOutputTokens": 2714
+        }
+      },
+      "s02": {
+        "arm": "B",
+        "case": "holdout",
+        "times_s": {
+          "region": 19.7777223,
+          "bind": 35.0935295,
+          "measure": 49.4030004
+        },
+        "calls": 6,
+        "returned_images": 7,
+        "previews_accepted": 0,
+        "files": 0,
+        "final_s": 162.1099933,
+        "bind_action_exposed": true,
+        "unchanged": true,
+        "selected_strengths": [
+          "light"
+        ],
+        "light_status": "budget_insufficient",
+        "light_reason": "sparse_joint_native_dose_lower_bound_exceeds_cap",
+        "read_only_solves": 0,
+        "usage": {
+          "totalTokens": 349244,
+          "inputTokens": 346079,
+          "cachedInputTokens": 301184,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 3165,
+          "reasoningOutputTokens": 1203
+        }
+      },
+      "s03": {
+        "arm": "B",
+        "case": "new_config",
+        "times_s": {
+          "region": 20.0922587,
+          "bind": 36.1366974,
+          "measure": 51.3794479
+        },
+        "calls": 7,
+        "returned_images": 1,
+        "previews_accepted": 0,
+        "files": 0,
+        "final_s": 114.5469924,
+        "bind_action_exposed": true,
+        "unchanged": true,
+        "selected_strengths": [
+          "light"
+        ],
+        "light_status": "insufficient_evidence",
+        "light_reason": "sparse_joint_feasibility_unconfirmed",
+        "read_only_solves": 1,
+        "usage": {
+          "totalTokens": 328285,
+          "inputTokens": 325435,
+          "cachedInputTokens": 278400,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 2850,
+          "reasoningOutputTokens": 983
+        }
+      },
+      "s04": {
+        "arm": "A",
+        "case": "new_config",
+        "times_s": {
+          "region": 44.5799508,
+          "bind": 218.1986372,
+          "measure": 231.188445
+        },
+        "calls": 23,
+        "returned_images": 1,
+        "previews_accepted": 0,
+        "files": 0,
+        "final_s": 295.8037238,
+        "bind_action_exposed": false,
+        "unchanged": true,
+        "usage": {
+          "totalTokens": 799882,
+          "inputTokens": 790430,
+          "cachedInputTokens": 752896,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 9452,
+          "reasoningOutputTokens": 3968
+        }
+      },
+      "s05": {
+        "arm": "B",
+        "case": "no_target",
+        "times_s": {
+          "region": 21.0291992,
+          "bind": null,
+          "measure": null
+        },
+        "calls": 1,
+        "returned_images": 1,
+        "previews_accepted": 0,
+        "files": 0,
+        "final_s": 31.704789,
+        "bind_action_exposed": true,
+        "unchanged": true,
+        "usage": {
+          "totalTokens": 43601,
+          "inputTokens": 42738,
+          "cachedInputTokens": 16512,
+          "cacheWriteInputTokens": 0,
+          "outputTokens": 863,
+          "reasoningOutputTokens": 373
+        }
+      }
+    },
+    "pairs": {
+      "holdout": {
+        "earlier_bind_s": 177.28136419999998,
+        "earlier_measure_s": 178.3684958,
+        "region_to_bind_s": [
+          100.5355357,
+          15.315807200000002
+        ],
+        "region_to_measure_s": [
+          115.9321382,
+          29.625278100000003
+        ]
+      },
+      "new_config": {
+        "earlier_bind_s": 182.0619398,
+        "earlier_measure_s": 179.8089971,
+        "region_to_bind_s": [
+          173.6186864,
+          16.044438700000004
+        ],
+        "region_to_measure_s": [
+          186.6084942,
+          31.287189200000004
+        ]
+      }
+    },
+    "batch_s": 923.0940756
+  },
+  "light_halfway_offline": {
+    "holdout": {
+      "fraction_of_conservative_displacement": 0.5,
+      "light_full_status": "budget_insufficient",
+      "full_native_total_lower_bound_mm": 1.109777615315941,
+      "original_intervals_mm": [
+        [
+          0.3786907851726429,
+          0.5429335264896518
+        ],
+        [
+          0.14439182379639395,
+          0.30863456511340276
+        ]
+      ],
+      "disjoint_faces_with_unchanged_brush_certificate": null,
+      "conservative_full_step_mm": [
+        0.3766907851726429,
+        0.14239182379639395
+      ],
+      "partial_native_marker_motion_mm": [
+        0.18834514172607275,
+        0.07119650642077129
+      ],
+      "remaining_original_intervals_mm": [
+        [
+          0.19034564344657012,
+          0.354588384763579
+        ],
+        [
+          0.07319531737562267,
+          0.23743805869263146
+        ]
+      ],
+      "expected_oblique_pixel_motion": [
+        [
+          1.1467486490775463,
+          2.514381143321714e-07
+        ],
+        [
+          0.43348342733365136,
+          9.504633439132105e-08
+        ]
+      ],
+      "peak_mm": 0.1998692750930786,
+      "total_mm": 0.5997829139232635,
+      "total_cap_mm": 1.098919206507943,
+      "max_edge_gradient": 0.05438695308469604,
+      "out_of_brush_or_hard_coordinate_changes": 0,
+      "same_pre_rounding_dose_fixed_native_marker_motion_mm": [
+        0.18131467640982943,
+        0.08948644002278645
+      ],
+      "same_pre_rounding_dose_fixed_native_total_mm": 0.5997847765684128,
+      "ordinary_blender_preview_of_half_step": false,
+      "half_step_contacts_or_appearance_tested": false
+    },
+    "new_config": {
+      "fraction_of_conservative_displacement": 0.5,
+      "light_full_status": "insufficient_evidence",
+      "full_native_total_lower_bound_mm": 2.2946277128677437,
+      "original_intervals_mm": [
+        [
+          0.6502085856223992,
+          0.7506848166327964
+        ],
+        [
+          0.5064205235350412,
+          0.6068967545454383
+        ]
+      ],
+      "disjoint_faces_with_unchanged_brush_certificate": {
+        "scope": "028 full light goal with the existing off-marker brush held fixed",
+        "rounded_unmarked_total_mm": 15.100978314876556,
+        "min_marked_mm_per_triangle": [
+          1.560428032113325,
+          1.5072615676035466
+        ],
+        "full_lower_bound_mm": 18.168667914593428,
+        "light_total_cap_mm": 18.1184758347648,
+        "minimum_shortfall_mm": 0.05019207982862678
+      },
+      "conservative_full_step_mm": [
+        0.6482085856223992,
+        0.5044205235350412
+      ],
+      "partial_native_marker_motion_mm": [
+        0.32410461145485203,
+        0.2522096037864685
+      ],
+      "remaining_original_intervals_mm": [
+        [
+          0.3261039741675472,
+          0.42658020517794437
+        ],
+        [
+          0.2542109197485727,
+          0.35468715075896984
+        ]
+      ],
+      "expected_oblique_pixel_motion": [
+        [
+          -3.225684405113822,
+          0.11522358352404324
+        ],
+        [
+          -2.510141963429839,
+          0.08966393355839108
+        ]
+      ],
+      "peak_mm": 0.3583952784538269,
+      "total_mm": 10.971326380968094,
+      "total_cap_mm": 18.1184758347648,
+      "max_edge_gradient": 0.1556022975257513,
+      "out_of_brush_or_hard_coordinate_changes": 0,
+      "same_pre_rounding_dose_fixed_native_marker_motion_mm": [
+        0.4019115223300078,
+        0.19124895334243774
+      ],
+      "same_pre_rounding_dose_fixed_native_total_mm": 10.971318930387497,
+      "ordinary_blender_preview_of_half_step": false,
+      "half_step_contacts_or_appearance_tested": false
+    }
+  }
+}
