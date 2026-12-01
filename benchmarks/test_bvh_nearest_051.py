@@ -172,6 +172,30 @@ class FallbackFeatureTest(unittest.TestCase):
         self.assertIsNone(surface._bounded_032_features(roots(-limit, 0)))
         self.assertIsNone(surface._bounded_032_features(roots(0, limit)))
 
+    def test_integer_features_near_bit_bound_against_checked_predicates(self):
+        rng = random.Random(5032)
+        for bits in (2, 53, 250, 499):
+            size = 1 << bits
+            bounds = ((-size, -size, -size), (size, size, size))
+            features = surface._bounded_032_features((bounds, bounds))
+            for i in range(24):
+                # Separate the sides in Z to exercise finite closest features.
+                points = [tuple(rng.randrange(-size, size) for _ in range(2)) +
+                          (rng.randrange(-size, 0) if j < 3 else rng.randrange(0, size),)
+                          for j in range(6)]
+                if i % 4 == 0:
+                    points[2] = points[1]
+                if i % 6 == 0:
+                    points[3] = points[4] = points[5]
+                left, right = surface._build_fast_triangles([(0,1,2), (3,4,5)], points)
+                trace, fast_trace = [], []
+                old_work = legacy._Work(trace.append, {})
+                new_work = legacy._Work(fast_trace.append, {})
+                best = (1, 3, ('prior',)) if i % 3 == 0 else None
+                ref = legacy._nearest_pair(left, right, best, old_work)
+                self.assertEqual(legacy._nearest_pair(left, right, best, new_work, feature_tests=features), ref)
+                self.assertEqual((new_work.counts, fast_trace), (old_work.counts, trace))
+
 
 if __name__ == '__main__':
     unittest.main()

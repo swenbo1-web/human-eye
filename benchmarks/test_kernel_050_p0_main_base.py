@@ -24,19 +24,8 @@ from benchmarks.run_kernel_050_p0_main_base import (
 from human_eye_plugin import runtime_identity, surface_geometry as cur_sg, surface_proximity as cur_sp
 import human_eye_module1_operators  # noqa: F401
 
-_LIVE_MODS = {
-    k: v for k, v in sys.modules.items()
-    if k == "human_eye_plugin" or k.startswith("human_eye_plugin.")
-    or k == "human_eye_module1_operators" or k.startswith("human_eye_module1_operators.")
-}
-
-
-def _restore_live():
-    for k in list(sys.modules):
-        if (k == "human_eye_plugin" or k.startswith("human_eye_plugin.")
-                or k == "human_eye_module1_operators" or k.startswith("human_eye_module1_operators.")):
-            sys.modules.pop(k, None)
-    sys.modules.update(_LIVE_MODS)
+def _product_module(name):
+    return name.split(".", 1)[0] in {"human_eye_plugin", "human_eye_module1_operators"}
 
 
 class _CancelStop(RuntimeError):
@@ -45,15 +34,25 @@ class _CancelStop(RuntimeError):
 
 class TestKernel050P0MainBase(unittest.TestCase):
     @classmethod
+    def _restore_live(cls):
+        for name in list(sys.modules):
+            if _product_module(name):
+                sys.modules.pop(name)
+        sys.modules.update(cls.live_modules)
+
+    @classmethod
     def setUpClass(cls):
+        # Other collected tests may already hold live module and class references.
+        cls.live_modules = {k: v for k, v in sys.modules.items() if _product_module(k)}
+        cls.addClassCleanup(cls._restore_live)
         _, main_dir = ensure_frozen_origin_main()
         cls.arm_main = load_arm("MAIN_049", main_dir)
         cls.wl = build_p0_workloads()
-        _restore_live()
+        cls._restore_live()
 
     def tearDown(self):
         cur_sp._CREDIT_ATTEMPT_OBSERVER = None
-        _restore_live()
+        self._restore_live()
 
     def test_01_runtime_identity_and_no_path_b_leak(self):
         """Runtime file count equals origin/main identically; no cutoff/batch API leaked."""
@@ -76,7 +75,7 @@ class TestKernel050P0MainBase(unittest.TestCase):
                 rm = self.arm_main.sp.measure_surface_proximity(
                     la, rb, NOOP, retain_exact_rank=True, retain_witness_triangles=True, _projection_mode=mode
                 )
-                _restore_live()
+                self._restore_live()
                 rp = cur_sp.measure_surface_proximity(
                     la, rb, NOOP, retain_exact_rank=True, retain_witness_triangles=True, _projection_mode=mode
                 )
@@ -91,7 +90,7 @@ class TestKernel050P0MainBase(unittest.TestCase):
                 activate_arm(self.arm_main)
                 cm = {} if uc else None
                 rms = [self.arm_main.sp.measure_surface_proximity(a, b, NOOP, retain_exact_rank=True, retain_witness_triangles=True, _mesh_cache=cm) for a, b in pairs]
-                _restore_live()
+                self._restore_live()
                 cp = {} if uc else None
                 rps = [cur_sp.measure_surface_proximity(a, b, NOOP, retain_exact_rank=True, retain_witness_triangles=True, _mesh_cache=cp) for a, b in pairs]
                 for xm, xp in zip(rms, rps):
@@ -104,7 +103,7 @@ class TestKernel050P0MainBase(unittest.TestCase):
         for label, a_m, b_m, exp_path in (("r3_contained", r3_a, r3_b, "r3"), ("032_fallback", f032_a, f032_b, "032")):
             activate_arm(self.arm_main)
             sm = self.arm_main.sp.measure_spatial_relation(a_m, b_m, NOOP, retain_exact_rank=True)
-            _restore_live()
+            self._restore_live()
             sp_out = cur_sp.measure_spatial_relation(a_m, b_m, NOOP, retain_exact_rank=True)
             self.assertEqual(sm["measurement_valid"], sp_out["measurement_valid"], label)
             self.assertEqual(_surface_sig(sm["surface"]), _surface_sig(sp_out["surface"]), label)
@@ -192,7 +191,7 @@ class TestKernel050P0MainBase(unittest.TestCase):
         sp_b = SimpleNamespace(object_id="spb", name="spb", vertices=((0.0, 0.0, 3.0), (1.0, 0.0, 3.0), (0.0, 1.0, 3.0)), faces=((0, 1, 2),))
         activate_arm(self.arm_main)
         rm = self.arm_main.sp.measure_surface_proximity(sp_a, sp_b, NOOP, retain_exact_rank=True)
-        _restore_live()
+        self._restore_live()
         rp = cur_sp.measure_surface_proximity(sp_a, sp_b, NOOP, retain_exact_rank=True)
         self.assertEqual(_surface_sig(rm), _surface_sig(rp))
         self.assertEqual(rm["work"], rp["work"])
