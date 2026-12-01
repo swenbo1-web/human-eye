@@ -5,6 +5,14 @@ from time import perf_counter_ns
 import numpy as np
 
 from .local_refine_measure import _bounded_change
+from .local_refine_sparse import ARRIVAL_TOLERANCE_MM
+
+
+# Solver arithmetic uses millimetres. Its tolerance is tighter than the
+# existing 0.002 mm native coordinate reserve and 0.105 mm intent tolerance.
+_SOLVE_TOL_MM = 1e-9
+_MAX_DUAL_SWEEPS = 512
+
 
 
 def target_residuals(points, before, after, direction, metres):
@@ -18,27 +26,149 @@ def target_residuals(points, before, after, direction, metres):
         axial_mm = float(change_mm @ direction)
         lateral_mm = float(np.linalg.norm(change_mm - axial_mm * direction))
         lo, hi = point["interval_mm"]
+        remaining = [lo - axial_mm, hi - axial_mm]
         result.append({
             **point,
             "axial_change_mm": axial_mm,
             "lateral_change_mm": lateral_mm,
-            "remaining_target_interval_mm": [lo - axial_mm, hi - axial_mm],
+            "remaining_target_interval_mm": remaining,
+            "target_interval_within_arrival_tolerance": max(abs(v) for v in remaining) <= ARRIVAL_TOLERANCE_MM,
         })
     return result
 
 
+def _limited_projection(normals, limits):
+    """Project the origin onto half-spaces in the equality null space.
+
+    Solve the nonnegative dual by coordinate ascent. A returned displacement
+    must satisfy primal feasibility and dual complementarity. An iteration
+    limit or ill-conditioned constraints cannot certify infeasibility.
+    """
+    norms = np.linalg.norm(normals, axis=1)
+    if np.any((norms == 0.) & (limits < -_SOLVE_TOL_MM)):
+        return None, 0
+    keep = norms > 0.
+    a, b = normals[keep] / norms[keep, None], limits[keep] / norms[keep]
+    if len(b) == 0:
+        return np.zeros(normals.shape[1]), 0
+    z, dual = np.zeros(a.shape[1]), np.zeros(len(a))
+    for sweep in range(1, _MAX_DUAL_SWEEPS + 1):
+        for idx, (row, limit) in enumerate(zip(a, b, strict=True)):
+            coefficient = max(0., dual[idx] + (row @ z - limit))
+            z -= (coefficient - dual[idx]) * row
+            dual[idx] = coefficient
+        residual = a @ z - b
+        if (np.max(residual) <= _SOLVE_TOL_MM
+                and np.max(np.abs(residual[dual > 0.]), initial=0.) <= _SOLVE_TOL_MM):
+            # Reconstruct the dual's primal point to limit update accumulation.
+            return -(dual @ a), sweep
+    return None, _MAX_DUAL_SWEEPS
+
+
+def _joint_marked_lift(prior, ids, barycentric, target_mm, brush, edges, lengths,
+                       cap_m, maximum_gradient, reserve_m):
+    """Change only marker corners, with one scalar per original vertex."""
+    vertices = np.unique(ids)
+    count = len(vertices)
+    columns = np.searchsorted(vertices, ids)
+    a = np.zeros((len(ids), count))
+    np.add.at(a, (np.arange(len(ids))[:, None], columns), barycentric)
+    start_mm = prior[vertices] * 1000
+    measure = {
+        "marker_vertices": vertices.tolist(),
+        "original_marker_lift_mm": (a @ start_mm).tolist(),
+        "conservative_target_mm": target_mm.tolist(),
+        "original_total_mm": float(prior.sum() * 1000),
+    }
+
+    # Condense every edge with a fixed neighbour to a bound on its moving
+    # endpoint. Both-moving edges stay as coupled inequalities.
+    index = np.full(len(prior), -1, dtype=np.int64)
+    index[vertices] = np.arange(count)
+    ends = index[edges]
+    edge_mm = np.maximum(0., np.maximum(lengths, 1e-12) * maximum_gradient - 2 * reserve_m) * 1000
+    lower = np.zeros(count)
+    upper = np.full(count, max(0., cap_m - reserve_m) * 1000)
+    stay = np.ones(len(prior), dtype=bool)
+    stay[vertices] = False
+    for variable, fixed in ((0, 1), (1, 0)):
+        mixed = (ends[:, variable] >= 0) & (ends[:, fixed] < 0)
+        column = ends[mixed, variable]
+        fixed_mm = prior[edges[mixed, fixed]] * 1000
+        np.maximum.at(lower, column, fixed_mm - edge_mm[mixed])
+        np.minimum.at(upper, column, fixed_mm + edge_mm[mixed])
+    if (np.any(lower > upper + _SOLVE_TOL_MM) or np.any(a @ lower > target_mm + _SOLVE_TOL_MM)
+            or np.any(a @ upper < target_mm - _SOLVE_TOL_MM)):
+        return None, measure, "sparse_joint_infeasible_marker_bounds"
+
+    for first in range(len(a)):
+        for second in range(first):
+            row = a[first] - a[second]
+            positive, negative = np.maximum(row, 0.), np.minimum(row, 0.)
+            minimum = positive @ lower + negative @ upper
+            maximum = positive @ upper + negative @ lower
+            requested = target_mm[first] - target_mm[second]
+            if requested < minimum - _SOLVE_TOL_MM or requested > maximum + _SOLVE_TOL_MM:
+                measure["infeasible_shared_vertex_difference_mm"] = {
+                    "marker_indices": [first, second], "requested": float(requested),
+                    "possible": [float(minimum), float(maximum)],
+                }
+                return None, measure, "sparse_joint_infeasible_shared_vertices"
+
+    coupled = (ends >= 0).all(axis=1)
+    edge_cols = ends[coupled]
+    edge_rows = np.zeros((len(edge_cols), count))
+    row_indices = np.arange(len(edge_rows))
+    np.add.at(edge_rows, (row_indices, edge_cols[:, 0]), 1.)
+    np.add.at(edge_rows, (row_indices, edge_cols[:, 1]), -1.)
+    n_reserved = np.count_nonzero(prior[stay]) + count
+    dose_cap = (cap_m * brush.sum() - reserve_m * n_reserved - prior[stay].sum()) * 1000
+    if lower.sum() > dose_cap + _SOLVE_TOL_MM:
+        return None, measure, "sparse_joint_infeasible_available_dose"
+    eye = np.eye(count)
+    g = np.vstack((eye, -eye, edge_rows, -edge_rows, np.ones((1, count))))
+    h = np.concatenate((upper, -lower, edge_mm[coupled], edge_mm[coupled], [dose_cap]))
+
+    # In weighted coordinates x = old + sqrt(brush) * y, this is a Euclidean
+    # least-change problem. Rank-aware equality projection shares one column
+    # at a shared control point and accepts compatible dependent rows.
+    roots = np.sqrt(brush[vertices])
+    u, sigma, vt = np.linalg.svd(a * roots, full_matrices=True)
+    rank = int(np.count_nonzero(sigma > sigma[0] * max(a.shape) * np.finfo(float).eps))
+    measure["marker_rank"] = rank
+    if rank == 0 or sigma[rank - 1] < sigma[0] * 1e-8:
+        return None, measure, "sparse_joint_numerically_unreliable"
+    origin = start_mm + roots * (vt[:rank].T @ ((u[:, :rank].T @ (target_mm - a @ start_mm)) / sigma[:rank]))
+    if np.max(np.abs(a @ origin - target_mm)) > _SOLVE_TOL_MM:
+        return None, measure, "sparse_joint_incompatible_marked_equalities"
+    if np.max(g @ origin - h) > _SOLVE_TOL_MM:
+        if rank == count:
+            return None, measure, "sparse_joint_infeasible_unique_solution"
+        null = roots[:, None] * vt[rank:].T
+        correction, sweeps = _limited_projection(g @ null, h - g @ origin)
+        measure["bounded_projection_sweeps"] = sweeps
+        if correction is None:
+            return None, measure, "sparse_joint_feasibility_unconfirmed"
+        origin += null @ correction
+    # Tiny negative roundoff at a zero lift cannot affect original coordinates.
+    origin = np.maximum(0., origin)
+    if (not np.isfinite(origin).all() or np.max(np.abs(a @ origin - target_mm)) > _SOLVE_TOL_MM
+            or np.max(g @ origin - h) > _SOLVE_TOL_MM):
+        return None, measure, "sparse_joint_numerically_unreliable"
+
+    lift = prior.copy()
+    lift[vertices] = origin / 1000
+    measure["joint_marker_lift_mm"] = (a @ origin).tolist()
+    measure["outside_marker_vector_unchanged"] = bool(np.array_equal(lift[stay], prior[stay]))
+    return lift, measure, None
+
+
 def propose(evidence, world, direction, brush, edges, lengths, metres, cap_m,
             maximum_gradient, coordinate_reserve_m):
-    """Interpolate target amplitudes over the original permitted brush envelope.
-
-    The three-dimensional distances only guide interpolation on the already
-    connected and registered writable surface. This estimates no healthy mesh.
-    Positive barycentric weights let each marker upper bound be enforced by a
-    monotone reduction before the common edge limiter is run.
-    """
+    """Keep the 026 lift outside marker corners and jointly align registered points."""
     started = perf_counter_ns()
     detail = {
-        "method": "sparse_brush_amplitude",
+        "method": "joint_sparse_brush_amplitude",
         "evidence": evidence,
         "strength_cap_mm": cap_m * 1000,
         "slope_limit": maximum_gradient,
@@ -95,12 +225,23 @@ def propose(evidence, world, direction, brush, edges, lengths, metres, cap_m,
         return result(None, "unchanged", "no_motion_within_transition_constraints")
     if total > budget:
         bounded *= budget / total
+    prior = bounded
+    try:
+        bounded, joint, reason = _joint_marked_lift(
+            prior, ids, barycentric, permitted * 1000, brush, edges, lengths,
+            cap_m, maximum_gradient, coordinate_reserve_m)
+    except np.linalg.LinAlgError:
+        return result(None, "insufficient_evidence", "sparse_joint_numerically_unreliable")
+    if reason is not None:
+        detail["joint"] = joint
+        return result(None, "insufficient_evidence", reason)
     delta = bounded[:, None] * direction / metres
     detail.update(
+        joint=joint,
         estimated_total_displacement_mm=float(bounded.sum() * 1000),
         estimated_fixed_lift_match_mm=float(bounded.sum() * 1000 / brush.sum()),
         marked_target_estimate=target_residuals(points, world, world + delta, direction, metres),
-        gradient_limited_vertices=int(np.count_nonzero(bounded < desired)),
+        gradient_limited_vertices=int(np.count_nonzero(prior < desired)),
         proposed_vertices=int(np.count_nonzero(bounded)),
     )
     return result(delta, "proposed")

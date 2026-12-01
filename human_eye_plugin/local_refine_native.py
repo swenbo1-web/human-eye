@@ -556,8 +556,10 @@ def preview(spec, scope, obj):
         if spec["edit"] == "repair_sparse":
             marked = target_residuals(evidence["points"], original.world, after.world,
                                       scope["direction"], metres)
-            require(all(row["axial_change_mm"] <= max(0., row["interval_mm"][0]) + POSITION_TOLERANCE_M * 1000
-                        for row in marked)
+            conservative = estimate["joint"]["conservative_target_mm"]
+            require(all(abs(row["axial_change_mm"] - target) <= POSITION_TOLERANCE_M * 1000
+                        for row, target in zip(marked, conservative, strict=True))
+                    and np.min(actual_delta @ scope["direction"]) * metres >= -POSITION_TOLERANCE_M
                     and distance.sum() <= amount * weights.sum(),
                     "local_refine_sparse_actual_displacement_outside_target_or_dose")
             estimate.update(actual_marked_target_measurement=marked,
