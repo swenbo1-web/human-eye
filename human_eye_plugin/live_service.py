@@ -1806,7 +1806,7 @@ class LiveSpatialService:
                     raise ValueError('whole_shape_observe_invalid_host_reply')
             elif status != 'observed_current_evidence' or reply.get('region', {}).get('evidence_ref') != reference:
                 raise ValueError('whole_shape_observe_reference_mismatch')
-            value = {key: field for key, field in reply.items() if key != '_priority_order'}
+            value = {key: field for key, field in reply.items() if key not in ('_priority_order', '_surface_support_work')}
             value.update(result_kind='whole_shape_observe', session_id=session_id,
                          read_only=True, execution_authority=False)
             self._bind_read_result(value, source_check)

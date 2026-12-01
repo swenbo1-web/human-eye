@@ -3,7 +3,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from math import ceil, radians, sin, cos
+from heapq import heappop, heappush
+from math import ceil, dist, isfinite, radians, sin, cos
+from sys import getsizeof
+from time import perf_counter_ns
 
 import numpy as np
 
@@ -367,7 +370,225 @@ def _independent_detections(group, primary, height):
     return best
 
 
-def _summarize(group, height):
+class _SurfaceSupport:
+    """Bounded edge-midpoint path upper bounds on the current ordered mesh."""
+
+    MAX_NODES_PER_ADDRESS = 1536
+    MAX_NODES = 65_536
+
+    def __init__(self, world, triangles, limit, check):
+        self.world = world
+        self.triangles = triangles
+        self.limit = limit
+        self.check = check
+        self.twins = None
+        self.adjacent = {}
+        self.valid_triangles = {}
+        self.midpoints = {}
+        self.paths = {}
+        self.counts = Counter(dict.fromkeys((
+            "index_builds", "index_edges", "index_ns", "index_array_bytes", "index_work_array_bytes",
+            "adjacency_queries", "adjacency_cache_hits", "adjacency_edges_visited", "adjacency_ns",
+            "local_comparisons", "euclidean_point_pairs", "eligible_point_pairs", "tested_point_pairs",
+            "path_queries", "path_cache_hits", "path_nodes", "path_limits_reached",
+            "path_search_ns", "comparison_ns"), 0))
+
+    def metrics(self):
+        return {**self.counts,
+                "adjacency_cache_rows": len(self.adjacent),
+                "triangle_validity_cache_rows": len(self.valid_triangles),
+                "edge_midpoint_cache_rows": len(self.midpoints),
+                "path_cache_rows": len(self.paths),
+                "path_cache_edge_distances": sum(len(paths) for paths in self.paths.values()),
+                "cache_container_bytes": sum(getsizeof(cache) for cache in (
+                    self.adjacent, self.valid_triangles, self.midpoints, self.paths))
+                    + sum(getsizeof(row) for cache in (self.adjacent, self.midpoints, self.paths)
+                          for row in cache.values()),
+                "path_nodes_per_address_limit": self.MAX_NODES_PER_ADDRESS,
+                "total_path_node_limit": self.MAX_NODES}
+
+    def _index(self):
+        start = perf_counter_ns()
+        faces = self.triangles
+        source = faces.reshape(-1)
+        target = np.roll(faces, -1, axis=1).reshape(-1)
+        left = np.minimum(source, target).astype(np.uint64)
+        right = np.maximum(source, target).astype(np.uint64)
+        left <<= np.uint64(32)
+        left |= right
+        order = np.argsort(left)
+        sorted_keys = left[order]
+        consecutive = sorted_keys[1:] == sorted_keys[:-1]
+        repeated = np.pad(consecutive, 1)
+        lone_pairs = np.flatnonzero(repeated[1:-1] & ~repeated[:-2] & ~repeated[2:])
+        a, b = order[lone_pairs], order[lone_pairs + 1]
+        manifold = ((a // 3 != b // 3) & (source[a] != target[a]) &
+                    (source[a] == target[b]) & (source[b] == target[a]))
+        a, b = a[manifold], b[manifold]
+        twins = np.full(len(source), -1, np.int32)
+        twins[a], twins[b] = b, a
+        self.twins = twins
+        self.counts.update(index_builds=1, index_edges=len(twins), index_ns=perf_counter_ns()-start,
+                           index_array_bytes=twins.nbytes,
+                           index_work_array_bytes=sum(x.nbytes for x in (target, left, right, order, sorted_keys,
+                                                                         consecutive, repeated, lone_pairs,
+                                                                         a, b, manifold, twins)))
+        self.check()
+
+    def _triangle_valid(self, triangle):
+        valid = self.valid_triangles.get(triangle)
+        if valid is None:
+            a, b, c = self.world[self.triangles[triangle]]
+            ux, uy, uz = b-a
+            vx, vy, vz = c-a
+            cross = (uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx)
+            valid = bool(any(cross) and all(map(isfinite, cross)))
+            self.valid_triangles[triangle] = valid
+        return valid
+
+    def _edges(self, triangle):
+        self.counts["adjacency_queries"] += 1
+        previous = self.adjacent.get(triangle)
+        if previous is not None:
+            self.counts["adjacency_cache_hits"] += 1
+            return previous
+        start = perf_counter_ns()
+        result = []
+        if self._triangle_valid(triangle):
+            for slot in range(3 * triangle, 3 * triangle + 3):
+                self.counts["adjacency_edges_visited"] += 1
+                twin = int(self.twins[slot])
+                if twin != -1 and self._triangle_valid(twin // 3):
+                    other = self.triangles[twin // 3]
+                    # A reversed duplicate face can otherwise masquerade as a second side.
+                    if self.triangles[triangle, (slot % 3 + 2) % 3] == other[(twin % 3 + 2) % 3]:
+                        continue
+                    canonical = min(slot, twin)
+                    if canonical not in self.midpoints:
+                        a = self.triangles[triangle, slot % 3]
+                        b = self.triangles[triangle, (slot % 3 + 1) % 3]
+                        self.midpoints[canonical] = tuple(self.world[a] * .5 + self.world[b] * .5)
+                    result.append(canonical)
+        edges = tuple(result)
+        self.adjacent[triangle] = edges
+        self.counts["adjacency_ns"] += perf_counter_ns() - start
+        return edges
+
+    def _distances(self, witness):
+        self.counts["path_queries"] += 1
+        address = (witness["yaw"], *witness["pixel_rc"])
+        retained = self.paths.get(address)
+        if retained is not None:
+            self.counts["path_cache_hits"] += 1
+            return retained
+        start = perf_counter_ns()
+        remaining = min(self.MAX_NODES_PER_ADDRESS, self.MAX_NODES - self.counts["path_nodes"])
+        if remaining <= 0:
+            self.counts["path_limits_reached"] += 1
+            return {}
+        if self.twins is None:
+            self._index()
+        origin = witness["xyz_world"]
+        scheduled = {edge: dist(origin, self.midpoints[edge]) for edge in self._edges(witness["triangle"])}
+        heap = [(distance, edge) for edge, distance in scheduled.items() if distance <= self.limit]
+        heap.sort()
+        scanned = {}
+        while heap and len(scanned) < remaining:
+            distance, edge = heappop(heap)
+            if edge in scanned:
+                continue
+            scanned[edge] = distance
+            if len(scanned) % 128 == 0:
+                self.check()
+            twin = int(self.twins[edge])
+            for triangle in (edge // 3, twin // 3):
+                for nxt in self._edges(triangle):
+                    if nxt == edge or nxt in scanned:
+                        continue
+                    estimate = distance + dist(self.midpoints[edge], self.midpoints[nxt])
+                    if estimate <= self.limit and estimate < scheduled.get(nxt, float("inf")):
+                        scheduled[nxt] = estimate
+                        heappush(heap, (estimate, nxt))
+        self.counts["path_nodes"] += len(scanned)
+        self.counts["path_limits_reached"] += bool(heap)
+        self.counts["path_search_ns"] += perf_counter_ns() - start
+        self.paths[address] = scanned
+        return scanned
+
+    def _short_path(self, a, b):
+        if a["triangle"] == b["triangle"]:
+            # The caller already proved the direct segment fits the distance budget.
+            return True
+        if self.triangles is None:
+            return False
+        reached = self._distances(a)
+        if not reached:
+            return False
+        return any(edge in reached and reached[edge] + dist(b["xyz_world"], self.midpoints[edge]) <= self.limit
+                   for edge in self._edges(b["triangle"]))
+
+    def compare(self, left, right):
+        start = perf_counter_ns()
+        self.counts["local_comparisons"] += 1
+        need_left, need_right = len(left) // 2 + 1, len(right) // 2 + 1
+        first = np.asarray([w["xyz_world"] for w in left])
+        second = np.asarray([w["xyz_world"] for w in right])
+        distances = np.sum((first[:, None, :] - second[None, :, :]) ** 2, axis=2)
+        possible = distances <= self.limit ** 2
+        self.counts["euclidean_point_pairs"] += possible.size
+        self.counts["eligible_point_pairs"] += int(np.count_nonzero(possible))
+        covered_left, covered_right = set(), set()
+        distance_sufficient = (np.count_nonzero(possible.any(axis=1)) >= need_left
+                               and np.count_nonzero(possible.any(axis=0)) >= need_right)
+        if distance_sufficient:
+            for a, options in enumerate(possible):
+                for b in np.flatnonzero(options):
+                    if a in covered_left and b in covered_right:
+                        continue
+                    self.counts["tested_point_pairs"] += 1
+                    if self._short_path(left[a], right[b]):
+                        covered_left.add(a)
+                        covered_right.add(int(b))
+                    if len(covered_left) >= need_left and len(covered_right) >= need_right:
+                        break
+                if len(covered_left) >= need_left and len(covered_right) >= need_right:
+                    break
+        self.counts["comparison_ns"] += perf_counter_ns() - start
+        return len(covered_left), len(covered_right), distance_sufficient
+
+
+def _recess_detections(group, primary, surface):
+    signal = primary["proposal"]
+    comparisons = []
+    compatible = [primary]
+    direct = _unique(primary["direct"])
+    for item in group:
+        proposal = item["proposal"]
+        if (proposal["yaw"] == signal["yaw"]
+                or any(proposal[key] != signal[key] for key in ("kind", "sign"))):
+            continue
+        samples = _unique(item["direct"])
+        left, right, possible = surface.compare(direct, samples)
+        supported = 2 * left > len(direct) and 2 * right > len(samples)
+        comparisons.append({"yaw": proposal["yaw"], "row": proposal["row"], "column": proposal["column"],
+                            "triangle": samples[0]["triangle"], "sample_count": len(samples),
+                            "representative_covered": left, "proposal_covered": right,
+                            "distance_majorities_possible": bool(possible), "supported": supported})
+        if supported:
+            compatible.append(item)
+    yaws = sorted({item["proposal"]["yaw"] for item in compatible}, key=ANGLES.index)
+    best = (signal["yaw"],)
+    for start in yaws:
+        arc = tuple(yaw for yaw in yaws if (yaw - start) % 360 <= _DETECTION_ARC_DEGREES)
+        if signal["yaw"] in arc and len(arc) > len(best):
+            best = arc
+    votes = [item for item in compatible if item["proposal"]["yaw"] in best]
+    audit = {"representative_triangle": direct[0]["triangle"], "representative_sample_count": len(direct),
+             "comparisons": comparisons}
+    return best, votes, audit
+
+
+def _summarize(group, height, surface):
     primary = min(group, key=lambda row: (
         -int(row["proposal"]["yaw"] in _COMMON), *_proposal_order(row["proposal"])))
     main = primary["proposal"]
@@ -380,9 +601,17 @@ def _summarize(group, height):
     # Prefer a region with actual sample support on the front and its nearby
     # canonical views; other proven views still support the same world region.
     common_count = sum(n for yaw, n in direct_counts.items() if yaw in _COMMON)
-    score = max(item["proposal"]["score"] for item in group)
-    independent = _independent_detections(group, primary, height)
-    priority = (int(multi), int(common_count >= 3), len(independent), score + .002 * min(3, len(angle_counts)))
+    support_audit = None
+    if main["kind"] == _KINDS[1]:
+        independent, votes, support_audit = _recess_detections(group, primary, surface)
+        score = max(item["proposal"]["score"] for item in votes)
+        contributing_views = {w["yaw"] for item in votes for w in item["direct"] + item["alternate"]
+                              if w["status"] == _VISIBLE}
+    else:
+        independent = _independent_detections(group, primary, height)
+        score = max(item["proposal"]["score"] for item in group)
+        contributing_views = angle_counts
+    priority = (int(multi), int(common_count >= 3), len(independent), score + .002 * min(3, len(contributing_views)))
     return {
         **{k: v for k, v in main.items() if k != "grid_samples"},
         "representative_world": primary["anchor"].tolist(),
@@ -406,6 +635,7 @@ def _summarize(group, height):
         "unavailable_samples": _spread(blocked, main["yaw"], 8),
         "_priority": priority,
         "_independent_detection_yaws": list(independent),
+        "_surface_support": support_audit,
         "_footprint": [w["xyz_world"] for w in _unique(visible + alternate)],
     }
 
@@ -436,12 +666,13 @@ def _priority_order(summaries, details, public):
          "nearby_independent_detection_yaws": row["_independent_detection_yaws"],
          "detail_ordinal": retained.get(id(row)), "first_reply_ordinal": issued.get(id(row)),
          "score": row["_priority"][-1], "multiple_views_verified": bool(row["_priority"][0]),
-         "common_view_addresses_verified": bool(row["_priority"][1])}
+         "common_view_addresses_verified": bool(row["_priority"][1]),
+         **({"surface_support": row["_surface_support"]} if row["_surface_support"] is not None else {})}
         for row in summaries
     ]
 
 
-def select(candidates, cameras, height, verify, checkpoint=None):
+def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, triangles=None):
     """Validate fixed-grid nominations, merge repeated source support, and order at most four."""
     if len(candidates) > len(ANGLES) * MAX_RAW_REGIONS_PER_VIEW:
         raise ValueError("contour_raw_nomination_budget_exceeded")
@@ -484,7 +715,8 @@ def select(candidates, cameras, height, verify, checkpoint=None):
                 group.extend(old)
                 groups[:] = [existing for existing in groups if existing is not old]
         groups.append(group)
-    summaries = sorted((_summarize(group, height) for group in groups),
+    surface = _SurfaceSupport(world, triangles, 6 * height / HEIGHT_PIXELS, check)
+    summaries = sorted((_summarize(group, height, surface) for group in groups),
                        key=lambda row: row["_priority"], reverse=True)
     per_kind = Counter()
     details = []
@@ -500,11 +732,13 @@ def select(candidates, cameras, height, verify, checkpoint=None):
     for row in details:
         del row["_priority"]
         del row["_independent_detection_yaws"]
+        del row["_surface_support"]
         del row["_footprint"]
     return {
         "candidates": public,
         "details": details,
         "_priority_order": priority_order,
+        "_surface_support_work": surface.metrics(),
         "unresolved": unresolved[:MAX_DETAILS],
         "work": {
             "raw_nomination_count": len(candidates),

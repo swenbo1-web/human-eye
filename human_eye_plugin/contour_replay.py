@@ -159,7 +159,7 @@ def evaluate(world, triangles, polygon_by_triangle, cameras, depths, normals, *,
 
     return {"profile":profile,"source_scope":"asserted_isolated_source" if isolated_source else "supplied_full_scene",
             "registered_views":{str(k):v.public() for k,v in cameras.items()},
-            "raw_nominations":raw,**select(raw,cameras,height,verify)}
+            "raw_nominations":raw,**select(raw,cameras,height,verify,world=world,triangles=triangles)}
 
 
 def main():

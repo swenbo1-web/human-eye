@@ -267,7 +267,7 @@ def observe(host, rank, deadline_ns, evidence_ref):
         return _verify(host, graph, subject, visible_uids, tree, world, faces, polygons, cameras[yaw],
                        row, column, accuracy, Vector)
 
-    selection = rank.select(candidates, cameras, height, verify, checkpoint)
+    selection = rank.select(candidates, cameras, height, verify, checkpoint, world=world, triangles=faces)
     coverage = _coverage(host, graph, subject, visible_uids, depth, cameras, accuracy, Vector, checkpoint)
     retained = dict(Counter(row['kind'] for row in selection['details']))
     publication = uuid.uuid4().hex
@@ -287,6 +287,7 @@ def observe(host, rank, deadline_ns, evidence_ref):
             'coverage': coverage, 'candidates': regions,
             'visibility_unknown_regions': selection['unresolved'][:10],
             '_priority_order': selection['_priority_order'],
+            '_surface_support_work': selection['_surface_support_work'],
             'interpretation': 'Visible current-surface review suggestions; design intent is unestablished.',
             'work': {'source_vertices': len(world), 'source_triangles': len(faces),
                      'visible_meshes_considered': len(visible), 'source_and_camera_ns': source_done - started,
