@@ -477,6 +477,12 @@ def _worker(request_path):
             raise ValueError("local_refine_visual_background_deadline")
 
     frames = _render(config, source, meshes, folder, roles, guard)
+    if "portrait" in roles:
+        impact = importlib.import_module(package.__name__ + ".local_refine_impact")
+        sidecar = impact.snapshot(mesh, meshes, obj, folder)
+        if sidecar["status"] == "available":
+            sidecar["pin"] = _file_pin(Path(sidecar["path"]))
+        frames["portrait"]["impact_geometry"] = sidecar
     bpy.context.view_layer.update()
     if (native.mesh_read(obj).geometry() != geometry or context(source, obj, geometry)[1] != appearance
             or _file_pin(original) != job["snapshot"]):
@@ -503,13 +509,13 @@ def prepare(config, source, obj, scope, directory, geometry_sha, deadline_ns):
             "baseline_worker": worker, "preview_cache": {}, "viewed": set()}
 
 
-def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_set, deadline_ns):
+def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_set, deadline_ns, *, registration=None):
     begin = perf_counter_ns()
     if _camera_signature(config) != prepared["signature"]:
         raise ValueError("local_refine_visual_registration_changed")
     initial = preview_ref not in prepared["viewed"]
     view_set = _resolved_view_set(config, view_set, initial)
-    roles = VIEW_SETS[view_set]
+    roles = PORTRAIT if view_set == "impact" else VIEW_SETS[view_set]
     _, appearance, signal = context(source, obj, geometry_sha)
     if appearance != prepared["appearance"]:
         raise ValueError("local_refine_visual_appearance_changed_rebind_required")
@@ -523,11 +529,11 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
                                          tuple(missing), deadline_ns)
         cache.update(latest)
     result = _response(prepared, config, cache, roles, preview_ref, view_set, initial, appearance,
-                       geometry_sha, signal)
+                       geometry_sha, signal, registration, deadline_ns)
     prepared["viewed"].add(preview_ref)
     new = len(missing)
     result["work"] = {"baseline_renders_this_request": 0, "preview_renders_this_request": new,
-                      "image_reuses": len(result["images"]) - new, "wall_ns": perf_counter_ns() - begin,
+                      "image_reuses": 2 * len(roles) - new, "wall_ns": perf_counter_ns() - begin,
                       "baseline_first_capture_ns": prepared["baseline_wall_ns"], "baseline_first_renders": 3,
                       "new_preview_render_ns": sum(cache[role]["render_ns"] for role in missing),
                       "new_preview_crop_ns": sum(cache[role]["crop_ns"] for role in missing), "worker": worker}
@@ -537,11 +543,74 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
 def _resolved_view_set(config, choice, initial):
     view_set = choice if choice is not None else (config.get("first_view_set", "detail") if initial else "detail")
     if view_set not in VIEW_SETS:
-        raise ValueError("local_refine_visual_view_set_invalid")
+        if view_set != "impact":
+            raise ValueError("local_refine_visual_view_set_invalid")
     return view_set
 
 
-def _response(prepared, config, cache, roles, preview_ref, view_set, initial, appearance, geometry_sha, signal):
+def _impact_response(prepared, config, baseline, current, result, registration, deadline_ns):
+    from . import local_refine_impact as impact
+    records = {"before": baseline, "preview": current}
+    if baseline["camera"] != current["camera"] or registration is None:
+        raise ValueError("local_refine_impact_requires_same_registered_camera_and_region")
+    if perf_counter_ns() >= deadline_ns:
+        raise ValueError("local_refine_impact_deadline")
+    decoded = {}
+    for name, record in records.items():
+        pinned = image_pin(Path(record["path"]))
+        if any(record[k] != v for k, v in pinned.items()):
+            raise ValueError("local_refine_visual_cached_pixels_changed")
+        item = record.get("impact_geometry", {})
+        if item.get("status") != "available":
+            result["impact"] = {"status": "unresolved", "reason": item.get("reason", "native_render_support_missing")}
+            return result
+        path = Path(item["path"]).resolve(strict=True)
+        if not path.is_relative_to(prepared["root"]) or _file_pin(path) != item["pin"]:
+            raise ValueError("local_refine_impact_native_geometry_pin_changed")
+        digest = result["base_geometry_sha256" if name == "before" else "evaluated_geometry_sha256"]
+        decoded[name] = impact.load_snapshot(path, digest)
+    key = _stamp([record["sha256"] for record in records.values()] + [x["impact_geometry"]["pin"] for x in records.values()])
+    cached = prepared.setdefault("impact_cache", {}).get(key)
+    reused = cached is not None
+    if cached is None:
+        facts = impact.inspect(decoded["before"], decoded["preview"], config, registration, deadline_ns)
+        plots = {}
+        if facts["status"] == "review_visible_region":
+            folder = prepared["root"] / uuid4().hex
+            folder.mkdir()
+            crop = facts["window"]["crop_xyxy"]
+            for name, record in records.items():
+                path = folder / ("impact_" + name + ".png")
+                begin = perf_counter_ns()
+                _crop(Path(record["path"]), path, crop, config["size"])
+                plots[name] = dict(image_pin(path), camera={**record["camera"], "crop": crop},
+                                   source_image=record["source_image"], render_ns=0,
+                                   crop_ns=perf_counter_ns()-begin)
+            facts.update(portrait_coordinate_origin="top_left", original_pixels_resampled=False,
+                         placement_view="portrait", same_camera_before_and_current=True)
+        elif facts["status"] == "zero_source_displacement":
+            a, b = (records[x] for x in ("before", "preview"))
+            exact = a["sha256"] == b["sha256"] or np.array_equal(
+                impact.original_pixels(a["path"], config["size"]), impact.original_pixels(b["path"], config["size"]))
+            facts.update(portrait_rgb_exact=exact,
+                         appearance="identical_pixels" if exact else "pixels_differ_without_native_point_motion")
+        cached = (facts, plots)
+        prepared["impact_cache"][key] = cached
+    start = perf_counter_ns()
+    facts, plots = cached
+    for name, row in plots.items():
+        if any(row[k] != v for k, v in image_pin(Path(row["path"])).items()):
+            raise ValueError("local_refine_impact_cached_pixels_changed")
+        digest = result["base_geometry_sha256" if name == "before" else "evaluated_geometry_sha256"]
+        result["images"].append(dict(row, role="impact_" + name, view="impact", state=name,
+                                     evaluated_geometry_sha256=digest, preview_ref=result["preview_ref"]))
+    result["impact"] = facts
+    result["impact_work"] = {"reused_geometry_and_crops": reused, "validated_crop_ns": perf_counter_ns()-start}
+    return result
+
+
+def _response(prepared, config, cache, roles, preview_ref, view_set, initial, appearance, geometry_sha, signal,
+              registration, deadline_ns):
     images = []
     for role in roles:
         for state, record, digest in (("before", prepared["baseline"][role], prepared["base_geometry"]),
@@ -549,14 +618,20 @@ def _response(prepared, config, cache, roles, preview_ref, view_set, initial, ap
             current = image_pin(Path(record["path"]))
             if any(record[k] != v for k,v in current.items()):
                 raise ValueError("local_refine_visual_cached_pixels_changed")
-            images.append(dict(record, role=role + "_" + state, view=role, state=state,
+            public = {key: value for key, value in record.items() if key != "impact_geometry"}
+            images.append(dict(public, role=role + "_" + state, view=role, state=state,
                                evaluated_geometry_sha256=digest, preview_ref=preview_ref))
-    return {"status": "preview_view", "preview_ref": preview_ref, "scope_ref": prepared["scope"],
+    result = {"status": "preview_view", "preview_ref": preview_ref, "scope_ref": prepared["scope"],
             "view_set": view_set, "initial_view": initial, "base_geometry_sha256": prepared["base_geometry"],
             "evaluated_geometry_sha256": geometry_sha, "render_appearance_sha256": appearance,
             "base_render_state_sha256": prepared["baseline_signal"], "preview_render_state_sha256": signal,
             "camera_registration_sha256": prepared["signature"], "images": images,
             "side_guide": config.get("sides", {"orientation": "Use screen-left and screen-right as shown."})}
+    if view_set == "impact":
+        result.update(status="impact_view", images=[])
+        return _impact_response(prepared, config, prepared["baseline"]["portrait"], cache["portrait"],
+                                result, registration, deadline_ns)
+    return result
 
 
 def _archive_context(spec, source, obj, mesh, current_file):
@@ -575,7 +650,7 @@ def _archive_context(spec, source, obj, mesh, current_file):
 
 def archive_receipt(spec, prepared, source, obj, mesh, current_file):
     _, _, _, _, _, pins, identity = _archive_context(spec, source, obj, mesh, current_file)
-    if prepared["identity"] != identity:
+    if prepared["identity"] != identity or prepared["session_id"] != spec["session_id"]:
         raise ValueError("local_refine_visual_saved_review_state_changed")
     return {"status": "saved_draft_identity_verified", "read_only": True,
             "scope_ref": prepared["scope"], "before_sha256": pins["before"]["sha256"],
@@ -589,15 +664,16 @@ def archive_view(spec, state, source, obj, mesh, current_file):
         spec, source, obj, mesh, current_file)
     prepared = state.get("archive_visual")
     if prepared is None:
-        prepared = {"scope": "saved-review:" + identity, "signature": _camera_signature(config),
+        prepared = {"scope": "saved-review:" + uuid4().hex, "signature": _camera_signature(config),
+                    "session_id": spec["session_id"],
                     "identity": identity, "root": _visual_root(spec["output_root"]), "viewed": False,
                     "baseline": {}, "preview": {}}
         state["archive_visual"] = prepared
-    elif prepared["identity"] != identity:
+    elif prepared["identity"] != identity or prepared["session_id"] != spec["session_id"]:
         raise ValueError("local_refine_visual_saved_review_state_changed")
     initial = not prepared["viewed"]
     view_set = _resolved_view_set(config, spec.get("view_set"), initial)
-    roles = VIEW_SETS[view_set]
+    roles = PORTRAIT if view_set == "impact" else VIEW_SETS[view_set]
     workers = {}
     for name, key in (("before", "baseline"), ("preview", "preview")):
         cache = prepared[key]
@@ -615,12 +691,12 @@ def archive_view(spec, state, source, obj, mesh, current_file):
             prepared["base_geometry"] = facts["geometry_sha256"]
             prepared["baseline_signal"] = _stamp([appearance, prepared["base_geometry"]])
     result = _response(prepared, config, prepared["preview"], roles, spec["preview_ref"], view_set,
-                       initial, appearance, mesh.geometry(), signal)
+                       initial, appearance, mesh.geometry(), signal, spec["registration"], spec["deadline_ns"])
     basis_renders = len(workers.get("before", {}).get("new_roles", []))
     preview_renders = len(workers.get("preview", {}).get("new_roles", []))
     result["work"] = {"baseline_renders_this_request": basis_renders,
                       "preview_renders_this_request": preview_renders,
-                      "image_reuses": len(result["images"]) - basis_renders - preview_renders,
+                      "image_reuses": 2 * len(roles) - basis_renders - preview_renders,
                       "wall_ns": perf_counter_ns() - began, "workers": workers}
     result["saved_state"] = {"before_sha256": pins["before"]["sha256"],
                              "preview_sha256": pins["preview"]["sha256"], "review_only": True}

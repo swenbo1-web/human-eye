@@ -22,6 +22,7 @@ import numpy as np
 from . import local_refine_contact as contact
 from . import local_refine_visual as visual
 from .local_refine_dent import solve_dent
+from .local_refine_measure import compensate as compensate_target
 from .local_refine_measure import measure as measure_target
 
 
@@ -210,27 +211,26 @@ def mask(ids, count, reason):
     return result
 
 
-def registration(mesh, obj, proof, region, capture):
+def registered_surface(mesh, obj, proof):
     scene = bpy.context.scene
     metres = float(scene.unit_settings.scale_length)
     require(metres > 0 and metres == proof["units_m"] and
             [scene.frame_current, scene.frame_subframe] == proof["frame"],
             "local_refine_registered_frame_or_unit_changed")
     face = proof["source_triangle"]
-    require(type(face) is int and 0 <= face < len(mesh.faces) and region["source_triangle_indices"] == [face]
-            and capture["faces"][face] == mesh.faces[face].tolist() == proof["source_vertices"]
+    require(type(face) is int and 0 <= face < len(mesh.faces)
+            and mesh.faces[face].tolist() == proof["source_vertices"]
             and mesh.loops[face].tolist() == proof["source_corner_loops"]
             and int(mesh.polygons[face]) == proof["source_polygon"], "local_refine_approved_source_face_mismatch")
     world = mesh.world
-    captured = np.asarray(capture["vertices"], dtype=np.float64)
-    require(captured.shape == world.shape and np.max(np.abs(captured-world*metres)) <= POSITION_TOLERANCE_M
-            and np.array_equal(np.asarray(capture["faces"]), mesh.faces), "local_refine_captured_control_mapping_unproven")
     weights = vector(proof["barycentric"])
     anchor = vector(proof["point_world"])
     require(weights.min() >= -1e-5 and abs(weights.sum()-1) <= 1e-5
             and np.linalg.norm(weights @ world[mesh.faces[face]] - anchor) * metres <= POSITION_TOLERANCE_M,
             "local_refine_approved_anchor_no_longer_on_source_face")
-    ray = proof["visibility_ray"]
+    ray = proof.get("visibility_ray")
+    require(type(ray) is dict and {"origin_world", "direction_world", "max_distance_world"} <= ray.keys(),
+            "local_refine_registered_visibility_ray_required")
     hit, location, normal, polygon, hit_obj, _ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(),
                     Vector(vector(ray["origin_world"])), Vector(unit(ray["direction_world"])),
                     distance=float(ray["max_distance_world"]))
@@ -249,6 +249,19 @@ def registration(mesh, obj, proof, region, capture):
             and not np.any(eligible & (hard["lower_lid"] | hard["contralateral_eye"])),
             "local_refine_transition_touches_hard_protection")
     return anchor, outward, eligible, hard, metres, radius
+
+
+def registration(mesh, obj, proof, region, capture):
+    approved = registered_surface(mesh, obj, proof)
+    face = proof["source_triangle"]
+    require(region["source_triangle_indices"] == [face] and capture["faces"][face] == proof["source_vertices"],
+            "local_refine_approved_source_face_mismatch")
+    metres = approved[-2]
+    world = mesh.world
+    captured = np.asarray(capture["vertices"], dtype=np.float64)
+    require(captured.shape == world.shape and np.max(np.abs(captured-world*metres)) <= POSITION_TOLERANCE_M
+            and np.array_equal(np.asarray(capture["faces"]), mesh.faces), "local_refine_captured_control_mapping_unproven")
+    return approved
 
 
 def distances(graph, start, limit):
@@ -330,7 +343,7 @@ def start_scope(spec, host, state):
     prior = state["scope"]
     require(prior is None or (prior["active"] is None and prior["session"] == spec["session_id"]),
             "local_refine_scope_in_use")
-    require(spec["layer"] == "shape_key" and spec["goal"] in ("lift_dent", "repair_dent"),
+    require(spec["layer"] == "shape_key" and spec["goal"] in ("lift_dent", "repair_dent", "repair_measured"),
             "local_refine_geometry_intent_on_registered_shape_key_required")
     current, _ = isolated_file(spec)
     require(file_hash(current) == spec["expected_input_sha256"], "local_refine_input_file_changed")
@@ -408,11 +421,17 @@ def owned_key_live(scope, obj):
 
 
 def preview(spec, scope, obj):
+    if (limits := spec.get("trial_limits")) is not None:
+        require(spec["strength"] in limits["strengths"], "local_refine_trial_strength_outside_authorized_limits")
+        attempts = scope.get("bounded_trial_attempts", 0)
+        require(attempts < limits["attempts"], "local_refine_trial_attempt_limit_reached")
     require(spec["scope_ref"] == scope["ref"] and spec["edit"] == scope["goal"]
             and spec.get("direction", "surface_outward") == "surface_outward"
             and spec["strength"] in STRENGTH_FRACTIONS,
             "local_refine_preview_scope_or_intent_invalid")
     verify_unchanged_context(scope, obj, spec)
+    if limits is not None:
+        scope["bounded_trial_attempts"] = attempts + 1
     original = scope["original"]
     weights, radius, metres = scope["weights"], scope["radius"], scope["metres"]
     fraction = STRENGTH_FRACTIONS[spec["strength"]]
@@ -422,6 +441,14 @@ def preview(spec, scope, obj):
         delta, estimate = solve_dent(original.world, scope["anchor"], scope["direction"], scope["eligible"],
                                     weights, scope["edges"], scope["lengths"], radius, metres,
                                     fraction, faces=original.faces)
+    elif spec["edit"] == "repair_measured":
+        delta, estimate = compensate_target(spec.get("measurement"), spec["registration"], original,
+                                            obj.name, obj.data.name, scope["keys"], original.geometry(),
+                                            weights, scope["edges"], scope["lengths"], amount, MAX_SLOPE,
+                                            POSITION_TOLERANCE_M)
+    else:
+        delta = weights[:, None] * scope["direction"] * (amount/metres)
+    if estimate is not None:
         guard_deadline(spec)
         if estimate["status"] in {"unchanged", "insufficient_evidence"}:
             return {"status": "no_repair", "reason": estimate["reason"], "scope_ref": scope["ref"],
@@ -431,8 +458,6 @@ def preview(spec, scope, obj):
                 and np.isfinite(delta).all() and not np.any(delta[weights == 0])
                 and np.linalg.norm(delta, axis=1).max() * metres <= amount + 1e-10,
                 "local_refine_estimated_displacement_outside_bound")
-    else:
-        delta = weights[:, None] * scope["direction"] * (amount/metres)
     i, j = scope["edges"].T
     maximum = float(np.max(np.linalg.norm(delta[i]-delta[j], axis=1)*metres / np.maximum(scope["lengths"], 1e-12)))
     require(maximum <= MAX_SLOPE, "local_refine_slope_limit_reduce_strength")
@@ -471,13 +496,20 @@ def preview(spec, scope, obj):
     try:
         mutation_update(scope, obj, write)
         after = mesh_read(obj)
-        distance = np.linalg.norm(after.world-original.world, axis=1)*metres
+        actual_delta = after.world-original.world
+        distance = np.linalg.norm(actual_delta, axis=1)*metres
         moved = np.any(after.points != original.points, axis=1)
-        shadow = np.linalg.norm(after.world-original.world-delta, axis=1)*metres
+        shadow = np.linalg.norm(actual_delta-delta, axis=1)*metres
         require(np.any(distance > 4e-7) and not moved[~(weights > 0)].any()
                 and shadow.max() <= POSITION_TOLERANCE_M and np.array_equal(after.base, original.base)
                 and np.array_equal(after.authored, original.authored),
                 "local_refine_actual_evaluated_displacement_or_authored_source_failed")
+        if spec["edit"] == "repair_measured":
+            actual_slope = float(np.max(np.linalg.norm(actual_delta[i]-actual_delta[j], axis=1) * metres
+                                        / np.maximum(scope["lengths"], 1e-12)))
+            require(actual_slope <= MAX_SLOPE and distance.max() <= amount,
+                    "local_refine_measured_native_rounding_outside_actual_bound")
+            estimate.update(actual_max_edge_gradient=actual_slope)
     except Exception:
         def rollback():
             if key is not None and old_key is None:
@@ -514,7 +546,7 @@ def view_preview(spec, scope, obj):
     live = verify_unchanged_context(scope, obj, spec)
     result = visual.preview_view(scope["visual"], spec["visual"], bpy.context.scene, obj,
                                  spec["preview_ref"], live.geometry(), spec.get("view_set"),
-                                 spec["deadline_ns"])
+                                 spec["deadline_ns"], registration=spec["registration"])
     verify_unchanged_context(scope, obj, spec)
     return result
 
@@ -653,9 +685,7 @@ def commit(state, spec, path, receipt, original):
     return result
 
 
-def saved_review(spec, state, original):
-    require(spec["preview_ref"] == "current" and spec.get("visual") is not None,
-            "local_refine_saved_review_is_read_only")
+def archive_subject(spec):
     scene = bpy.context.scene
     registration = spec["registration"]
     obj = scene.objects.get(registration["object_name"])
@@ -663,7 +693,13 @@ def saved_review(spec, state, original):
             and [scene.frame_current, scene.frame_subframe] == registration["frame"]
             and float(scene.unit_settings.scale_length) == registration["units_m"],
             "local_refine_saved_review_native_pose_not_verified")
-    live = mesh_read(obj)
+    return scene, obj, mesh_read(obj)
+
+
+def saved_review(spec, state, original):
+    require(spec["preview_ref"] == "current" and spec.get("visual") is not None,
+            "local_refine_saved_review_is_read_only")
+    scene, obj, live = archive_subject(spec)
     if spec["op"] == "view_preview":
         return visual.archive_view(spec, state, scene, obj, live, original)
     prepared = state.get("archive_visual")
@@ -695,7 +731,29 @@ def measure_pose(spec, obj, live):
     return result
 
 
+def measure_archive(spec, original):
+    prepared = bpy.app.driver_namespace.get(STORE, {}).get("archive_visual")
+    require(prepared is not None and prepared["viewed"] and spec["scope_ref"] == prepared["scope"],
+            "local_refine_saved_review_scope_expired_open_current_view")
+    scene, obj, live = archive_subject(spec)
+    checked = visual.archive_receipt(spec, prepared, scene, obj, live, original)
+    proof = spec["registration"]
+    binding = {"scope_ref": spec["scope_ref"], "preview_ref": spec["preview_ref"], "read_only": True,
+               "evaluated_geometry_sha256": checked["evaluated_geometry_sha256"],
+               "file_sha256": checked["preview_sha256"], "writes": 0,
+               "source": {"object": obj.name, "frame": proof["frame"], "source_polygon": proof["source_polygon"],
+                          "source_triangle": proof["source_triangle"], "units_m": proof["units_m"]}}
+    try:
+        registered_surface(live, obj, proof)
+    except RefineRefused as reason:
+        return {**binding, "status": "target_depth_unknown", "reason": str(reason),
+                "target_depth_mm": None, "coverage_known": 0}
+    return {**measure_pose(spec, obj, live), **binding}
+
+
 def measure_live(spec, host, original):
+    if spec.get("review_file") is not None and "scope_ref" in spec:
+        return measure_archive(spec, original)
     if "region_ref" not in spec:
         scope, obj = bound_scope(bpy.app.driver_namespace.get(STORE, {"scope": None}), spec)
         require(scope["ref"] == spec["scope_ref"], "local_refine_unknown_scope")

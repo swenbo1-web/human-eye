@@ -28,11 +28,11 @@ _FIELDS = {
 }
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
-_EDIT_INTENTS = ("repair_dent", "lift_dent")
+_EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
 _VIEW_LIMIT = 3 * 1024 * 1024
 _VIEW_TOTAL_LIMIT = 14 * 1024 * 1024
 _VIEW_SETS = {"detail": ("front", "target_angle"), "portrait": ("portrait",),
-              "complete": ("front", "target_angle", "portrait")}
+              "complete": ("front", "target_angle", "portrait"), "impact": ("impact",)}
 _ARCHIVE_OPERATIONS = {"view_preview", "review", "measure"}
 
 TOOL_SCHEMA = {
@@ -42,7 +42,9 @@ TOOL_SCHEMA = {
         "with scene_observe first. To repair a geometric dent, bind the current full region_ref, evidence, "
         "and registered protection names with goal=repair_dent. Preview edit=repair_dent with strength=light. "
         "The plugin estimates the local surface from connected surrounding skin and may keep the original if "
-        "the evidence is insufficient. lift_dent with direction=surface_outward is also available for a fixed lift. "
+        "the evidence is insufficient. With an authorized corresponding reference, use goal and edit "
+        "repair_measured to preview bounded corrections of known remaining dents. "
+        "lift_dent with direction=surface_outward is also available for a fixed lift. "
         "Review the exact preview. If needed try subtle on the same scope "
         "from the original geometry or revert that preview. Commit only after the exact review has passed, "
         "with a stable operation_id and delivery=save_copy_and_reopen. Keep the surface or request a clearer "
@@ -65,7 +67,8 @@ TOOL_SCHEMA = {
             "delivery": {"const": "save_copy_and_reopen"},
             "measurement_detail": {"enum": ["summary", "points"], "default": "summary"},
             "view_set": {"enum": list(_VIEW_SETS), "description": (
-                "Choose detail for front and oblique local crops, portrait for the full face, or complete for both. "
+                "Choose detail for front and oblique local crops, portrait for the full face, complete for both, "
+                "or impact to inspect where visible geometry moved since before this draft. "
                 "Omit for this session's initial view.")},
         },
     },
@@ -83,7 +86,7 @@ class LocalRefinement:
     def __init__(self, service, settings):
         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
         if (not service.production_mode or type(settings) is not dict
-                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement"}):
+                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -105,6 +108,16 @@ class LocalRefinement:
             raise ValueError("local_refine_approved_native_registration_required")
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
+        if "trial_limits" in settings:
+            limits = settings["trial_limits"]
+            if (type(limits) is not dict or set(limits) != {"strengths", "attempts"}
+                    or type(limits["strengths"]) is not list or not limits["strengths"]
+                    or any(s not in ("subtle", "light", "moderate") for s in limits["strengths"])
+                    or len(set(limits["strengths"])) != len(limits["strengths"])
+                    or type(limits["attempts"]) is not int or not 1 <= limits["attempts"] <= 3
+                    or "review_file" in settings):
+                raise ValueError("local_refine_trial_limits_invalid")
+            self.spec["trial_limits"] = deepcopy(limits)
         from .local_refine_measure import settings as measurement_settings
         self.measurement = None
         if "measurement" in settings:
@@ -172,8 +185,9 @@ class LocalRefinement:
                 "View the configured saved draft against its original. Start with view_preview and preview_ref=current. "
                 "Omit view_set for the initial comparison. Request portrait for the full face, detail for front and "
                 "oblique local crops, or complete for both. Report what is visible and whether to keep the draft, "
-                "try a weaker repair, or discard it. Review checks the identity of this saved draft. "
-                "This is a read-only review."
+                "try a weaker repair, or discard it. Follow the measure and impact requests returned by view_preview "
+                "to measure the same draft or see the original crop where its geometry changed. Review checks the "
+                "identity of the saved draft and takes preview_ref=current without a scope_ref. This is read-only."
             )
         tool["description"] += (" Measure without writing with a fresh observed region_ref, or a bound "
             "scope_ref and its current preview_ref. Returns target depth only when an authorized corresponding "
@@ -183,7 +197,10 @@ class LocalRefinement:
         return tool
 
     def image_content(self, value, args):
-        if args["op"] != "view_preview" or value["status"] != "preview_view":
+        if args["op"] != "view_preview":
+            return value, []
+        valid_status = "impact_view" if args.get("view_set") == "impact" else "preview_view"
+        if value["status"] != valid_status:
             return value, []
         rows = value["images"]
         view_set = args.get("view_set")
@@ -191,6 +208,8 @@ class LocalRefinement:
             view_set = self.visual.get("first_view_set", "detail") if value["initial_view"] is True else "detail"
         views = _VIEW_SETS[view_set]
         roles = [(view, state) for view in views for state in ("before", "preview")]
+        if view_set == "impact" and rows == []:
+            roles = []
         if (value["preview_ref"] != args["preview_ref"] or value["view_set"] != view_set
                 or type(rows) is not list or [(r["view"], r["state"]) for r in rows] != roles):
             raise ValueError("local_refine_current_preview_visual_roles_unverified")
@@ -200,9 +219,16 @@ class LocalRefinement:
                     or any(row["role"] != row["view"] + "_" + row["state"]
                            or row["preview_ref"] != args["preview_ref"] for row in (before, preview))):
                 raise ValueError("local_refine_preview_comparison_binding_mismatch")
-        root = self.visual_root.resolve(strict=True)
-        if root != self.visual_root or not root.is_dir():
-            raise ValueError("local_refine_visual_root_identity_changed")
+        hints = {"review": {"op": "review", "session_id": self.session_id, "preview_ref": value["preview_ref"]},
+                 "measure": {"op": "measure", "session_id": self.session_id, "scope_ref": value["scope_ref"],
+                             "preview_ref": value["preview_ref"]}}
+        if view_set != "impact":
+            hints["view_impact"] = {"op": "view_preview", "session_id": self.session_id,
+                                    "preview_ref": value["preview_ref"], "view_set": "impact"}
+        if rows:
+            root = self.visual_root.resolve(strict=True)
+            if root != self.visual_root or not root.is_dir():
+                raise ValueError("local_refine_visual_root_identity_changed")
         blocks, metadata = [], []
         total_bytes = 0
         for row in rows:
@@ -223,16 +249,16 @@ class LocalRefinement:
             public["native_full_render"] = {key: source_image[key] for key in ("sha256", "bytes", "width", "height")}
             metadata.append({**public, "content_index": len(blocks) + 1})
             blocks.append({"type":"image", "mimeType":"image/png", "data":b64encode(data).decode("ascii")})
-        return {**value, "images":metadata}, blocks
+        return {**value, "images": metadata, "next_requests": hints}, blocks
 
     def _request(self, args, default_session):
         if type(args) is not dict or type(args.get("op")) is not str or args["op"] not in _FIELDS:
             raise ValueError("local_refine_choose_an_operation_from_the_tool_schema")
         op = args["op"]
-        if self.review_file is not None and (op not in _ARCHIVE_OPERATIONS
-                or (op in {"view_preview", "review"} and args.get("preview_ref") != "current")
-                or (op == "measure" and "region_ref" not in args)):
+        if self.review_file is not None and op not in _ARCHIVE_OPERATIONS:
             raise ValueError("local_refine_saved_review_is_read_only")
+        if self.review_file is not None and op in {"view_preview", "review"} and args.get("preview_ref") != "current":
+            raise ValueError("local_refine_saved_review_use_preview_ref_current")
         fields = set(args) - {"op", "session_id"}
         if not _FIELDS[op] <= fields or fields - _FIELDS[op] - _OPTIONAL_FIELDS.get(op, set()):
             raise ValueError("local_refine_operation_arguments_invalid")
@@ -259,6 +285,9 @@ class LocalRefinement:
             if (selectors not in ({"region_ref"}, {"scope_ref"}, {"scope_ref", "preview_ref"}, {"operation_id"})
                     or args.get("measurement_detail", "summary") not in {"summary", "points"}):
                 raise ValueError("local_refine_measurement_choose_current_region_scope_or_saved_operation")
+            if self.review_file is not None and selectors != {"region_ref"} and (
+                    selectors != {"scope_ref", "preview_ref"} or args["preview_ref"] != "current"):
+                raise ValueError("local_refine_saved_review_measure_with_scope_and_preview_from_view_preview")
             if "region_ref" in selectors and type(args["region_ref"]) is not dict:
                 raise ValueError("local_refine_current_region_reference_required")
             if "operation_id" in selectors and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])

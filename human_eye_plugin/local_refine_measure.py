@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from hashlib import file_digest, sha256
+from heapq import heapify, heappop, heappush
 import json
 from pathlib import Path
 import re
@@ -198,6 +199,13 @@ def _statistics(mask, known, signed, lateral, tolerance, points, scale, area):
 def measure(config, proof, live, object_name, mesh_name, pose, geometry_sha, *, detail=False,
             current_estimate=None):
     """Compare the same native sample positions without editing either evaluated mesh."""
+    response, _ = _measure_samples(config, proof, live, object_name, mesh_name, pose, geometry_sha,
+                                   detail=detail, current_estimate=current_estimate)
+    return response
+
+
+def _measure_samples(config, proof, live, object_name, mesh_name, pose, geometry_sha, *, detail=False,
+                     current_estimate=None):
     estimate = ({} if current_estimate is None else {
         "current_ring_estimate": {"basis": "current_mesh_only_not_a_qualified_target", **current_estimate}
     })
@@ -209,7 +217,7 @@ def measure(config, proof, live, object_name, mesh_name, pose, geometry_sha, *, 
 
     def unknown(reason):
         return {**prefix, "status": "target_depth_unknown", "reason": reason,
-                "target_depth_mm": None, "coverage_known": 0}
+                "target_depth_mm": None, "coverage_known": 0}, None
 
     if not config or config["reference"] is None:
         return unknown("no_authorized_corresponding_reference")
@@ -298,4 +306,69 @@ def measure(config, proof, live, object_name, mesh_name, pose, geometry_sha, *, 
                                     else "overshoot" if signed[i] < -threshold else "within_tolerance")}
                 for i in rows
             ]
-    return response
+    return response, (writable, known, signed, outward)
+
+
+def _bounded_change(ceiling, edges, lengths, maximum_gradient, coordinate_reserve_m):
+    """Find the greatest pointwise permitted lift with the original edge bound."""
+    lift = ceiling.copy()
+    active = np.flatnonzero(ceiling > 0)
+    graph = {int(i): [] for i in active}
+    # Each endpoint may differ from its float64 proposal by the existing native position tolerance.
+    bounds = np.maximum(0., np.maximum(lengths, 1e-12) * maximum_gradient - 2 * coordinate_reserve_m)
+    for (i, j), limit in zip(edges, bounds, strict=True):
+        if i in graph and j in graph:
+            graph[i].append((j, limit))
+            graph[j].append((i, limit))
+        elif i in graph:
+            lift[i] = min(lift[i], limit)
+        elif j in graph:
+            lift[j] = min(lift[j], limit)
+    pending = [(lift[i], i) for i in graph]
+    heapify(pending)
+    while pending:
+        current, i = heappop(pending)
+        if current != lift[i]:
+            continue
+        for j, limit in graph[i]:
+            proposed = current + limit
+            if proposed < lift[j]:
+                lift[j] = proposed
+                heappush(pending, (proposed, j))
+    return lift
+
+
+def compensate(config, proof, live, object_name, mesh_name, pose, geometry_sha, brush_weights, edges,
+               edge_lengths_m, cap_m, maximum_gradient, coordinate_reserve_m):
+    """Propose a bounded axial lift from the approved baseline and registered reference."""
+    measured, samples = _measure_samples(config, proof, live, object_name, mesh_name, pose, geometry_sha)
+    method = "bounded_axial_residual"
+    if measured["status"] != "measured" or samples is None:
+        return None, {"status": "insufficient_evidence", "reason": measured.get("reason", "no_comparable_points"),
+                      "method": method, "measurement": measured}
+    writable, known, residual_mm, outward = samples
+    threshold = measured["classification_threshold_mm"]
+    support = (brush_weights > 0) & writable
+    considered = support & known
+    actionable = considered & (residual_mm > threshold)
+    detail = {"method": method, "slope_limit": maximum_gradient, "strength_cap_mm": 1000 * cap_m,
+              "coordinate_rounding_reserve_mm": coordinate_reserve_m * 1000,
+              "registered_brush_vertices": int((brush_weights > 0).sum()),
+              "known_writable_vertices": int(considered.sum()),
+              "unknown_writable_vertices": int((support & ~known).sum()),
+              "unwritable_brush_vertices": int(((brush_weights > 0) & ~writable).sum()),
+              "within_tolerance_vertices": int((considered & (abs(residual_mm) <= threshold)).sum()),
+              "already_overfilled_vertices": int((considered & (residual_mm < -threshold)).sum()),
+              "remaining_dent_vertices": int(actionable.sum()), "measurement": measured}
+    if not actionable.any():
+        return None, {**detail, "status": "unchanged", "reason": "no_known_writable_outward_deficit"}
+    gap_guard_mm = measured["evidence_error_mm"] + measured["native_alignment_guard_mm"]
+    ceiling = np.zeros(len(known))
+    safe_cap_m = max(0., cap_m - coordinate_reserve_m)
+    ceiling[actionable] = np.minimum((residual_mm[actionable] - gap_guard_mm) / 1000, safe_cap_m)
+    lift_m = _bounded_change(ceiling, edges, edge_lengths_m, maximum_gradient, coordinate_reserve_m)
+    detail.update(gradient_limited_vertices=int(np.count_nonzero(lift_m < ceiling)),
+                  capped_vertices=int(np.count_nonzero(actionable & (ceiling >= safe_cap_m))))
+    if not lift_m.any():
+        return None, {**detail, "status": "unchanged", "reason": "no_motion_within_transition_constraints"}
+    return lift_m[:, None] * outward / proof["units_m"], {**detail, "status": "proposed"}
