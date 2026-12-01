@@ -133,7 +133,8 @@ def evaluate(world, triangles, polygon_by_triangle, cameras, depths, normals, *,
         if not np.isclose(view.step,height/HEIGHT_PIXELS,rtol=1e-6,atol=0):
             raise ValueError("current_geometry_and_registered_contour_scale_differ")
         alignments[angle]=np.abs(n @ view.back)
-    raw = scan(depths,alignments,cameras,height,profile=profile)
+    nomination = {}
+    raw = scan(depths, alignments, cameras, height, profile=profile, diagnostics=nomination)
     subject = Surface(world,triangles)
     tolerance = max(1e-7, height*2e-5)
 
@@ -157,9 +158,11 @@ def evaluate(world, triangles, polygon_by_triangle, cameras, depths, normals, *,
                 "triangle":tri,"polygon":int(polygons[tri]),"vertices":triangles[tri].tolist(),
                 "barycentric":bary,"camera_ray_distance_world":distance}
 
-    return {"profile":profile,"source_scope":"asserted_isolated_source" if isolated_source else "supplied_full_scene",
-            "registered_views":{str(k):v.public() for k,v in cameras.items()},
-            "raw_nominations":raw,**select(raw,cameras,height,verify,world=world,triangles=triangles)}
+    result = select(raw, cameras, height, verify, world=world, triangles=triangles)
+    result["_local_peak_work"].update(nomination)
+    return {"profile": profile, "source_scope": "asserted_isolated_source" if isolated_source else "supplied_full_scene",
+            "registered_views": {str(k): v.public() for k, v in cameras.items()},
+            "raw_nominations": raw, **result}
 
 
 def main():

@@ -259,7 +259,8 @@ def observe(host, rank, deadline_ns, evidence_ref):
     raster_done = perf_counter_ns()
     depth = {yaw: sample[0] for yaw, sample in samples.items()}
     alignment = {yaw: sample[1] for yaw, sample in samples.items()}
-    candidates = rank.scan(depth, alignment, cameras, height)
+    nomination = {}
+    candidates = rank.scan(depth, alignment, cameras, height, diagnostics=nomination, checkpoint=checkpoint)
     scoring_done = perf_counter_ns()
     accuracy = max(height * 2e-5, 1e-7)
 
@@ -288,6 +289,8 @@ def observe(host, rank, deadline_ns, evidence_ref):
             'visibility_unknown_regions': selection['unresolved'][:10],
             '_priority_order': selection['_priority_order'],
             '_surface_support_work': selection['_surface_support_work'],
+            '_local_peak_work': {**nomination, **selection['_local_peak_work']},
+            '_local_peak_order': selection['_local_peak_order'],
             'interpretation': 'Visible current-surface review suggestions; design intent is unestablished.',
             'work': {'source_vertices': len(world), 'source_triangles': len(faces),
                      'visible_meshes_considered': len(visible), 'source_and_camera_ns': source_done - started,

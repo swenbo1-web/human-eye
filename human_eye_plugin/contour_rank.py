@@ -17,6 +17,8 @@ MAX_DETAILS = 12
 MAX_PUBLIC_REGIONS = 4
 MAX_VERIFICATION_TRIALS = 48
 MAX_RAW_REGIONS_PER_VIEW = 18
+LOCAL_PEAK_VERIFICATION_RESERVE = 8
+LOCAL_PEAK_VIEW_RESERVE = 2
 MIN_SUPPORTED_GRID_ROWS = 4
 MIN_SUPPORTED_PATCH_POINTS = 8
 MIN_LOCAL_SILHOUETTE = .006
@@ -146,7 +148,69 @@ def raw_silhouette(depth, peer, view, h, widths=(12, 14)):
     return dims
 
 
-def raw_depth(depth, peer, normal_alignment, view, h):
+_NEIGHBORS_8 = ((-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (1, 1), (-1, 1), (1, -1))
+_LOCAL_PEAK = "local_peak"
+_ORDINARY = "ordinary"
+_MIN_PEAK_PROMINENCE = .10 * (.55 * MIN_LOCAL_DEPTH_BOWL + .72 * MIN_LOCAL_DEPTH_MIRROR)
+
+
+def _extent(points):
+    rows, columns = zip(*points)
+    return min(columns), min(rows), max(columns) + 1, max(rows) + 1
+
+
+def _local_extent(extent, shape):
+    left, top, right, bottom = extent
+    width, height = right - left - 1, bottom - top - 1
+    return 2 <= width <= .30 * shape[1] and 2 <= height <= .18 * shape[0]
+
+
+def _recess_proposal(members, weight, bowl, local_mirror, *, source=_ORDINARY):
+    order = sorted(members, key=lambda point: (-weight[point], point))
+    y, x = order[0]
+    return {"kind": "local_recess_of_visible_surface", "row": int(y), "column": int(x),
+            "score": float(weight[y, x] + .00024 * min(32, len(members))),
+            "extent_px": list(map(int, _extent(members))),
+            "sign": "behind_wider_local_surface", "amount_world": float(bowl[y, x]),
+            "mirror_local_contrast_world": float(local_mirror[y, x]),
+            "support_pixels": len(members), "grid_samples": [[int(r), int(c)] for r, c in order[:11]],
+            **({"_nomination_source": _LOCAL_PEAK} if source == _LOCAL_PEAK else {})}
+
+
+def _compact_peak(members, weight):
+    """Extract one connected upper-half core of an oversized response."""
+    cells = {point: float(weight[point]) for point in members}
+    seed = min(cells, key=lambda point: (-cells[point], point))
+    high, low = cells[seed], min(cells.values())
+    prominence = high - low
+    scratch = getsizeof(cells) + len(cells) * getsizeof(high)
+    if prominence < _MIN_PEAK_PROMINENCE:
+        return None, "low_prominence", prominence, scratch
+    cutoff = low + prominence * .5
+    core = [seed]
+    unseen = {point for point, value in cells.items() if value >= cutoff}
+    unseen.remove(seed)
+    for y, x in core:
+        for dy, dx in _NEIGHBORS_8:
+            neighbor = (y + dy, x + dx)
+            if neighbor in unseen:
+                unseen.remove(neighbor)
+                core.append(neighbor)
+    # A single regional maximum is supported by the whole connected crest.
+    # Disconnected tied crests have no stable single representative.
+    scratch += getsizeof(unseen) + getsizeof(core)
+    tie = high - 32 * np.spacing(max(1., abs(high)))
+    if any(cells[point] >= tie for point in unseen):
+        return None, "ambiguous_equal_peaks", prominence, scratch
+    if len(core) < MIN_SUPPORTED_PATCH_POINTS:
+        return None, "insufficient_core", prominence, scratch
+    if not _local_extent(_extent(core), weight.shape):
+        return None, "oversized_or_thin_core", prominence, scratch
+    return core, "compact_core", prominence, scratch
+
+
+def raw_depth(depth, peer, normal_alignment, view, h, *, peak_work=None):
+
     own=np.isfinite(depth)
     paired=np.isfinite(peer[:,::-1])
     valid=own & paired
@@ -165,44 +229,66 @@ def raw_depth(depth, peer, normal_alignment, view, h):
     weight=(.55*bowl+.72*local_mirror)/h
     # Quasi-connected region: contiguous accepted samples with 8-connected
     # occupancy. A one-point curvature spike is excluded.
-    all_points=set(map(tuple,np.argwhere(passing)))
-    regions=[]
-    while all_points:
-        seed=min(all_points)
-        q=[seed]
+    passing_points = list(map(tuple, np.argwhere(passing)))
+    all_points = set(passing_points)
+    regions = []
+    for seed in passing_points:
+        if seed not in all_points:
+            continue
+        members = [seed]
         all_points.remove(seed)
-        members=[]
-        for y,x in q:
-            members.append((y,x))
-            for dy,dx in ((-1,0),(1,0),(0,-1),(0,1),(-1,-1),(1,-1),(1,1),(-1,1)):
-                cell=(y+dy,x+dx)
+        for y, x in members:
+            for dy, dx in _NEIGHBORS_8:
+                cell = (y + dy, x + dx)
                 if cell in all_points:
-                    q.append(cell)
+                    members.append(cell)
                     all_points.remove(cell)
-        if len(members)<MIN_SUPPORTED_PATCH_POINTS:
+        if len(members) < MIN_SUPPORTED_PATCH_POINTS:
             continue
-        ys,xs=zip(*members)
-        if max(ys)-min(ys)<2 or max(xs)-min(xs)<2:
+        extent = _extent(members)
+        if extent[2] - extent[0] < 3 or extent[3] - extent[1] < 3:
             continue
-        if max(ys)-min(ys)>.18*depth.shape[0] or max(xs)-min(xs)>.30*depth.shape[1]:
-            # Separate structures can be reported as unmodelled large shape
-            # differences, but do not get a small local repair claim.
+        if _local_extent(extent, depth.shape):
+            regions.append(_recess_proposal(members, weight, bowl, local_mirror))
             continue
-        order=sorted(members,key=lambda point: (-weight[point],point))
-        y,x=order[0]
-        regions.append({"kind":"local_recess_of_visible_surface","row":int(y),"column":int(x),
-             "score":float(weight[y,x]+.00024*min(32,len(members))),
-             "extent_px":[int(min(xs)),int(min(ys)),int(max(xs))+1,int(max(ys))+1],
-             "sign":"behind_wider_local_surface", "amount_world":float(bowl[y,x]),
-             "mirror_local_contrast_world":float(local_mirror[y,x]),
-             "support_pixels":len(members),"grid_samples":[[int(r),int(c)] for r,c in order[:11]]})
+        if peak_work is None:
+            continue
+        peak_work["oversized_components"] += 1
+        peak_work["oversized_support_pixels"] += len(members)
+        started = perf_counter_ns()
+        core, result, prominence, scratch = _compact_peak(members, weight)
+        peak_work["peak_extraction_ns"] += perf_counter_ns() - started
+        peak_work["largest_peak_scratch_bytes"] = max(peak_work["largest_peak_scratch_bytes"], scratch)
+        peak_work[result] += 1
+        examples = peak_work["peak_cores"]
+        core_extent = list(map(int, _extent(core))) if core is not None else None
+        examples.append([float(prominence), result, list(map(int, extent)), len(members),
+                         core_extent, len(core) if core is not None else 0])
+        examples.sort(key=lambda row: row[0], reverse=True)
+        del examples[3:]
+        if core is not None:
+            regions.append(_recess_proposal(core, weight, bowl, local_mirror, source=_LOCAL_PEAK))
     return regions
+
 
 
 
 def _proposal_order(hit):
     return (-hit["score"], ANGLES.index(hit["yaw"]), hit["kind"], hit["row"], hit["column"])
 
+
+
+def _nomination_source(hit):
+    return hit.get("_nomination_source", _ORDINARY)
+
+
+def _quota(rows, maximum, reserved):
+    """Reserve space for compact peaks and return unused capacity either way."""
+    ordinary, peaks = [], []
+    for hit in rows:
+        (peaks if _nomination_source(hit) == _LOCAL_PEAK else ordinary).append(hit)
+    peak_count = min(len(peaks), max(reserved, maximum - len(ordinary)))
+    return sorted(ordinary[:maximum - peak_count] + peaks[:peak_count], key=_proposal_order)
 
 def _multiscale_outline(depth, peer, view, height):
     short = raw_silhouette(depth, peer, view, height)
@@ -223,12 +309,14 @@ def _multiscale_outline(depth, peer, view, height):
     return proposals
 
 
-def scan(depths, alignments, camera, h, *, profile="ranked"):
+def scan(depths, alignments, camera, h, *, profile="ranked", diagnostics=None, checkpoint=None):
     """Nominate from the current subject only. Validate visibility separately."""
     if profile not in {"legacy", "wide", "ranked"}:
         raise ValueError("unknown_contour_nomination_profile")
-    candidates = []
+    candidates, by_view = [], {}
     for angle in ANGLES:
+        if checkpoint is not None:
+            checkpoint()
         view = camera[angle]
         other = -angle if angle not in (0, 180) else angle
         depth, peer, alignment = depths[angle], depths[other], alignments[angle]
@@ -240,9 +328,33 @@ def scan(depths, alignments, camera, h, *, profile="ranked"):
         else:
             widths = (24, 28) if profile == "wide" else (12, 14)
             outline = raw_silhouette(depth, peer, view, h, widths)
-        patches = raw_depth(depth, peer, alignment, view, h)
-        rows = [{"yaw": angle, **row} for row in outline + patches]
-        candidates.extend(sorted(rows, key=_proposal_order)[:MAX_RAW_REGIONS_PER_VIEW])
+        peak_work = None
+        if profile == "ranked":
+            peak_work = Counter()
+            peak_work["peak_cores"] = []
+        patches = raw_depth(depth, peer, alignment, view, h, peak_work=peak_work)
+        rows = sorted(({"yaw": angle, **row} for row in outline + patches), key=_proposal_order)
+        selected = (_quota(rows, MAX_RAW_REGIONS_PER_VIEW, LOCAL_PEAK_VIEW_RESERVE)
+                    if peak_work is not None else rows[:MAX_RAW_REGIONS_PER_VIEW])
+        if peak_work is not None:
+            proposed = sum(_nomination_source(hit) == _LOCAL_PEAK for hit in rows)
+            admitted = sum(_nomination_source(hit) == _LOCAL_PEAK for hit in selected)
+            admitted_ids = {id(hit) for hit in selected}
+            dropped = {}
+            for hit in rows:
+                if id(hit) not in admitted_ids:
+                    examples = dropped.setdefault(_nomination_source(hit), [])
+                    if len(examples) < 2:
+                        examples.append([hit["kind"], hit["row"], hit["column"]])
+            ordinary = len(rows) - proposed
+            ordinary_kept = len(selected) - admitted
+            by_view[str(angle)] = {**peak_work, "ordinary_proposed": ordinary, "peak_proposed": proposed,
+                                   "ordinary_kept": ordinary_kept, "peak_kept": admitted,
+                                   "ordinary_dropped": ordinary - ordinary_kept, "peak_dropped": proposed - admitted,
+                                   "top_view_cap_discards": dropped}
+        candidates.extend(selected)
+    if diagnostics is not None:
+        diagnostics["by_view"] = by_view
     return sorted(candidates, key=_proposal_order)
 
 
@@ -613,7 +725,7 @@ def _summarize(group, height, surface):
         contributing_views = angle_counts
     priority = (int(multi), int(common_count >= 3), len(independent), score + .002 * min(3, len(contributing_views)))
     return {
-        **{k: v for k, v in main.items() if k != "grid_samples"},
+        **{k: v for k, v in main.items() if k not in ("grid_samples", "_nomination_source")},
         "representative_world": primary["anchor"].tolist(),
         "status": "suggested_review" if multi else "insufficient_multiview_support",
         "interpretation": "Current visible shape merits closer review." if multi
@@ -634,6 +746,7 @@ def _summarize(group, height, surface):
         "same_surface_other_views": _spread(alternate, main["yaw"], 8),
         "unavailable_samples": _spread(blocked, main["yaw"], 8),
         "_priority": priority,
+        "_nomination_source": _nomination_source(main),
         "_independent_detection_yaws": list(independent),
         "_surface_support": support_audit,
         "_footprint": [w["xyz_world"] for w in _unique(visible + alternate)],
@@ -665,6 +778,7 @@ def _priority_order(summaries, details, public):
         {"kind": row["kind"], "yaw": row["yaw"], "row": row["row"], "column": row["column"],
          "nearby_independent_detection_yaws": row["_independent_detection_yaws"],
          "detail_ordinal": retained.get(id(row)), "first_reply_ordinal": issued.get(id(row)),
+         "source": row["_nomination_source"],
          "score": row["_priority"][-1], "multiple_views_verified": bool(row["_priority"][0]),
          "common_view_addresses_verified": bool(row["_priority"][1]),
          **({"surface_support": row["_surface_support"]} if row["_surface_support"] is not None else {})}
@@ -682,9 +796,20 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
     unresolved = []
     proposals = []
     groups = []
-    for examined, item in enumerate(candidates[:MAX_VERIFICATION_TRIALS], start=1):
+    peak_work = Counter({f"{source}_{stage}": 0 for source in (_ORDINARY, "peak")
+                         for stage in ("nominated", "examined", "verified", "verification_probes")})
+    orders = {}
+    for item in candidates:
+        source = _nomination_source(item)
+        peak_work[f"{'peak' if source == _LOCAL_PEAK else source}_nominated"] += 1
+        orders[id(item)] = [item["yaw"], item["kind"], item["row"], item["column"], source, None, "over_budget"]
+    scheduled = _quota(candidates, MAX_VERIFICATION_TRIALS, LOCAL_PEAK_VERIFICATION_RESERVE)
+    for examined, item in enumerate(scheduled, start=1):
         check()
         yaw = item["yaw"]
+        source = "peak" if _nomination_source(item) == _LOCAL_PEAK else _ORDINARY
+        previous_ray_count = len(seen)
+        peak_work[f"{source}_examined"] += 1
 
         def cached(angle, row, col):
             address = (angle, row, col)
@@ -707,6 +832,10 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
                                "blocked_sample_count": len(blocked), "samples": blocked[:5]})
         if verified is not None:
             proposals.append(verified)
+            peak_work[f"{source}_verified"] += 1
+        orders[id(item)][5:] = [examined, "verified" if verified is not None else
+                                "obstructed" if blocked else "insufficient"]
+        peak_work[f"{source}_verification_probes"] += len(seen) - previous_ray_count
     for item in proposals:
         group = [item]
         overlaps = [old for old in groups if any(_region_matches(row, item, height) for row in old)]
@@ -731,6 +860,7 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
     priority_order = _priority_order(summaries, details, public)
     for row in details:
         del row["_priority"]
+        del row["_nomination_source"]
         del row["_independent_detection_yaws"]
         del row["_surface_support"]
         del row["_footprint"]
@@ -739,6 +869,8 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         "details": details,
         "_priority_order": priority_order,
         "_surface_support_work": surface.metrics(),
+        "_local_peak_work": dict(peak_work),
+        "_local_peak_order": list(orders.values()),
         "unresolved": unresolved[:MAX_DETAILS],
         "work": {
             "raw_nomination_count": len(candidates),

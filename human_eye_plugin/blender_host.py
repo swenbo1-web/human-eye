@@ -3214,8 +3214,8 @@ class BlenderSceneHost:
 
         root = Path(__file__).resolve().parent
         modules = []
-        for name, expected in (('contour_rank', '09d080e253f6bacf77d80de3c70e8fb65c2093c294ec5b02f425e31ef664c0ce'),
-                               ('native_whole_shape', '969e639dfe6e37d85ddadabe4497e023758d039e488ac752f1e79b9aed720203')):
+        for name, expected in (('contour_rank', '332b739d05c603ccf7aeab065f3c50980d5095c40dc223f3f88b05bb87fcdc67'),
+                               ('native_whole_shape', '2764078d01a1e0b1ed49512c5c9f85bce6ebbe35c5437a22f032d3d8c64ebbe0')):
             source = root / (name + '.py')
             if source.resolve() != source:
                 raise BlenderHostError('whole_shape_source_path_changed')
