@@ -1,7 +1,7 @@
+import hashlib
 import math
 import random
 import unittest
-import hashlib
 from fractions import Fraction
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -123,6 +123,14 @@ class NearestProofTest(unittest.TestCase):
             self.assertEqual(tuple(Fraction(v, 1 << b.scale) for v in bounds), (min(oracle), max(oracle)))
         mesh.vertices[3, 0] = math.ulp(0.)
         self.assertIsNone(tq._ReferencedSurfaceBounds(mesh, lambda s: None).points)
+
+    def test_other_representations_and_invalid_rows_defer_to_the_pair_kernel(self):
+        vertices = np.array(plane(0.))
+        for verts, faces in [(vertices.tolist(), [[0, 1, 2]]), (vertices, np.array([[-1, 1, 2]])),
+                             (vertices, np.array([[0, 1, 12]])), (vertices, np.array([[0., 1., 2.]])),
+                             (np.full((3, 3), np.nan), np.array([[0, 1, 2]]))]:
+            bounds = tq._ReferencedSurfaceBounds(SimpleNamespace(vertices=verts, faces=faces), lambda s: None)
+            self.assertIsNone(bounds.points)
 
 
 class FallbackFeatureTest(unittest.TestCase):

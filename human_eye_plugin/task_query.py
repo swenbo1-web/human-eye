@@ -556,13 +556,23 @@ class _ReferencedSurfaceBounds:
         import numpy as np
 
         checkpoint('surface_nearest_referenced_bounds')
+        self.points = None
+        vertices, faces = mesh.vertices, mesh.faces
+        if (type(vertices) is not np.ndarray or vertices.dtype != np.float64 or vertices.ndim != 2
+                or vertices.shape[1] != 3 or type(faces) is not np.ndarray or faces.ndim != 2
+                or faces.shape[1] != 3 or faces.dtype.kind not in 'iu'):
+            return
         # Advanced indexing takes a detached copy. The caller has already
         # admitted the pair to the bounded R3 domain before gathering rows.
-        points = mesh.vertices[np.unique(mesh.faces)]
+        used = np.unique(faces)
+        if not len(used) or used[0] < 0 or used[-1] >= len(vertices):
+            return
+        points = vertices[used]
+        if not np.isfinite(points).all():
+            return
         exponents = np.frexp(points)[1]
         self.scale = 53 - int(np.min(exponents, where=points != 0, initial=53))
         self.top = int(np.max(exponents, initial=0))
-        self.points = None
         if self.scale + self.top + 1 >= _FAST_COORD_LIMIT.bit_length():
             return
         # Scaling binary64 by this power of two is exact and finite. Every
@@ -601,7 +611,8 @@ class _NearestSeparation:
         self.upper, self.upper_id = key, oid
         axis = None
         direction = measured.get('direction_a_to_b')
-        if direction is not None and measured.get('direction_status') == 'measured':
+        if (measured.get('direction_status') == 'measured' and type(direction) in (tuple, list)
+                and len(direction) == 3 and all(finite_metric(x) for x in direction)):
             # Any nonzero direction proves a lower bound. Use the published
             # direction only to pick the axis; all comparisons below are exact.
             ratios = [value.as_integer_ratio() for value in direction]
@@ -622,8 +633,10 @@ class _NearestSeparation:
         if left.points is None:
             return None
         right = _ReferencedSurfaceBounds(peer, self.checkpoint)
+        if right.points is None:
+            return None
         scale = max(left.scale, right.scale)
-        if right.points is None or max(left.top, right.top) + scale + 1 >= _FAST_COORD_LIMIT.bit_length():
+        if max(left.top, right.top) + scale + 1 >= _FAST_COORD_LIMIT.bit_length():
             return None
         dl, dr = scale - left.scale, scale - right.scale
         gaps = [max((b0 << dr) - (a1 << dl), (a0 << dl) - (b1 << dr), 0)
