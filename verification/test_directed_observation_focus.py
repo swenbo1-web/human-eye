@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from human_eye_plugin.live_service import LiveSpatialService
+from human_eye_plugin.live_service import LiveSpatialService, RequestBudgetError
 from human_eye_plugin.live_spatial_mcp import LiveSpatialMCPServer
 from human_eye_plugin.observation_focus import select_triangle, validate_focus_delivery
 from verification.test_active_observation_host import panel_capture
@@ -118,6 +118,79 @@ class DirectedFocusTests(unittest.TestCase):
         self.assertEqual(packet['facts']['focus']['views'][0]['verified_pixels'], 0)
         self.assertEqual(packet['image_delivery']['new_raster_attempts'], 1)
         self.assertEqual(self.result('auto')['frames'], packet['frames'])
+
+    def _interrupted_nearest(self):
+        reference = copy.deepcopy(self.host.data['meshes'][0])
+        reference.update(object_id='reference', name='Reference',
+                         vertices=(np.asarray(reference['vertices']) - [0, 0, 3]).tolist())
+        self.host.data['meshes'].append(reference)
+        self.host.data['host_identity']['object_instances']['reference'] = '102'
+        set_display(self.host.data)
+        focus = {'task_region': {'reference': {'name': 'Reference'}, 'relation': 'nearest_surface'}}
+        check = self.service._check_request_budget
+
+        def expire(stage, **kwargs):
+            if stage == 'focus_before_view' and self.rasters == ['SCENE']:
+                raise RequestBudgetError('expired', stage)
+            return check(stage, **kwargs)
+
+        with patch.object(self.service, '_check_request_budget', expire):
+            self.assertTrue(self.request(focus)['isError'])
+        state = self.service._read_context.current_prepared('focus_state')
+        frame, = state.verified
+        self.assertEqual(state.attempted, {'SCENE': 0})
+        return focus, frame
+
+    def test_nearest_resume_supplies_exact_verified_frame_and_keeps_spent_view(self):
+        focus, original_frame = self._interrupted_nearest()
+
+        def check_receipt(*args, scene_frame, **kwargs):
+            frame, buffers = scene_frame
+            self.assertEqual(frame, original_frame)
+            with np.load(frame['arrays_path'], allow_pickle=False) as saved:
+                for name in ('depth', 'owners', 'triangle_ids'):
+                    self.assertTrue(np.array_equal(saved[name], buffers[name]))
+            return None, True, None, None
+
+        with patch('human_eye_plugin.observation_focus._focus_second_view', side_effect=check_receipt) as selector:
+            packet = self.result(focus, detail='full')
+        selector.assert_called_once()
+        self.assertEqual(self.rasters, ['SCENE', 'FOCUS'])
+        self.assertEqual(packet['work']['focus_resume_NPZ_bytes'], original_frame['compressed_array_file_bytes'])
+        self.assertEqual(self.result(focus, detail='full')['image_delivery']['new_raster_attempts'], 0)
+
+    def test_nearest_resume_ignores_unverified_artifact_without_recharging(self):
+        focus, original_frame = self._interrupted_nearest()
+        archive = Path(original_frame['arrays_path'])
+        contents = archive.read_bytes()
+        archive.write_bytes(bytes([contents[0] ^ 1]) + contents[1:])
+
+        with patch('human_eye_plugin.observation_focus._focus_second_view',
+                   return_value=(None, True, None, None)) as selector:
+            packet = self.result(focus, detail='full')
+        self.assertIsNone(selector.call_args.kwargs['scene_frame'])
+        self.assertEqual(self.rasters, ['SCENE', 'FOCUS'])
+        self.assertEqual(packet['facts']['focus']['views'][0]['verified_pixels'], None)
+        state = self.service._read_context.current_prepared('focus_state')
+        self.assertEqual([frame['view_name'] for frame in state.verified], ['FOCUS'])
+
+    def test_nearest_resume_deadline_leaves_verified_frame_and_second_view_unspent(self):
+        focus, original_frame = self._interrupted_nearest()
+        check = self.service._check_request_budget
+
+        def expire(stage, **kwargs):
+            if stage == 'focus_after_resume_frame_validation':
+                raise RequestBudgetError('expired', stage)
+            return check(stage, **kwargs)
+
+        with patch.object(self.service, '_check_request_budget', expire), patch(
+                'human_eye_plugin.observation_focus._focus_second_view') as selector:
+            self.assertTrue(self.request(focus)['isError'])
+            selector.assert_not_called()
+        state = self.service._read_context.current_prepared('focus_state')
+        self.assertEqual(self.rasters, ['SCENE'])
+        self.assertEqual(state.verified, [original_frame])
+        self.assertEqual(state.attempted, {'SCENE': 0})
 
     def test_enclosed_no_gain_is_terminal_then_display_and_geometry_invalidate(self):
         outer = copy.deepcopy(self.host.data['meshes'][0])

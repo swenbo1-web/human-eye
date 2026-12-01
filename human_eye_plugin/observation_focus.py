@@ -4455,6 +4455,41 @@ class FocusState:
         return self.best_sample['selected_surface_pixels'] if self.best_sample else 0
 
 
+def _resume_scene_frame(state, prepared, work, stages, check_budget):
+    """Recover the spent SCENE view's original evidence without retaining raster arrays."""
+    check_budget('focus_before_resume_frame_validation')
+    started = time.perf_counter_ns()
+    retired = next((frame for frame in state.verified if frame['view_name'] == 'SCENE'), None)
+    scene_frame = None
+    try:
+        if (retired is None or retired['host_binding_sha256'] != prepared.binding['binding_sha256']
+                or retired['source_revision'] != prepared.binding['scene_revision']
+                or retired['image_ref'] != 'source-region-image:' + fingerprint((
+                    prepared.region_ref['region_id'], retired['frame_identity'], retired['image_sha256']))
+                or Path(retired['image_path']).stat().st_size != retired['PNG_bytes']
+                or Path(retired['arrays_path']).stat().st_size != retired['compressed_array_file_bytes']):
+            raise ValueError('focus_resume_frame_binding_mismatch')
+        buffers = prepared.images.validate_frame(retired, _diagnostics=work)
+        if 'triangle_ids' in buffers:
+            scene_frame = retired, buffers
+            work.update(focus_resume_PNG_bytes=retired['PNG_bytes'],
+                        focus_resume_NPZ_bytes=retired['compressed_array_file_bytes'])
+    except (OSError, ValueError):
+        pass
+    stages['focus_resume_frame_validation'] = dict(**_interval(started),
+        status='verified' if scene_frame is not None else 'unavailable')
+    check_budget('focus_after_resume_frame_validation')
+    if scene_frame is None:
+        # The attempted view stays charged. Neither a missing frame nor its old
+        # pixel count can substantiate current visibility or guide a new view.
+        if retired is not None:
+            state.verified.remove(retired)
+        state.attempted['SCENE'] = None
+        state.attempted_primary['SCENE'] = None
+        state.best_frame = state.best_sample = state.best_locator = None
+    return scene_frame
+
+
 def observe_focus(captured, selector, focus, directory, context, binding, display, ordered_sha,
                   validation_stage, *, include_image, construction_callback, check_budget,
                   nearest_measurement=None):
@@ -4555,6 +4590,8 @@ def observe_focus(captured, selector, focus, directory, context, binding, displa
             check_budget('focus_before_view')
             frame_source = prepared
             if nearest and name == 'FOCUS' and type(state.attempted.get('SCENE')) is int:
+                if scene_frame is None:
+                    scene_frame = _resume_scene_frame(state, prepared, work, stages, check_budget)
                 side, retry_normal, proposal_scope, edge_scope = _focus_second_view(
                     prepared, state.normal, display, work, stages, check_budget,
                     reference_index=task['reference']['object_index'], scene_frame=scene_frame)
