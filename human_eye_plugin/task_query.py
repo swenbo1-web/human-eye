@@ -564,8 +564,10 @@ class _ReferencedSurfaceBounds:
             return
         # Advanced indexing takes a detached copy. The caller has already
         # admitted the pair to the bounded R3 domain before gathering rows.
-        used = np.unique(faces)
-        if not len(used) or used[0] < 0 or used[-1] >= len(vertices):
+        # Faces are already bounded. NumPy's general unique implementation
+        # imports additional modules on the first installed nearest request.
+        used = sorted(set(faces.ravel().tolist()))
+        if not used or used[0] < 0 or used[-1] >= len(vertices):
             return
         points = vertices[used]
         if not np.isfinite(points).all():
