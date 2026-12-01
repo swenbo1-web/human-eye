@@ -247,6 +247,7 @@ _VISIBLE = "verified_visible_native_surface"
 _BLOCKED = "blocked_by_other_scene_geometry"
 _COMMON = frozenset({0, 25, -25})
 _KINDS = ("localized_outline_turn", "local_recess_of_visible_surface")
+_DETECTION_ARC_DEGREES = 90
 
 
 def _sample(probe, camera, yaw, row, col):
@@ -341,7 +342,32 @@ def _repeated_public_area(a, b, height):
     return np.min(np.sum((left[:, None, :] - right[None, :, :]) ** 2, axis=2)) <= (6 * height / HEIGHT_PIXELS) ** 2
 
 
-def _summarize(group):
+def _independent_detections(group, primary, height):
+    """Find a nearby angular cluster of actual same-signal detections."""
+    signal = primary["proposal"]
+    footprints = [
+        (item["proposal"]["yaw"], np.asarray([w["xyz_world"] for w in item["direct"]]))
+        for item in group
+        if all(item["proposal"][key] == signal[key] for key in ("kind", "sign"))
+    ]
+    # Use the same overlap distance as publication deduplication. All votes
+    # overlap one measured footprint; a long chain of near neighbors cannot vote.
+    max_gap_sq = (6 * height / HEIGHT_PIXELS) ** 2
+    best = ()
+    for _, anchor in footprints:
+        yaws = sorted({yaw for yaw, points in footprints
+                       if np.min(np.sum((anchor[:, None, :] - points[None, :, :]) ** 2, axis=2)) <= max_gap_sq},
+                      key=ANGLES.index)
+        for start in yaws:
+            arc = tuple(yaw for yaw in yaws if (yaw - start) % 360 <= _DETECTION_ARC_DEGREES)
+            if (len(arc), signal["yaw"] in arc) > (len(best), signal["yaw"] in best):
+                best = arc
+    # Antipodal outlines can show the same contour. A single arc never
+    # includes both and a duplicate nomination in one direction votes once.
+    return best
+
+
+def _summarize(group, height):
     primary = min(group, key=lambda row: (
         -int(row["proposal"]["yaw"] in _COMMON), *_proposal_order(row["proposal"])))
     main = primary["proposal"]
@@ -355,7 +381,8 @@ def _summarize(group):
     # canonical views; other proven views still support the same world region.
     common_count = sum(n for yaw, n in direct_counts.items() if yaw in _COMMON)
     score = max(item["proposal"]["score"] for item in group)
-    priority = (int(multi), int(common_count >= 3), score + .002 * min(3, len(angle_counts)))
+    independent = _independent_detections(group, primary, height)
+    priority = (int(multi), int(common_count >= 3), len(independent), score + .002 * min(3, len(angle_counts)))
     return {
         **{k: v for k, v in main.items() if k != "grid_samples"},
         "representative_world": primary["anchor"].tolist(),
@@ -378,8 +405,40 @@ def _summarize(group):
         "same_surface_other_views": _spread(alternate, main["yaw"], 8),
         "unavailable_samples": _spread(blocked, main["yaw"], 8),
         "_priority": priority,
+        "_independent_detection_yaws": list(independent),
         "_footprint": [w["xyz_world"] for w in _unique(visible + alternate)],
     }
+
+
+def _select_public(details, height):
+    public = []
+    supported_families_chosen = Counter()
+    available = details.copy()
+    while available and len(public) < MAX_PUBLIC_REGIONS:
+        supported = [row for row in available if row["_priority"][0] and row["_priority"][2] >= 2]
+        if supported:
+            # Give an independently supported family a turn when it has an
+            # eligible head. A single family can use all four positions.
+            selected = min(supported, key=lambda row: supported_families_chosen[row["kind"]])
+            supported_families_chosen[selected["kind"]] += 1
+        else:
+            selected = available[0]
+        public.append(selected)
+        available = [row for row in available if row is not selected and not _repeated_public_area(row, selected, height)]
+    return public
+
+
+def _priority_order(summaries, details, public):
+    retained = {id(row): ordinal for ordinal, row in enumerate(details, 1)}
+    issued = {id(row): ordinal for ordinal, row in enumerate(public, 1)}
+    return [
+        {"kind": row["kind"], "yaw": row["yaw"], "row": row["row"], "column": row["column"],
+         "nearby_independent_detection_yaws": row["_independent_detection_yaws"],
+         "detail_ordinal": retained.get(id(row)), "first_reply_ordinal": issued.get(id(row)),
+         "score": row["_priority"][-1], "multiple_views_verified": bool(row["_priority"][0]),
+         "common_view_addresses_verified": bool(row["_priority"][1])}
+        for row in summaries
+    ]
 
 
 def select(candidates, cameras, height, verify, checkpoint=None):
@@ -425,7 +484,8 @@ def select(candidates, cameras, height, verify, checkpoint=None):
                 group.extend(old)
                 groups[:] = [existing for existing in groups if existing is not old]
         groups.append(group)
-    summaries = sorted(map(_summarize, groups), key=lambda row: row["_priority"], reverse=True)
+    summaries = sorted((_summarize(group, height) for group in groups),
+                       key=lambda row: row["_priority"], reverse=True)
     per_kind = Counter()
     details = []
     for row in summaries:
@@ -435,29 +495,16 @@ def select(candidates, cameras, height, verify, checkpoint=None):
             continue
         per_kind[row["kind"]] += 1
         details.append(row)
-    # Preserve both independent measurement channels when they provide
-    # similarly strong, multi-view frontal support. Single-view and nonfrontal
-    # proposals remain eligible as lower-priority review suggestions.
-    first = []
-    for kind in _KINDS:
-        outcome = next((row for row in details if row["_priority"][:2] == (1, 1)
-                        and row["kind"] == kind and row not in first), None)
-        if outcome is not None:
-            first.append(outcome)
-    ordered = sorted(first, key=lambda row: row["_priority"], reverse=True)
-    ordered.extend(row for row in details if row not in first)
-    public = []
-    for row in ordered:
-        if not any(_repeated_public_area(row, prior, height) for prior in public):
-            public.append(row)
-        if len(public) == MAX_PUBLIC_REGIONS:
-            break
+    public = _select_public(details, height)
+    priority_order = _priority_order(summaries, details, public)
     for row in details:
         del row["_priority"]
+        del row["_independent_detection_yaws"]
         del row["_footprint"]
     return {
         "candidates": public,
         "details": details,
+        "_priority_order": priority_order,
         "unresolved": unresolved[:MAX_DETAILS],
         "work": {
             "raw_nomination_count": len(candidates),

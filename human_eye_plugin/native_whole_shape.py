@@ -286,6 +286,7 @@ def observe(host, rank, deadline_ns, evidence_ref):
     return {**source, 'status': 'observed_whole_subject', 'registered_views': camera_rows,
             'coverage': coverage, 'candidates': regions,
             'visibility_unknown_regions': selection['unresolved'][:10],
+            '_priority_order': selection['_priority_order'],
             'interpretation': 'Visible current-surface review suggestions; design intent is unestablished.',
             'work': {'source_vertices': len(world), 'source_triangles': len(faces),
                      'visible_meshes_considered': len(visible), 'source_and_camera_ns': source_done - started,
