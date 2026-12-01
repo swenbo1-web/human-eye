@@ -23,16 +23,28 @@
     "review_trigger": "implementation completion callback or direct user instruction only"
   },
   "research_coordination": {
-    "recorded_on": "2026-12-01",
+    "recorded_on": "2026-12-02",
     "m4_owner_thread_id": "01a1971f-eef5-7a23-a1b1-2352beb80a77",
     "m4_scope": "根据观察目标筛选相关几何，定位遮挡，选择下一视角，验证图中像素对应的当前模型表面。",
     "m6_scope": "负责局部精修语言和短 Skill。在确认部位后核实可写层、试笔、复查及取舍，复用 M5 或 Blender 的有界写入与保存，按独立重开和用户偏好验收。",
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在写入范围固定时，能否用合法且独立的同层形状参照，可靠区分可修缺口、过冲、保护带残差和无法判断的范围？"
+    "next_research_question": "模型能否结合同一试稿的真实全脸、双角度局部和有来源的测量，在保存前发现欠修、过冲或整体副作用？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-DENT-MEASURE-AND-VIEW-023",
+    "status": "planned_measurement_and_model_review",
+    "contract": "docs/M6_PLUGIN_DENT_MEASURE_AND_VIEW_023_TASK.md",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "cee2ce9bbf1b7542c483eb560099a7187caf8bc0",
+    "scope": "隔离插件同稿测量及模型看稿。让模型在选择之前实际取得高质量全脸与双视角局部，独立检验它能否判断可见问题及剩余不确定性。",
+    "candidate_deployed": false,
+    "awaiting_implementation_callback": false,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报触发独立复核及下一项，已有可做的技术工作继续，真正依赖外部输入方暂停。"
+  },
+  "prior_plugin_dent_repair_022": {
     "id": "M6-PLUGIN-DENT-REPAIR-022",
     "status": "reviewed_plugin_entry_works_adaptive_repair_0_of_2",
     "contract": "docs/M6_PLUGIN_DENT_REPAIR_022_TASK.md",
