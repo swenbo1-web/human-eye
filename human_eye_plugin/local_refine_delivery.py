@@ -116,6 +116,8 @@ def _inspect(path, saved, spec, executable, worker, folder):
     requested = {"path": str(path), "object": saved["object"], "layer": saved["layer"],
                  "frame": subject["frame"], "units_m": subject["units_m"], "saved_host_pid": saved["saved_host_pid"],
                  **{key: saved[key] for key in _FACTS}}
+    if "measurement" in spec:
+        requested.update(measurement=spec["measurement"], registration=spec["registration"])
     output = folder / "READBACK.json"
     job = folder / "REQUEST.json"
     _atomic_write(job, requested)
@@ -195,6 +197,13 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
         bind = {"schema": _SCHEMA, "receipt": receipt, "file_content_sha256": saved["saved_sha256"],
                 "blender_sha256": blender_sha256, "worker_sha256": worker_hash,
                 "registration": {key: spec["registration"][key] for key in ("frame", "units_m", "object_name")}}
+        measurement_issue = None
+        if "measurement" in spec:
+            from . import local_refine_measure
+            module = Path(local_refine_measure.__file__).resolve()
+            measure_hash = _file_pin(module, _MAX_RECORD_BYTES)["sha256"]
+            measurement_issue = local_refine_measure.reference_issue(spec["measurement"])
+            bind.update(measurement=spec["measurement"], measurement_module_sha256=measure_hash)
         proof_root = root / ".delivery_verification"
         proof_root.mkdir(exist_ok=True)
         _require(proof_root.is_dir() and proof_root.resolve() == proof_root, "delivery_verification_scope_invalid")
@@ -217,6 +226,13 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
                     outcome.update(status="verification_failed", reason="delivery_changed_during_verification")
                 _require(_file_pin(worker, _MAX_RECORD_BYTES)["sha256"] == worker_hash,
                          "delivery_worker_source_changed")
+                if "measurement" in spec:
+                    _require(_file_pin(module, _MAX_RECORD_BYTES)["sha256"] == measure_hash,
+                             "delivery_measurement_source_changed")
+                    if ("readback" in outcome and
+                            local_refine_measure.reference_issue(spec["measurement"]) != measurement_issue):
+                        # A changed reference cannot furnish a cached saved measurement.
+                        outcome["readback"].pop("measurement", None)
                 _atomic_write(proof, {"binding": bind, "verification": outcome,
                                       "verification_sha256": sha256(_canonical(outcome)).hexdigest()})
             try:
@@ -231,6 +247,12 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
             _require(record.resolve() == record
                      and sha256(_bytes(record, _MAX_RECORD_BYTES)).hexdigest() == receipt["receipt_sha256"],
                      "delivery_commit_receipt_changed_during_verification")
+            if "measurement" in spec and "measurement" in outcome.get("readback", {}):
+                measurement_issue = local_refine_measure.reference_issue(spec["measurement"]) or measurement_issue
+                if measurement_issue:
+                    measurement = {"status": "target_depth_unknown", "reason": measurement_issue,
+                                   "target_depth_mm": None, "writes": 0}
+                    outcome = {**outcome, "readback": {**outcome["readback"], "measurement": measurement}}
             state = outcome["status"]
             _require(state in {"verified", "verification_failed"}, "delivery_verification_state_invalid")
             result.update(status=state, verified=state == "verified", saved_file_unchanged=True,

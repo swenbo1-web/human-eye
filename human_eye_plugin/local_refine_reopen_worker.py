@@ -4,9 +4,11 @@ from __future__ import annotations
 from hashlib import sha256
 import json
 import os
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
 from time import perf_counter_ns
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -44,6 +46,32 @@ def _geometry(subject):
                      _rows(mesh.corner_normals, "vector", 3, np.float32), authored_rows,
                      np.asarray(obj.matrix_world, dtype=np.float64))
     return digest, sha256(points.tobytes(order="C")).hexdigest(), len(points)
+
+
+def _measure(req, obj, geometry_sha):
+    product_source = Path(__file__).with_name("local_refine_measure.py")
+    loader = spec_from_file_location("local_refine_measure_delivery", product_source)
+    product = module_from_spec(loader)
+    loader.loader.exec_module(product)
+    live = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = live.data
+    mesh.calc_loop_triangles()
+    points = _rows(mesh.vertices, "co", 3, np.float32)
+    matrix = np.asarray(live.matrix_world, dtype=np.float64)
+    data = SimpleNamespace(
+        points=points,
+        world=points @ matrix[:3, :3].T + matrix[:3, 3],
+        faces=_rows(mesh.loop_triangles, "vertices", 3, np.int32),
+        loops=_rows(mesh.loop_triangles, "loops", 3, np.int32),
+        polygons=_rows(mesh.loop_triangles, "polygon_index", 1, np.int32),
+        matrix=matrix,
+    )
+    shape_keys = obj.data.shape_keys
+    pose = [(block.name, block.value, block.mute, block.vertex_group, block.relative_key.name,
+             block.slider_min, block.slider_max,
+             _digest(_rows(block.data, "co", 3, np.float32))) for block in shape_keys.key_blocks] if shape_keys else []
+    return product.measure(req["measurement"], req["registration"], data, obj.name, obj.data.name,
+                           pose, geometry_sha)
 
 
 def run(job, output):
@@ -93,6 +121,8 @@ def run(job, output):
              "evaluated_positions_sha256": position, "evaluated_geometry_sha256": initial,
              "base_geometry_sha256_from_zero_weight": disabled, "restored_geometry_sha256": restored,
              "shape_key_coordinate_sha256": key_digest, "checks": checks, "wall_ns": perf_counter_ns() - started}
+    if "measurement" in req and all(checks.values()):
+        facts["measurement"] = _measure(req, target, restored)
     with output.open("x", encoding="utf-8") as handle:
         json.dump(facts, handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 

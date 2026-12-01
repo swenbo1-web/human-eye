@@ -1,0 +1,301 @@
+"""Read signed local depth against an explicitly authorized, corresponding skin surface."""
+from __future__ import annotations
+
+from hashlib import file_digest, sha256
+import json
+from pathlib import Path
+import re
+
+import numpy as np
+
+
+_MAX_REFERENCE_BYTES = 16 * 1024 * 1024
+_MAX_BLEND_BYTES = 128 * 1024 * 1024
+_MAX_POINTS_RESPONSE = 2048
+_SHA = re.compile(r"[0-9a-f]{64}\Z")
+_REFERENCE_FIELDS = {"schema", "source_blend_sha256", "same_source_identity", "object_name",
+                     "mesh_name", "frame", "units_m", "matrix_world", "topology_sha256",
+                     "positions_world", "correspondence", "layer", "pose_keys"}
+
+
+def _ensure(valid, reason):
+    if not valid:
+        raise ValueError(reason)
+
+
+def _digest(*arrays):
+    hasher = sha256()
+    for array in arrays:
+        hasher.update(repr((array.dtype.str, array.shape)).encode("ascii"))
+        hasher.update(array.tobytes(order="C"))
+    return hasher.hexdigest()
+
+
+def settings(value, workspace, armed, output):
+    """Only a trusted editable/archival session profile can add a reference."""
+    _ensure(type(value) is dict and set(value) ==
+            {"reference", "tolerance_mm", "lateral_limit_mm", "evidence_error_mm", "read_radius_mm"},
+            "local_refine_measurement_registration_required")
+    result = dict(value)
+    for name in ("tolerance_mm", "lateral_limit_mm", "evidence_error_mm", "read_radius_mm"):
+        number = value[name]
+        _ensure(type(number) in (int, float) and 0 <= number <= 20,
+                "local_refine_measurement_limit_invalid")
+    _ensure(0.002 <= value["tolerance_mm"] <= value["read_radius_mm"]
+            and 0.002 <= value["lateral_limit_mm"] <= value["read_radius_mm"]
+            and value["evidence_error_mm"] <= min(value["tolerance_mm"], value["lateral_limit_mm"])
+            and value["read_radius_mm"] >= 1.5, "local_refine_measurement_resolution_invalid")
+    reference = value["reference"]
+    if reference is None:
+        return result
+    _ensure(type(reference) is dict and set(reference) == {"path", "sha256", "source_blend"}
+            and type(reference["sha256"]) is str and _SHA.fullmatch(reference["sha256"]),
+            "local_refine_measurement_reference_pin_required")
+    pinned = dict(reference)
+    for key, suffix in (("path", ".json"), ("source_blend", ".blend")):
+        _ensure(type(reference[key]) is str and Path(reference[key]).is_absolute(),
+                "local_refine_measurement_reference_absolute_path_required")
+        path = Path(reference[key]).resolve(strict=True)
+        _ensure(path.is_file() and path.suffix == suffix and path.is_relative_to(workspace)
+                and not path.is_relative_to(output) and path != armed,
+                "local_refine_measurement_reference_outside_read_scope")
+        pinned[key] = str(path)
+    result["reference"] = pinned
+    return result
+
+
+def _unique(pairs):
+    result = {}
+    for key, value in pairs:
+        _ensure(key not in result, "local_refine_measurement_duplicate_field")
+        result[key] = value
+    return result
+
+
+def _reference(pin):
+    path = Path(pin["path"])
+    _ensure(path.resolve(strict=True) == path, "local_refine_measurement_reference_path_changed")
+    with path.open("rb") as source:
+        raw = source.read(_MAX_REFERENCE_BYTES + 1)
+    _ensure(0 < len(raw) <= _MAX_REFERENCE_BYTES and sha256(raw).hexdigest() == pin["sha256"],
+            "local_refine_measurement_reference_content_changed")
+    value = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
+    _ensure(type(value) is dict and set(value) == _REFERENCE_FIELDS
+            and value["schema"] == "human-eye-dent-reference-v1"
+            and value["correspondence"] == "same_source_native_vertex"
+            and value["layer"] == "evaluated_main_skin"
+            and type(value["same_source_identity"]) is str and 0 < len(value["same_source_identity"]) <= 120
+            and type(value["source_blend_sha256"]) is str and _SHA.fullmatch(value["source_blend_sha256"]),
+            "local_refine_measurement_same_layer_correspondence_unproven")
+    path = Path(pin["source_blend"])
+    _ensure(path.resolve(strict=True) == path and 0 < path.stat().st_size <= _MAX_BLEND_BYTES,
+            "local_refine_measurement_pinned_blender_source_unavailable")
+    with path.open("rb") as source:
+        source_digest = file_digest(source, "sha256").hexdigest()
+    _ensure(source_digest == value["source_blend_sha256"],
+            "local_refine_measurement_pinned_blender_source_changed")
+    return value
+
+
+def reference_issue(config):
+    if config and config["reference"] is not None:
+        try:
+            _reference(config["reference"])
+        except (OSError, ValueError, TypeError) as exc:
+            reason = str(exc)
+            return (reason if reason.startswith("local_refine_measurement_")
+                    else "local_refine_measurement_reference_unreadable")
+    return None
+
+
+def normalize_pose(rows):
+    """A newly created sole Basis has the same effective pose as no shape keys."""
+    rows = [list(row) for row in rows if row[0] != "Human Eye \u00b7 Local Lift"]
+    if (len(rows) == 1 and rows[0][0] == rows[0][4] and
+            rows[0][1:4] == [0.0, False, ""]):
+        return []
+    if any(row[0] != row[4] and row[1] != 0.0 and not row[2] for row in rows):
+        _ensure(all(len(row) == 8 and isinstance(row[7], str) and _SHA.fullmatch(row[7]) for row in rows),
+                "local_refine_measurement_active_pose_key_coordinates_unproven")
+        return rows
+    return [row[:7] for row in rows]
+
+
+def _target_geometry(value, live, proof, object_name, mesh_name, pose):
+    direction = np.asarray(proof["view_direction_outward"], dtype=np.float64)
+    direction /= np.linalg.norm(direction)
+    _ensure(value["object_name"] == object_name and value["mesh_name"] == mesh_name
+            and value["frame"] == proof["frame"] and value["units_m"] == proof["units_m"]
+            and value["topology_sha256"] == _digest(live.faces, live.loops, live.polygons)
+            and normalize_pose(value["pose_keys"]) == normalize_pose(pose)
+            and np.array_equal(value["matrix_world"], live.matrix),
+            "local_refine_measurement_reference_native_pose_or_topology_mismatch")
+    reference = np.asarray(value["positions_world"], dtype=np.float64)
+    _ensure(reference.shape == live.points.shape and np.isfinite(reference).all(),
+            "local_refine_measurement_reference_positions_invalid")
+    source = live.faces[proof["source_triangle"]]
+    a, b, c = reference[source]
+    crossed = np.cross(b - a, c - a)
+    normal = float(np.linalg.norm(crossed))
+    _ensure(np.isfinite(normal) and normal > 0 and crossed @ direction >= .25 * normal,
+            "local_refine_measurement_reference_face_orientation_unresolved")
+    return reference, direction, source
+
+
+def _connected_local(reference, anchor, faces, seeds, read_radius, hard, scale):
+    # Freeze this domain in the authorized reference, then apply to every current draft.
+    local = np.linalg.norm((reference - anchor) * scale, axis=1) <= read_radius
+    adjacency = {}
+    for triangle in faces[np.any(local[faces], axis=1)]:
+        for first, second in zip(triangle, np.roll(triangle, 1), strict=True):
+            if local[first] and local[second]:
+                adjacency.setdefault(int(first), []).append(int(second))
+                adjacency.setdefault(int(second), []).append(int(first))
+    seen = {int(index) for index in seeds if local[index] and not hard[index]}
+    queue = list(seen)
+    for index in queue:
+        for neighbour in adjacency.get(index, []):
+            if neighbour not in seen:
+                seen.add(neighbour)
+                if not hard[neighbour]:
+                    queue.append(neighbour)
+    selected = np.zeros(len(local), dtype=bool)
+    selected[list(seen)] = True
+    return local, selected
+
+
+def _point_vector(delta, direction):
+    signed = delta @ direction
+    lateral = np.linalg.norm(delta - signed[:, None] * direction, axis=1)
+    return signed, lateral
+
+
+def _statistics(mask, known, signed, lateral, tolerance, points, scale, area):
+    rows = np.flatnonzero(mask & known)
+    residual = signed[rows]
+    dents = rows[residual > tolerance]
+    overshoots = rows[residual < -tolerance]
+
+    def peak(values, order):
+        if not len(values):
+            return None
+        index = int(values[order(signed[values])])
+        return {"vertex": index, "point_world_mm": (points[index] * scale).tolist(),
+                "signed_target_mm": float(signed[index])}
+
+    return {"points": int(mask.sum()), "known": len(rows), "unknown": int((mask & ~known).sum()),
+            "reference_vertex_area_mm2": float(area[mask].sum()),
+            "unknown_reference_vertex_area_mm2": float(area[mask & ~known].sum()),
+            "within_tolerance": len(rows) - len(dents) - len(overshoots),
+            "remaining_dent": len(dents), "overshoot": len(overshoots),
+            "remaining_dent_reference_vertex_area_mm2": float(area[dents].sum()),
+            "overshoot_reference_vertex_area_mm2": float(area[overshoots].sum()),
+            "rms_target_difference_mm": float(np.sqrt(np.mean(residual ** 2))) if len(rows) else None,
+            "maximum_lateral_mm": float(lateral[rows].max()) if len(rows) else None,
+            "deepest_remaining": peak(dents, np.argmax), "greatest_overshoot": peak(overshoots, np.argmin)}
+
+
+def measure(config, proof, live, object_name, mesh_name, pose, geometry_sha, *, detail=False,
+            current_estimate=None):
+    """Compare the same native sample positions without editing either evaluated mesh."""
+    estimate = ({} if current_estimate is None else {
+        "current_ring_estimate": {"basis": "current_mesh_only_not_a_qualified_target", **current_estimate}
+    })
+    prefix = {"unit": "mm", "evaluated_geometry_sha256": geometry_sha, "object": object_name,
+              "editable_control_layer": "shape_key", "frame": proof["frame"],
+              "main_surface_source_triangle": proof["source_triangle"],
+              "source_vertices": proof["source_vertices"], "barycentric": proof["barycentric"],
+              "writes": 0, **estimate}
+
+    def unknown(reason):
+        return {**prefix, "status": "target_depth_unknown", "reason": reason,
+                "target_depth_mm": None, "coverage_known": 0}
+
+    if not config or config["reference"] is None:
+        return unknown("no_authorized_corresponding_reference")
+    pin = config["reference"]
+    try:
+        value = _reference(pin)
+        reference, outward, seeds = _target_geometry(value, live, proof, object_name, mesh_name, pose)
+    except (OSError, ValueError, TypeError, IndexError, np.linalg.LinAlgError) as exc:
+        reason = str(exc)
+        return unknown(reason if reason.startswith("local_refine_measurement_")
+                       else "local_refine_measurement_reference_unreadable")
+    scale = proof["units_m"] * 1000
+    barycentric = np.asarray(proof["barycentric"], dtype=np.float64)
+    anchor = barycentric @ reference[seeds]
+    allowed = np.zeros(len(reference), dtype=bool)
+    allowed[proof["transition_vertices"]] = True
+    protected = {label: np.isin(np.arange(len(reference)), points)
+                 for label, points in proof["hard_regions"].items()}
+    hard = np.logical_or.reduce(list(protected.values()))
+    radius = config["read_radius_mm"]
+    region, connected = _connected_local(reference, anchor, live.faces, seeds, radius, hard, scale)
+    if not connected[seeds].all():
+        return unknown("insufficient_connected_same_layer_reference_support")
+    current = live.world
+    delta = (reference - current) * scale
+    signed, lateral = _point_vector(delta, outward)
+    finite = np.isfinite(signed) & np.isfinite(lateral)
+    comparable = finite & (lateral <= config["lateral_limit_mm"])
+    known = connected & comparable
+    tolerance = config["tolerance_mm"]
+    numerical_limit = 0.002  # Existing native capture alignment tolerance expressed in mm.
+    comparison_guard = config["evidence_error_mm"] + numerical_limit
+    threshold = tolerance + comparison_guard
+    relative = np.linalg.norm((reference - anchor) * scale, axis=1)
+    writable = region & allowed & ~hard & (relative <= 1000 * proof["max_radius_m"])
+    classes = {"permitted_write_region": writable, **{label: region & mask for label, mask in protected.items()},
+               "other_read_only_skin": region & ~writable & ~hard}
+    rows = np.flatnonzero(region)
+    area = np.zeros(len(reference), dtype=np.float64)
+    triangles = live.faces[np.all(region[live.faces], axis=1)]
+    vertices = reference[triangles] * scale
+    face_area = 0.5 * np.linalg.norm(np.cross(vertices[:, 1] - vertices[:, 0],
+                                              vertices[:, 2] - vertices[:, 0]), axis=1)
+    np.add.at(area, triangles.ravel(), face_area.repeat(3) / 3)
+    current_anchor = barycentric @ current[seeds]
+    anchor_signed, anchor_lateral = _point_vector(((anchor - current_anchor) * scale)[None, :], outward)
+    coverage = "partial" if not known[region].all() else "complete"
+    position_reference = {
+        "schema": value["schema"], "source": value["same_source_identity"], "layer": value["layer"],
+        "correspondence": value["correspondence"], "reference_sha256": pin["sha256"],
+        "source_blend_sha256": value["source_blend_sha256"],
+        "topology_sha256": value["topology_sha256"], "direction_world": outward.tolist(),
+        "reference_anchor_world_mm": (anchor * scale).tolist(), "read_radius_mm": radius,
+        "native_sample_set_sha256": _digest(rows.astype(np.int32)),
+        "area_basis": "one third of each fully sampled native reference triangle assigned to each vertex",
+    }
+    response = {
+        **prefix, "status": "measured" if np.any(known) else "target_depth_unknown",
+        "reference": position_reference, "coverage": coverage, "coverage_points": len(rows),
+        "coverage_known": int(known.sum()), "coverage_unknown": int((region & ~known).sum()),
+        "unknown_point_reasons": {"outside_connected_registered_skin": int((region & ~connected).sum()),
+                                  "lateral_or_nonfinite": int((connected & ~comparable).sum())},
+        "target_depth_mm": float(anchor_signed[0]) if float(anchor_lateral[0]) <= config["lateral_limit_mm"] else None,
+        "anchor_lateral_mm": float(anchor_lateral[0]), "anchor_current_world_mm": (current_anchor * scale).tolist(),
+        "sign": "positive_reference_outward_of_current_remaining_dent; negative_current_outward_overshoot",
+        "tolerance_mm": tolerance, "evidence_error_mm": config["evidence_error_mm"],
+        "native_alignment_guard_mm": numerical_limit, "classification_threshold_mm": threshold,
+        "lateral_limit_mm": config["lateral_limit_mm"], "point_classification_basis": (
+            "registered transition mask and radius are nominal permissions; "
+            "preview separately enforces geodesic support and hard protection"
+        ),
+        "statistics": {name: _statistics(mask, known, signed, lateral, threshold, current, scale, area)
+                       for name, mask in classes.items()},
+    }
+    if detail:
+        if len(rows) > _MAX_POINTS_RESPONSE:
+            response["point_rows_unavailable"] = "registered_sample_count_exceeds_point_reply_budget"
+        else:
+            response["points"] = [
+                {"vertex": int(i), "zone": next(name for name, mask in classes.items() if mask[i]),
+                 "point_world_mm": (current[i] * scale).tolist(), "reference_point_world_mm": (
+                     (reference[i] * scale).tolist() if connected[i] else None),
+                 "signed_target_mm": float(signed[i]) if connected[i] and finite[i] else None,
+                 "lateral_mm": float(lateral[i]) if connected[i] and finite[i] else None,
+                 "classification": ("unmatched" if not known[i] else "remaining_dent" if signed[i] > threshold
+                                    else "overshoot" if signed[i] < -threshold else "within_tolerance")}
+                for i in rows
+            ]
+    return response

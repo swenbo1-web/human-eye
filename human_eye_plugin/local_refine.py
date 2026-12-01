@@ -7,6 +7,7 @@ from hashlib import file_digest, sha256
 import json
 from pathlib import Path
 import re
+from struct import unpack
 import time
 
 from .active_observation_host import source_binding
@@ -23,10 +24,15 @@ _FIELDS = {
     "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
     "view_preview": {"preview_ref"},
     "verify_delivery": {"operation_id"},
+    "measure": set(),
 }
-_OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"}}
+_OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
+                    "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent")
 _VIEW_LIMIT = 2 * 1024 * 1024
+_VIEW_SETS = {"detail": ("front", "target_angle"), "portrait": ("portrait",),
+              "complete": ("front", "target_angle", "portrait")}
+_ARCHIVE_OPERATIONS = {"view_preview", "review", "measure"}
 
 TOOL_SCHEMA = {
     "name": TOOL_NAME,
@@ -56,7 +62,10 @@ TOOL_SCHEMA = {
             "strength": {"enum": ["subtle", "light", "moderate"]},
             "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
             "delivery": {"const": "save_copy_and_reopen"},
-            "view_set": {"enum": ["detail", "portrait"], "default": "detail"},
+            "measurement_detail": {"enum": ["summary", "points"], "default": "summary"},
+            "view_set": {"enum": list(_VIEW_SETS), "description": (
+                "Choose detail for front and oblique local crops, portrait for the full face, or complete for both. "
+                "Omit for this session's initial view.")},
         },
     },
 }
@@ -73,7 +82,7 @@ class LocalRefinement:
     def __init__(self, service, settings):
         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
         if (not service.production_mode or type(settings) is not dict
-                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen"}):
+                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -95,6 +104,13 @@ class LocalRefinement:
             raise ValueError("local_refine_approved_native_registration_required")
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
+        from .local_refine_measure import settings as measurement_settings
+        self.measurement = None
+        if "measurement" in settings:
+            self.measurement = measurement_settings(settings["measurement"], workspace, source, output)
+            if self.measurement["read_radius_mm"] < 1000 * registration["max_radius_m"]:
+                raise ValueError("local_refine_measurement_read_radius_below_brush_radius")
+            self.spec["measurement"] = self.measurement
         self.visual = settings.get("visual")
         self.visual_root = output / ".local_refine_views"
         if "visual" in settings:
@@ -102,6 +118,21 @@ class LocalRefinement:
                     or len(json.dumps(self.visual, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384):
                 raise ValueError("local_refine_trusted_registered_cameras_required")
             self.spec["visual"] = deepcopy(self.visual)
+        self.review_file = settings.get("review_file")
+        if "review_file" in settings:
+            if (self.visual is None or type(self.review_file) is not dict
+                    or set(self.review_file) != {"path", "sha256"} or type(self.review_file["path"]) is not str
+                    or type(self.review_file["sha256"]) is not str
+                    or re.fullmatch(r"[0-9a-f]{64}", self.review_file["sha256"]) is None):
+                raise ValueError("local_refine_trusted_saved_review_required")
+            before = _inside(self.review_file["path"], workspace)
+            if not before.is_file() or before.suffix != ".blend" or before == source or before.is_relative_to(output):
+                raise ValueError("local_refine_review_and_delivery_must_be_separate")
+            with before.open("rb") as stream:
+                actual = file_digest(stream, "sha256").hexdigest()
+            if actual != self.review_file["sha256"]:
+                raise ValueError("local_refine_saved_review_reference_mismatch")
+            self.spec["review_file"] = {"path": str(before), "sha256": actual}
         self.reopen = settings.get("reopen")
         if "reopen" in settings:
             if (type(self.reopen) is not dict or set(self.reopen) != {"blender_path", "blender_sha256"}
@@ -121,21 +152,43 @@ class LocalRefinement:
             del schema["properties"]["view_set"]
         else:
             tool["description"] += (" View the current preview_ref with view_preview before saving. "
-                "It returns fixed-camera before/current front and oblique images. Use portrait for a wider view. "
-                "After a change of draft, use the latest preview_ref.")
+                "It returns fixed-camera before/current images. Select portrait for the full face "
+                "or complete for the full face and both local crops. After a change of draft, use the latest preview_ref.")
         if self.reopen is None:
             schema["properties"]["op"]["enum"].remove("verify_delivery")
         else:
             tool["description"] += (" After commit, call verify_delivery with the same operation_id "
                 "to obtain the independent Blender reopen status. This does not write the delivery again.")
+        if self.review_file is not None:
+            allowed = _ARCHIVE_OPERATIONS
+            schema["properties"]["op"]["enum"] = [name for name in schema["properties"]["op"]["enum"] if name in allowed]
+            allowed_fields = {"op", "session_id"} | set().union(
+                *(_FIELDS[op] | _OPTIONAL_FIELDS.get(op, set()) for op in schema["properties"]["op"]["enum"]))
+            schema["properties"] = {key: value for key, value in schema["properties"].items() if key in allowed_fields}
+            schema["properties"]["preview_ref"] = {"const": "current"}
+            schema["properties"]["session_id"]["description"] = "Session for the saved draft under review."
+            tool["description"] = (
+                "View the configured saved draft against its original. Start with view_preview and preview_ref=current. "
+                "Omit view_set for the initial comparison. Request portrait for the full face, detail for front and "
+                "oblique local crops, or complete for both. Report what is visible and whether to keep the draft, "
+                "try a weaker repair, or discard it. Review checks the identity of this saved draft. "
+                "This is a read-only review."
+            )
+        tool["description"] += (" Measure without writing with a fresh observed region_ref, or a bound "
+            "scope_ref and its current preview_ref. Returns target depth only when an authorized corresponding "
+            "reference is available. Positive signed residual means a remaining dent, negative means overshoot.")
+        if self.reopen is not None and self.review_file is None:
+            tool["description"] += " Measure operation_id to independently read and re-measure the saved draft."
         return tool
 
     def image_content(self, value, args):
         if args["op"] != "view_preview" or value["status"] != "preview_view":
             return value, []
         rows = value["images"]
-        view_set = args.get("view_set", "detail")
-        views = ("front", "target_angle") if view_set == "detail" else ("portrait",)
+        view_set = args.get("view_set")
+        if view_set is None:
+            view_set = self.visual.get("first_view_set", "detail") if value["initial_view"] is True else "detail"
+        views = _VIEW_SETS[view_set]
         roles = [(view, state) for view in views for state in ("before", "preview")]
         if (value["preview_ref"] != args["preview_ref"] or value["view_set"] != view_set
                 or type(rows) is not list or [(r["view"], r["state"]) for r in rows] != roles):
@@ -157,11 +210,12 @@ class LocalRefinement:
             with source.open("rb") as stream:
                 data = stream.read(_VIEW_LIMIT + 1)
             if (len(data) > _VIEW_LIMIT or row["bytes"] != len(data) or row["sha256"] != sha256(data).hexdigest()
-                    or not data.startswith(b"\x89PNG\r\n\x1a\n")):
+                    or len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+                    or unpack(">II", data[16:24]) != (row["width"], row["height"])):
                 raise ValueError("local_refine_visual_artifact_bytes_unverified")
             source_image = row["source_image"]
             public = {k: v for k, v in row.items() if k not in {"path", "source_image"}}
-            public["native_full_render"] = {key:source_image[key] for key in ("sha256", "bytes")}
+            public["native_full_render"] = {key: source_image[key] for key in ("sha256", "bytes", "width", "height")}
             metadata.append({**public, "content_index": len(blocks) + 1})
             blocks.append({"type":"image", "mimeType":"image/png", "data":b64encode(data).decode("ascii")})
         return {**value, "images":metadata}, blocks
@@ -170,6 +224,10 @@ class LocalRefinement:
         if type(args) is not dict or type(args.get("op")) is not str or args["op"] not in _FIELDS:
             raise ValueError("local_refine_choose_an_operation_from_the_tool_schema")
         op = args["op"]
+        if self.review_file is not None and (op not in _ARCHIVE_OPERATIONS
+                or (op in {"view_preview", "review"} and args.get("preview_ref") != "current")
+                or (op == "measure" and "region_ref" not in args)):
+            raise ValueError("local_refine_saved_review_is_read_only")
         fields = set(args) - {"op", "session_id"}
         if not _FIELDS[op] <= fields or fields - _FIELDS[op] - _OPTIONAL_FIELDS.get(op, set()):
             raise ValueError("local_refine_operation_arguments_invalid")
@@ -191,6 +249,16 @@ class LocalRefinement:
                 raise ValueError("local_refine_evidence_must_match_current_source_region_id")
             if set(protect) != set(self.spec["registration"]["hard_regions"]):
                 raise ValueError("local_refine_protection_names_must_match_registered_hard_features")
+        elif op == "measure":
+            selectors = fields - {"measurement_detail"}
+            if (selectors not in ({"region_ref"}, {"scope_ref"}, {"scope_ref", "preview_ref"}, {"operation_id"})
+                    or args.get("measurement_detail", "summary") not in {"summary", "points"}):
+                raise ValueError("local_refine_measurement_choose_current_region_scope_or_saved_operation")
+            if "region_ref" in selectors and type(args["region_ref"]) is not dict:
+                raise ValueError("local_refine_current_region_reference_required")
+            if "operation_id" in selectors and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])
+                                                 or args.get("measurement_detail") == "points"):
+                raise ValueError("local_refine_measurement_saved_operation_summary_unavailable")
         elif op == "preview":
             direction = args.get("direction")
             if (args["edit"] not in _EDIT_INTENTS or direction not in (None, "surface_outward")
@@ -200,7 +268,7 @@ class LocalRefinement:
         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
                                  or args["delivery"] != "save_copy_and_reopen"):
             raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
-        elif op == "view_preview" and (self.visual is None or args.get("view_set", "detail") not in {"detail", "portrait"}):
+        elif op == "view_preview" and (self.visual is None or args.get("view_set", "detail") not in _VIEW_SETS):
             raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
         elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
             raise ValueError("local_refine_independent_verification_or_operation_unavailable")
@@ -220,14 +288,26 @@ class LocalRefinement:
         rejected, _ = service._read_source_identity()
         if rejected is not None:
             raise ValueError("local_refine_source_identity_unverified")
-        if spec["op"] == "verify_delivery":
+        measurement_reopen = spec["op"] == "measure" and "operation_id" in spec
+        if spec["op"] == "verify_delivery" or measurement_reopen:
             from .local_refine_delivery import verify_delivery
             service._check_request_budget("before_local_refine_independent_reopen")
             spec["deadline_ns"] = self._deadline()
-            return verify_delivery(spec, self.reopen["blender_path"], self.reopen["blender_sha256"])
+            delivery = verify_delivery(spec, self.reopen["blender_path"], self.reopen["blender_sha256"])
+            if not measurement_reopen:
+                return delivery
+            measure = delivery.get("verification", {}).get("readback", {}).get("measurement")
+            facts = {"operation_id": spec["operation_id"], "verification_status": delivery["status"],
+                     "verified": delivery["verified"], "verification_cache_hit": delivery["verification_cache_hit"],
+                     "elapsed_ns": delivery["elapsed_ns"], "writes": 0}
+            if not delivery["verified"] or measure is None:
+                return {**facts, "status": "target_depth_unknown", "reason": "saved_measurement_unverified",
+                        "target_depth_mm": None}
+            return {**measure, **facts, "preview_ref": delivery["save_receipt"]["preview_ref"],
+                    "saved_sha256": delivery["save_receipt"]["saved_sha256"]}
         with service.host.transaction():
             service._check_request_budget("before_local_refine_read")
-            if spec["op"] == "bind":
+            if spec["op"] == "bind" or (spec["op"] == "measure" and "region_ref" in spec):
                 capture = service.host.capture_scene()
                 binding = source_binding(capture)
                 validate_region_ref(capture, spec["region_ref"], service._check_request_budget, _binding=binding)

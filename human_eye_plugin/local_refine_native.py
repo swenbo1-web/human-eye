@@ -22,6 +22,7 @@ import numpy as np
 from . import local_refine_contact as contact
 from . import local_refine_visual as visual
 from .local_refine_dent import solve_dent
+from .local_refine_measure import measure as measure_target
 
 
 STORE = "_human_eye_local_refine_v1"
@@ -512,7 +513,7 @@ def view_preview(spec, scope, obj):
             "local_refine_visual_registration_required")
     live = verify_unchanged_context(scope, obj, spec)
     result = visual.preview_view(scope["visual"], spec["visual"], bpy.context.scene, obj,
-                                 spec["preview_ref"], live.geometry(), spec.get("view_set", "detail"),
+                                 spec["preview_ref"], live.geometry(), spec.get("view_set"),
                                  spec["deadline_ns"])
     verify_unchanged_context(scope, obj, spec)
     return result
@@ -652,14 +653,79 @@ def commit(state, spec, path, receipt, original):
     return result
 
 
+def saved_review(spec, state, original):
+    require(spec["preview_ref"] == "current" and spec.get("visual") is not None,
+            "local_refine_saved_review_is_read_only")
+    scene = bpy.context.scene
+    registration = spec["registration"]
+    obj = scene.objects.get(registration["object_name"])
+    require(obj is not None and obj.mode == "OBJECT" and not obj.hide_render
+            and scene.frame_current == registration["frame"] and scene.frame_subframe == 0
+            and float(scene.unit_settings.scale_length) == registration["units_m"],
+            "local_refine_saved_review_native_pose_not_verified")
+    live = mesh_read(obj)
+    if spec["op"] == "view_preview":
+        return visual.archive_view(spec, state, scene, obj, live, original)
+    prepared = state.get("archive_visual")
+    if prepared is None or not prepared["viewed"]:
+        return {"status": "awaiting_view", "preview_ref": spec["preview_ref"],
+                "visual": {"op": "view_preview", "session_id": spec["session_id"], "preview_ref": spec["preview_ref"]}}
+    read = visual.archive_receipt(spec, prepared, scene, obj, live, original)
+    return {"status": "reviewed", "preview_ref": spec["preview_ref"], "checks": read}
+
+
+def measure_pose(spec, obj, live):
+    proof = spec["registration"]
+    anchor = vector(proof["barycentric"]) @ live.world[live.faces[proof["source_triangle"]]]
+    direction = unit(proof["view_direction_outward"])
+    radius, metres = proof["max_radius_m"], proof["units_m"]
+    eligible = mask(proof["transition_vertices"], len(live.points), "local_refine_transition_indices_invalid")
+    try:
+        weights, edges, lengths = brush(live, anchor, eligible, proof["source_vertices"], radius, metres)
+    except RefineRefused as error:
+        current_estimate = {"status": "insufficient_evidence", "reason": str(error)}
+    else:
+        _, current_estimate = solve_dent(live.world, anchor, direction, eligible, weights, edges,
+                                         lengths, radius, metres, STRENGTH_FRACTIONS["light"], faces=live.faces)
+    guard_deadline(spec)
+    result = measure_target(spec.get("measurement"), proof, live, obj.name, obj.data.name,
+                            key_state(obj), live.geometry(), detail=spec.get("measurement_detail") == "points",
+                            current_estimate=current_estimate)
+    guard_deadline(spec)
+    return result
+
+
+def measure_live(spec, host, original):
+    if "region_ref" not in spec:
+        scope, obj = bound_scope(bpy.app.driver_namespace.get(STORE, {"scope": None}), spec)
+        require(scope["ref"] == spec["scope_ref"], "local_refine_unknown_scope")
+        require(spec.get("preview_ref") == scope["active"], "local_refine_preview_reference_expired")
+        live = verify_unchanged_context(scope, obj, spec)
+        return {**measure_pose(spec, obj, live), "scope_ref": scope["ref"], "preview_ref": scope["active"]}
+    require(file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
+    proof, region = spec["registration"], spec["region_ref"]
+    captured = ref_target(region, host, spec["capture_revision"])
+    obj = bpy.context.scene.objects.get(proof["object_name"])
+    require(obj is not None and obj.name == captured["name"] and obj.visible_get(),
+            "local_refine_registered_main_surface_missing")
+    live = mesh_read(obj)
+    registration(live, obj, proof, region, captured)
+    return {**measure_pose(spec, obj, live), "region_id": region["region_id"]}
+
+
 def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
-    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview", "commit", "revert"},
+    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview", "commit", "revert", "measure"},
             "local_refine_operation_invalid")
     guard_deadline(spec)
     original, root = isolated_file(spec)
-    state = state_for()
     op = spec["op"]
+    if op == "measure":
+        return measure_live(spec, host, original)
+    state = state_for()
+    if spec.get("review_file") is not None:
+        require(op in {"view_preview", "review"}, "local_refine_saved_review_is_read_only")
+        return saved_review(spec, state, original)
     if op == "bind":
         return start_scope(spec, host, state)
     if op == "commit":

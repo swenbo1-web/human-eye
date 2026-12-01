@@ -26,16 +26,24 @@ import numpy as np
 
 DETAIL = ("front", "target_angle")
 PORTRAIT = ("portrait",)
+VIEW_SETS = {"detail": DETAIL, "portrait": PORTRAIT, "complete": DETAIL + PORTRAIT}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 NO_GEOMETRY = {"CAMERA", "LIGHT", "EMPTY", "ARMATURE", "LATTICE", "LIGHT_PROBE", "SPEAKER"}
 PNG = b"\x89PNG\r\n\x1a\n"
 
 
 def validate(config):
-    if (type(config) is not dict or set(config) != {"size", "views"}
+    if (type(config) is not dict or not {"size", "views"} <= config.keys()
+            or config.keys() - {"size", "views", "first_view_set", "sides"}
+            or config.get("first_view_set", "detail") not in ("detail", "complete")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
         raise ValueError("local_refine_visual_registration_required")
+    sides = config.get("sides")
+    if "sides" in config and sides not in (
+            {"screen_left": "character_right", "screen_right": "character_left"},
+            {"screen_left": "character_left", "screen_right": "character_right"}):
+        raise ValueError("local_refine_visual_subject_sides_invalid")
     size = config["size"]
     for role, pose in config["views"].items():
         fields = {"target", "back", "scale", "crop"}
@@ -55,7 +63,7 @@ def validate(config):
                 raise ValueError("local_refine_visual_portrait_must_show_full_frame")
         elif (type(crop) is not list or len(crop) != 4 or any(type(v) is not int for v in crop)
               or not 0 <= crop[0] < crop[2] <= size or not 0 <= crop[1] < crop[3] <= size
-              or not 64 <= crop[2]-crop[0] <= 720 or not 64 <= crop[3]-crop[1] <= 720):
+              or not 64 <= crop[2]-crop[0] <= size or not 64 <= crop[3]-crop[1] <= size):
             raise ValueError("local_refine_visual_crop_invalid")
     return config
 
@@ -63,6 +71,10 @@ def validate(config):
 def _stamp(appearance):
     return sha256(json.dumps(appearance, sort_keys=True, allow_nan=False,
                              separators=(",", ":")).encode("utf8")).hexdigest()
+
+
+def _camera_signature(config):
+    return _stamp({key: value for key, value in config.items() if key != "first_view_set"})
 
 
 def _packed_image(image):
@@ -258,11 +270,15 @@ def image_pin(path):
     if not 0 < size <= MAX_IMAGE_BYTES:
         raise ValueError("local_refine_visual_png_outside_bound")
     with path.open("rb") as source:
-        if source.read(len(PNG)) != PNG:
+        head = source.read(24)
+        if len(head) != 24 or head[:8] != PNG or head[8:16] != b"\x00\x00\x00\x0dIHDR":
             raise ValueError("local_refine_visual_render_did_not_write_png")
+        width, height = struct.unpack(">II", head[16:24])
+        if not (0 < width <= 1440 and 0 < height <= 1440):
+            raise ValueError("local_refine_visual_png_dimensions_invalid")
         source.seek(0)
         digest = file_digest(source, "sha256").hexdigest()
-    return {"path": str(path), "bytes": size, "sha256": digest}
+    return {"path": str(path), "bytes": size, "sha256": digest, "width": width, "height": height}
 
 
 def _render(config, source, meshes, folder, roles, guard):
@@ -318,10 +334,18 @@ def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles
         raise ValueError("local_refine_visual_save_copy_failed")
     pinned = _file_pin(full)
     snapshot_ns = perf_counter_ns() - began
+    facts, worker = _independent_render(config, full, pinned, obj.name, geometry_sha, appearance,
+                                        folder, roles, deadline_ns, snapshot_ns=snapshot_ns)
+    return facts["frames"], worker
+
+
+def _independent_render(config, full, pinned, object_name, geometry_sha, appearance, folder, roles,
+                        deadline_ns, *, snapshot_ns=0, native_identity=None):
     helper = Path(__file__).resolve(strict=True)
     req = folder / "RENDER_REQUEST.json"
-    _json_write(req, {"snapshot": pinned, "config": config, "roles": roles, "object": obj.name,
-                      "expected_geometry_sha256": geometry_sha, "appearance_sha256": appearance,
+    _json_write(req, {"snapshot_path": str(full), "snapshot": pinned, "config": config, "roles": roles,
+                      "object": object_name, "expected_geometry_sha256": geometry_sha,
+                      "appearance_sha256": appearance, "native_identity": native_identity,
                       "source_gui_pid": os.getpid(), "deadline_ns": deadline_ns})
     env = {name: value for name, value in os.environ.items()
            if not name.upper().startswith(("BLENDER_", "BLENDERMCP_", "PYTHON"))}
@@ -363,10 +387,31 @@ def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles
     decoded = json.loads(out.read_bytes())
     if (set(decoded) != {"pid", "blender_version", "geometry_sha256", "appearance_sha256", "frames"}
             or decoded["pid"] == os.getpid() or decoded["pid"] != child.pid
-            or decoded["geometry_sha256"] != geometry_sha or decoded["appearance_sha256"] != appearance
+            or (geometry_sha is not None and decoded["geometry_sha256"] != geometry_sha)
+            or decoded["appearance_sha256"] != appearance
             or set(decoded["frames"]) != set(roles) or pinned != _file_pin(full)):
         raise ValueError("local_refine_visual_independent_state_not_verified")
-    return decoded["frames"], worker
+    return decoded, worker
+
+
+def archive_identity(source, mesh):
+    """The saved before and draft must cover the same frame and native faces."""
+    return _stamp([source.frame_current, source.frame_subframe, source.unit_settings.system,
+                   source.unit_settings.scale_length, mesh.matrix.tolist(),
+                   [sha256(rows.tobytes()).hexdigest() for rows in (mesh.faces, mesh.loops, mesh.polygons)]])
+
+
+def _visual_root(directory):
+    directory = Path(directory).resolve(strict=True)
+    root = directory / ".local_refine_views"
+    root.mkdir(exist_ok=True)
+    if root.resolve() != root:
+        raise ValueError("local_refine_visual_output_scope_mismatch")
+    owned = root / uuid4().hex
+    owned.mkdir()
+    return owned
+
+
 
 
 def _worker(request_path):
@@ -378,13 +423,13 @@ def _worker(request_path):
     request_path = Path(request_path).resolve(strict=True)
     folder = request_path.parent
     job = json.loads(request_path.read_bytes())
-    original = (folder / "render_snapshot.blend").resolve(strict=True)
+    original = Path(job["snapshot_path"]).resolve(strict=True)
     if (Path(bpy.data.filepath).resolve(strict=True) != original or _file_pin(original) != job["snapshot"]
             or os.getpid() == job["source_gui_pid"]):
         raise ValueError("local_refine_visual_independent_snapshot_mismatch")
     config = validate(job["config"])
     roles = tuple(job["roles"])
-    if roles not in (DETAIL, PORTRAIT, DETAIL + PORTRAIT):
+    if not roles or len(set(roles)) != len(roles) or not set(roles) <= set(DETAIL + PORTRAIT):
         raise ValueError("local_refine_visual_view_set_invalid")
     package = types.ModuleType("_local_refine_visual_worker")
     package.__path__ = [str(Path(__file__).resolve(strict=True).parent)]
@@ -395,9 +440,12 @@ def _worker(request_path):
     if obj is None:
         raise ValueError("local_refine_visual_subject_missing")
     bpy.context.view_layer.update()
-    geometry = native.mesh_read(obj).geometry()
+    mesh = native.mesh_read(obj)
+    geometry = mesh.geometry()
     meshes, appearance, _ = context(source, obj, geometry)
-    if geometry != job["expected_geometry_sha256"] or appearance != job["appearance_sha256"]:
+    wanted = job["expected_geometry_sha256"]
+    if ((wanted is not None and geometry != wanted) or appearance != job["appearance_sha256"]
+            or (job["native_identity"] is not None and archive_identity(source, mesh) != job["native_identity"])):
         raise ValueError("local_refine_visual_independent_state_not_verified")
 
     def guard():
@@ -420,29 +468,24 @@ def prepare(config, source, obj, scope, directory, geometry_sha, deadline_ns):
     _, appearance, signal = context(source, obj, geometry_sha)
     # Directory is bound to an already isolated, configured output root. File
     # names and state namespaces are process-generated.
-    directory = Path(directory).resolve(strict=True)
-    root = directory / ".local_refine_views"
-    root.mkdir(exist_ok=True)
-    if root.resolve() != root:
-        raise ValueError("local_refine_visual_output_scope_mismatch")
-    owned = root / uuid4().hex
+    owned = _visual_root(directory)
     before = owned / "before"
-    before.mkdir(parents=True)
+    before.mkdir()
     actual, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, before,
                                      DETAIL + PORTRAIT, deadline_ns)
-    return {"config": config, "signature": _stamp(config), "appearance": appearance, "scope": scope,
+    return {"config": config, "signature": _camera_signature(config), "appearance": appearance, "scope": scope,
             "root": owned, "baseline": actual, "base_geometry": geometry_sha,
             "baseline_signal": signal, "baseline_wall_ns": perf_counter_ns() - begin,
-            "baseline_worker": worker, "preview_cache": {}}
+            "baseline_worker": worker, "preview_cache": {}, "viewed": set()}
 
 
 def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_set, deadline_ns):
     begin = perf_counter_ns()
-    if _stamp(config) != prepared["signature"]:
+    if _camera_signature(config) != prepared["signature"]:
         raise ValueError("local_refine_visual_registration_changed")
-    roles = {"detail": DETAIL, "portrait": PORTRAIT}.get(view_set)
-    if roles is None:
-        raise ValueError("local_refine_visual_view_set_invalid")
+    initial = preview_ref not in prepared["viewed"]
+    view_set = _resolved_view_set(config, view_set, initial)
+    roles = VIEW_SETS[view_set]
     _, appearance, signal = context(source, obj, geometry_sha)
     if appearance != prepared["appearance"]:
         raise ValueError("local_refine_visual_appearance_changed_rebind_required")
@@ -455,6 +498,26 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
         latest, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, folder,
                                          tuple(missing), deadline_ns)
         cache.update(latest)
+    result = _response(prepared, config, cache, roles, preview_ref, view_set, initial, appearance,
+                       geometry_sha, signal)
+    prepared["viewed"].add(preview_ref)
+    new = len(missing)
+    result["work"] = {"baseline_renders_this_request": 0, "preview_renders_this_request": new,
+                      "image_reuses": len(result["images"]) - new, "wall_ns": perf_counter_ns() - begin,
+                      "baseline_first_capture_ns": prepared["baseline_wall_ns"], "baseline_first_renders": 3,
+                      "new_preview_render_ns": sum(cache[role]["render_ns"] for role in missing),
+                      "new_preview_crop_ns": sum(cache[role]["crop_ns"] for role in missing), "worker": worker}
+    return result
+
+
+def _resolved_view_set(config, choice, initial):
+    view_set = choice if choice is not None else (config.get("first_view_set", "detail") if initial else "detail")
+    if view_set not in VIEW_SETS:
+        raise ValueError("local_refine_visual_view_set_invalid")
+    return view_set
+
+
+def _response(prepared, config, cache, roles, preview_ref, view_set, initial, appearance, geometry_sha, signal):
     images = []
     for role in roles:
         for state, record, digest in (("before", prepared["baseline"][role], prepared["base_geometry"]),
@@ -464,17 +527,81 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
                 raise ValueError("local_refine_visual_cached_pixels_changed")
             images.append(dict(record, role=role + "_" + state, view=role, state=state,
                                evaluated_geometry_sha256=digest, preview_ref=preview_ref))
-    new = len(missing)
     return {"status": "preview_view", "preview_ref": preview_ref, "scope_ref": prepared["scope"],
-            "view_set": view_set, "base_geometry_sha256": prepared["base_geometry"],
+            "view_set": view_set, "initial_view": initial, "base_geometry_sha256": prepared["base_geometry"],
             "evaluated_geometry_sha256": geometry_sha, "render_appearance_sha256": appearance,
             "base_render_state_sha256": prepared["baseline_signal"], "preview_render_state_sha256": signal,
             "camera_registration_sha256": prepared["signature"], "images": images,
-            "work": {"baseline_renders_this_request": 0, "preview_renders_this_request": new,
-                     "image_reuses": len(images) - new, "wall_ns": perf_counter_ns() - begin,
-                     "baseline_first_capture_ns": prepared["baseline_wall_ns"], "baseline_first_renders": 3,
-                     "new_preview_render_ns": sum(cache[role]["render_ns"] for role in missing),
-                     "new_preview_crop_ns": sum(cache[role]["crop_ns"] for role in missing), "worker": worker}}
+            "side_guide": config.get("sides", {"orientation": "Use screen-left and screen-right as shown."})}
+
+
+def _archive_context(spec, source, obj, mesh, current_file):
+    config = validate(spec["visual"])
+    _, appearance, signal = context(source, obj, mesh.geometry())
+    native = archive_identity(source, mesh)
+    before_file = Path(spec["review_file"]["path"])
+    paths = {"before": before_file, "preview": current_file}
+    pins = {name: _file_pin(path) for name, path in paths.items()}
+    if (pins["before"]["sha256"] != spec["review_file"]["sha256"]
+            or pins["preview"]["sha256"] != spec["expected_input_sha256"]):
+        raise ValueError("local_refine_visual_saved_review_file_changed")
+    identity = _stamp([pins, _stamp(config), signal, native])
+    return config, appearance, signal, native, paths, pins, identity
+
+
+def archive_receipt(spec, prepared, source, obj, mesh, current_file):
+    _, _, _, _, _, pins, identity = _archive_context(spec, source, obj, mesh, current_file)
+    if prepared["identity"] != identity:
+        raise ValueError("local_refine_visual_saved_review_state_changed")
+    return {"status": "saved_draft_identity_verified", "read_only": True,
+            "scope_ref": prepared["scope"], "before_sha256": pins["before"]["sha256"],
+            "preview_sha256": pins["preview"]["sha256"], "evaluated_geometry_sha256": mesh.geometry()}
+
+
+def archive_view(spec, state, source, obj, mesh, current_file):
+    """Compare two pinned, saved states without applying edits to the live copy."""
+    began = perf_counter_ns()
+    config, appearance, signal, native, paths, pins, identity = _archive_context(
+        spec, source, obj, mesh, current_file)
+    prepared = state.get("archive_visual")
+    if prepared is None:
+        prepared = {"scope": "saved-review:" + identity, "signature": _camera_signature(config),
+                    "identity": identity, "root": _visual_root(spec["output_root"]), "viewed": False,
+                    "baseline": {}, "preview": {}}
+        state["archive_visual"] = prepared
+    elif prepared["identity"] != identity:
+        raise ValueError("local_refine_visual_saved_review_state_changed")
+    initial = not prepared["viewed"]
+    view_set = _resolved_view_set(config, spec.get("view_set"), initial)
+    roles = VIEW_SETS[view_set]
+    workers = {}
+    for name, key in (("before", "baseline"), ("preview", "preview")):
+        cache = prepared[key]
+        missing = tuple(role for role in roles if role not in cache)
+        if not missing:
+            continue
+        folder = prepared["root"] / uuid4().hex
+        folder.mkdir()
+        wanted = mesh.geometry() if name == "preview" else prepared.get("base_geometry")
+        facts, worker = _independent_render(config, paths[name], pins[name], obj.name, wanted, appearance,
+                                            folder, missing, spec["deadline_ns"], native_identity=native)
+        cache.update(facts["frames"])
+        workers[name] = {**worker, "new_roles": list(missing)}
+        if name == "before":
+            prepared["base_geometry"] = facts["geometry_sha256"]
+            prepared["baseline_signal"] = _stamp([appearance, prepared["base_geometry"]])
+    result = _response(prepared, config, prepared["preview"], roles, spec["preview_ref"], view_set,
+                       initial, appearance, mesh.geometry(), signal)
+    basis_renders = len(workers.get("before", {}).get("new_roles", []))
+    preview_renders = len(workers.get("preview", {}).get("new_roles", []))
+    result["work"] = {"baseline_renders_this_request": basis_renders,
+                      "preview_renders_this_request": preview_renders,
+                      "image_reuses": len(result["images"]) - basis_renders - preview_renders,
+                      "wall_ns": perf_counter_ns() - began, "workers": workers}
+    result["saved_state"] = {"before_sha256": pins["before"]["sha256"],
+                             "preview_sha256": pins["preview"]["sha256"], "review_only": True}
+    prepared["viewed"] = True
+    return result
 
 
 if __name__ == "__main__":
