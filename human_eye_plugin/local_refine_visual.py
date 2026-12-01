@@ -229,12 +229,15 @@ def _studio(config, source, meshes):
             bpy.data.worlds.remove(world)
 
 
-def _set_camera(scene, camera, pose, size):
+def _camera_pose(pose):
     back = Vector(pose["back"]).normalized()
     right = Vector(pose.get("up", (0, 0, 1))).cross(back).normalized()
     up = back.cross(right)
-    camera.location = Vector(pose["target"]) + 3 * back
-    camera.rotation_euler = Matrix((right, up, back)).transposed().to_euler()
+    return Vector(pose["target"]) + 3 * back, Matrix((right, up, back)).transposed().to_euler()
+
+
+def _set_camera(scene, camera, pose, size):
+    camera.location, camera.rotation_euler = _camera_pose(pose)
     camera.data.ortho_scale = pose["scale"]
     scene.view_layers[0].update()
     return {"world_camera": [list(row) for row in camera.matrix_world], "scale": pose["scale"],

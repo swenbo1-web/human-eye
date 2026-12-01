@@ -87,15 +87,18 @@ def registration_binding(mesh, proof, visual_config):
 
 
 def camera_receipts(visual_config):
-    """Capture the same camera transforms the renderer uses, with no pixels or scene meshes."""
-    import bpy
-
+    """Build the renderer's unparented orthographic cameras without creating Blender data."""
     from . import local_refine_visual as visual
 
     config = visual.validate(visual_config)
-    with visual._studio(config, bpy.context.scene, ()) as (scene, camera):
-        return {role: visual._set_camera(scene, camera, config["views"][role], config["size"])
-                for role in (*DETAIL_VIEWS, "portrait")}
+    records = {}
+    for role, pose in config["views"].items():
+        location, rotation = visual._camera_pose(pose)
+        transform = rotation.to_matrix().to_4x4()
+        transform.translation = location
+        records[role] = {"world_camera": [list(row) for row in transform], "scale": pose["scale"],
+                         "full_resolution": [config["size"], config["size"]], "crop": pose["crop"]}
+    return records
 
 
 def _camera_frame(camera):
@@ -288,23 +291,30 @@ def _collect(estimate, scope, obj, guide, visual_config, live_mesh, guard, visua
         return "registered_view_render_layers_unqualified"
     estimate.update(camera_registration_sha256=bound["camera_registration_sha256"],
                     registration_sha256=bound["registration_sha256"], render_appearance_sha256=appearance)
-    with visual._studio(config, source_scene, meshes) as (scene, camera_obj):
-        cameras = {role: visual._set_camera(scene, camera_obj, config["views"][role], config["size"])
-                   for role in (*DETAIL_VIEWS, "portrait")}
-        estimate["cameras"] = cameras
-        back = [np.asarray(cameras[role]["world_camera"])[:3, 2] for role in DETAIL_VIEWS]
-        alignment = abs(float(np.dot(back[0], back[1]) / (np.linalg.norm(back[0]) * np.linalg.norm(back[1]))))
-        if alignment > math.cos(math.radians(MIN_VIEW_ANGLE_DEGREES)):
-            return "independent_camera_angles_required"
-        with bpy.context.temp_override(scene=scene, view_layer=scene.view_layers[0]):
-            depsgraph = bpy.context.evaluated_depsgraph_get()
-            for row in guide["points"]:
-                guard()
-                point, reason = _point_constraints(row, scope, obj, scene, depsgraph, cameras,
-                                                   config, original, current)
-                if point is not None:
-                    estimate["points"].append(point)
-                if reason is not None:
-                    return reason.removeprefix("local_refine_sparse_")
+    # A read must leave live scene IDs and dependency relations alone. Use native
+    # rays from the original view layer only when it presents the studio meshes.
+    view_layer = bpy.context.view_layer
+    visible = {item for item in source_scene.objects if item.type not in visual.NO_GEOMETRY
+               and item.visible_get(view_layer=view_layer)}
+    if visible != set(meshes):
+        return "registered_viewport_and_render_geometry_differ"
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    if any(item.is_instance and item.object.type not in visual.NO_GEOMETRY for item in depsgraph.object_instances):
+        return "registered_viewport_geometry_instances_unqualified"
+    estimate["native_visibility_basis"] = "viewport_meshes_equal_registered_render_meshes_no_instances"
+    cameras = camera_receipts(config)
+    estimate["cameras"] = cameras
+    back = [np.asarray(cameras[role]["world_camera"])[:3, 2] for role in DETAIL_VIEWS]
+    alignment = abs(float(np.dot(back[0], back[1]) / (np.linalg.norm(back[0]) * np.linalg.norm(back[1]))))
+    if alignment > math.cos(math.radians(MIN_VIEW_ANGLE_DEGREES)):
+        return "independent_camera_angles_required"
+    for row in guide["points"]:
+        guard()
+        point, reason = _point_constraints(row, scope, obj, source_scene, depsgraph, cameras,
+                                           config, original, current)
+        if point is not None:
+            estimate["points"].append(point)
+        if reason is not None:
+            return reason.removeprefix("local_refine_sparse_")
     guard()
     return None
