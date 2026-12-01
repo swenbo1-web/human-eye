@@ -112,7 +112,7 @@ def normalize_pose(rows):
     """A newly created sole Basis has the same effective pose as no shape keys."""
     rows = [list(row) for row in rows if row[0] != "Human Eye \u00b7 Local Lift"]
     if (len(rows) == 1 and rows[0][0] == rows[0][4] and
-            rows[0][1:4] == [0.0, False, ""]):
+            rows[0][1] in (0.0, 1.0) and rows[0][2:4] == [False, ""]):
         return []
     if any(row[0] != row[4] and row[1] != 0.0 and not row[2] for row in rows):
         _ensure(all(len(row) == 8 and isinstance(row[7], str) and _SHA.fullmatch(row[7]) for row in rows),
