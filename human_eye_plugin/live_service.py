@@ -1047,6 +1047,11 @@ class LiveSpatialService:
         if type(include_image) is not bool:
             raise ValueError("include_image must be boolean")
         query = validate_query(query)
+        if query['mode'] == 'native_appearance':
+            if (not include_image or task_instruction or focal_id is not None or reference_id is not None
+                    or goal is not None or scene_delta is not None or task_context is not None):
+                raise ValueError('native_appearance requires only the current scene camera and image output')
+            return self._observe_native_appearance(session_id)
         if query['mode'] == 'registered_frame_pick':
             if (include_image or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None or task_context is not None):
@@ -1685,9 +1690,53 @@ class LiveSpatialService:
         with self._read_context.lock:
             self._read_context.register_observation_frames(cards)
 
+    def _native_appearance_deadline(self, stage):
+        remaining = self._check_request_budget(stage)
+        duration = min(30., getattr(self.host, 'timeout_s', 30.))
+        return time.perf_counter_ns() + int(min(duration, remaining if remaining is not None else duration) * 1e9)
+
+    def _observe_native_appearance(self, session_id):
+        from .active_observation_host import source_binding
+        from .registered_frame_pick import prepare_native_appearance
+
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        render = getattr(self.host, 'render_native_appearance', None)
+        if not callable(render):
+            raise ValueError('native_appearance_unsupported_by_current_host')
+        context = self._read_context
+        with context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            deadline = self._native_appearance_deadline('before_native_appearance_render')
+            self.record_event('native_appearance_render_request', session_id=session_id)
+            with span('host.native_appearance_render', kind='host'):
+                reply = render(deadline)
+            self._check_request_budget('after_native_appearance_render')
+            with span('host.capture', kind='host'):
+                capture = self.host.capture_scene()
+            self._check_request_budget('after_native_appearance_capture')
+            binding = source_binding(capture)
+            directory = self.state_path.with_name(self.state_path.name + '.active_observation')
+            card, frame = prepare_native_appearance(reply, capture, binding, directory)
+            context.activate(capture, 'native_appearance', None)
+            value = dict(result_kind='active_observation', observation_status='native_appearance',
+                status='complete', session_id=session_id, binding=binding, frames=[frame],
+                _registered_pick_source=card, read_only=True, execution_authority=False,
+                facts={'native_appearance': {**copy.deepcopy(card.native_binding),
+                    'capture_state_before': reply['capture_state_before'], 'render_restored': True,
+                    'scope': 'original_opaque_scene_camera_geometric_first_layer'}},
+                work={'capture_calls': 1, 'raster_attempts': 1, 'raster_completed': 1,
+                      'PNG_bytes': card.png_bytes, 'NPZ_bytes': 0},
+                stages={'host_render_ns': reply['render_elapsed_ns']})
+            self._bind_read_result(value, source_check)
+        return value
+
     def _observe_registered_frame_pick(self, session_id, query):
         from .active_observation_host import source_binding
-        from .registered_frame_pick import frame_source, sample
+        from .registered_frame_pick import (NativeAppearanceFrame, _MAX_PNG_BYTES, _verified_payload,
+                                            frame_source, native_sample, sample)
 
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
@@ -1703,21 +1752,31 @@ class LiveSpatialService:
             pixel = query['pixel']
             if card.size != (pixel['width'], pixel['height']):
                 raise ValueError('registered_frame_pick_frame_size_mismatch')
-            self._check_request_budget('before_registered_frame_pick_capture')
-            capture_started = time.perf_counter_ns()
-            with span('host.capture', kind='host'):
-                capture = self.host.capture_scene()
-            capture_closed = time.perf_counter_ns()
-            self._check_request_budget('after_registered_frame_pick_capture')
-            binding = source_binding(capture)
-            if frame_source(capture, binding) != card.source:
-                context.expire_observation_frames()
-                raise ValueError('registered_frame_pick_current_source_mismatch')
-            validate_closed = time.perf_counter_ns()
-            value = sample(card, capture, binding, pixel, self._check_request_budget)
+            if isinstance(card, NativeAppearanceFrame):
+                deadline = self._native_appearance_deadline('before_native_appearance_pick')
+                png = _verified_payload(card.png_path, card.png_bytes, card.token['image_sha256'], _MAX_PNG_BYTES)
+                with span('host.native_appearance_pick', kind='host'):
+                    reply = self.host.pick_native_appearance(card.native_frame_id, pixel, deadline)
+                self._check_request_budget('after_native_appearance_pick')
+                value = native_sample(card, reply, pixel, len(png))
+            else:
+                self._check_request_budget('before_registered_frame_pick_capture')
+                capture_started = time.perf_counter_ns()
+                with span('host.capture', kind='host'):
+                    capture = self.host.capture_scene()
+                capture_closed = time.perf_counter_ns()
+                self._check_request_budget('after_registered_frame_pick_capture')
+                binding = source_binding(capture)
+                if frame_source(capture, binding) != card.source:
+                    context.expire_observation_frames()
+                    raise ValueError('registered_frame_pick_current_source_mismatch')
+                validate_closed = time.perf_counter_ns()
+                value = sample(card, capture, binding, pixel, self._check_request_budget)
             self._bind_read_result(value, source_check)
-        value['stages'].update(host_capture_ns=capture_closed - capture_started,
-            current_binding_ns=validate_closed - capture_closed, service_total_ns=time.perf_counter_ns() - started)
+        if not isinstance(card, NativeAppearanceFrame):
+            value['stages'].update(host_capture_ns=capture_closed - capture_started,
+                current_binding_ns=validate_closed - capture_closed)
+        value['stages']['service_total_ns'] = time.perf_counter_ns() - started
         self.record_event('observe', session_id=session_id, status=value['status'],
             observation_mode='registered_frame_pick', task_work=value['work'])
         return value
@@ -1817,11 +1876,13 @@ class LiveSpatialService:
                     construction_callback=before_construction, check_budget=self._check_request_budget)
                 measurement_work = {}
                 measurement_started = time.perf_counter_ns()
-                measurement_key = query_key({'mode': 'source_region', 'region_id': region_id,
-                    'reference': query['reference'], 'requested_facts': query['requested_facts']})
-                task, task_hit = context.result(measurement_key, lambda: measure_region(
-                    prepared, query['reference'], context.scene_cache,
-                    self._check_request_budget, measurement_work))
+                task, task_hit = None, False
+                if 'reference' in query:
+                    measurement_key = query_key({'mode': 'source_region', 'region_id': region_id,
+                        'reference': query['reference'], 'requested_facts': query['requested_facts']})
+                    task, task_hit = context.result(measurement_key, lambda: measure_region(
+                        prepared, query['reference'], context.scene_cache,
+                        self._check_request_budget, measurement_work))
                 measurement_closed = time.perf_counter_ns()
             except Exception as error:
                 self.record_event('source_region_failed', session_id=session_id,
@@ -1829,9 +1890,10 @@ class LiveSpatialService:
                     error_type=type(error).__name__)
                 raise
             result['session_id'] = session_id
-            result['task_result'] = task
             self._bind_read_result(result, source_check)
-            self._bind_read_result(task, source_check)
+            if task is not None:
+                result['task_result'] = task
+                self._bind_read_result(task, source_check)
             if result['frames']:
                 from .registered_frame_pick import frame_source
                 result['_registered_pick_source'] = frame_source(captured, binding, display=display,
@@ -1845,8 +1907,9 @@ class LiveSpatialService:
                 region_array_preparation_calls=int(not prepare_hit), camera_preparation_calls=int(not prepare_hit))
             if task_hit:
                 measurement_work = {key: 0 for key in measurement_work}
-            measurement_work['result_cache_hit'] = task_hit
-            result['work']['task_query'] = measurement_work
+            if task is not None:
+                measurement_work['result_cache_hit'] = task_hit
+                result['work']['task_query'] = measurement_work
             result.setdefault('stages', {}).update(
                 host_capture={'started_ns': capture_started, 'closed_ns': capture_closed,
                               'elapsed_ns': capture_closed - capture_started},

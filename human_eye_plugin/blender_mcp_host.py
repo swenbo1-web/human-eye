@@ -45,7 +45,7 @@ _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _OBSERVATION_UNPROBED = object()
 _SELECTIVE_SOURCE_REGION = 'capture_source_region_pair'
 _SELECTIVE_CAPTURE_CACHE_BYTES = 2 * 1024 * 1024
-_OBSERVATION_COMMANDS=frozenset({'capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit',_SELECTIVE_SOURCE_REGION})
+_OBSERVATION_COMMANDS=frozenset({'capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit','render_native_appearance','pick_native_appearance',_SELECTIVE_SOURCE_REGION})
 _STRUCTURE_COMMANDS=frozenset({'observe_arm_twist','mesh_structure_capabilities','observe_mesh_structure','mesh_region_summary_capabilities',
     'observe_mesh_structure_summary','patch_observation_capabilities','observe_patch',
     'nonplanar_observation_capabilities','observe_nonplanar_patch','surface_geometry_capabilities','observe_surface_geometry','capture_surface_source','reference_view_capabilities','observe_reference_patch'})
@@ -456,6 +456,13 @@ class BlenderMCPHost:
             raise ValueError('Arm twist selection requires an object')
         return _validate_arm_twist_report(self._request('observe_arm_twist', {'selection': selection}), selection)
 
+    def render_native_appearance(self, deadline_ns):
+        return self._request('render_native_appearance', {'deadline_ns': deadline_ns})
+
+    def pick_native_appearance(self, native_frame_id, pixel, deadline_ns):
+        return self._request('pick_native_appearance', {'native_frame_id': native_frame_id,
+            'pixel': pixel, 'deadline_ns': deadline_ns})
+
     def native_observation_capabilities(self):
         with self._lock:
             self._ensure_live()
@@ -661,7 +668,9 @@ class BlenderMCPHost:
             'capture_surface_scan': {'threshold_m', 'deadline_ns', 'max_response_bytes'},
             'native_observation_capabilities': set(),
             'observe_readonly_native': {'request_id', 'focal_id', 'reference_id', 'expected_capture_revision', 'deadline_ns', 'view'},
-            'last_readonly_native_audit': {'request_id'}}
+            'last_readonly_native_audit': {'request_id'},
+            'render_native_appearance': {'deadline_ns'},
+            'pick_native_appearance': {'native_frame_id', 'pixel', 'deadline_ns'}}
         if command == 'capture_nearest_candidates' and type(params) is dict and 'selector' in params:
             required[command] = required[command] | {'selector'}
         if command == _SELECTIVE_SOURCE_REGION and type(params) is dict and 'known' in params:

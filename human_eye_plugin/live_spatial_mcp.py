@@ -98,10 +98,10 @@ _QUERY_SCHEMA = {
     "type": "object",
     "description": "Selectors use name OR id. Legacy exact_pairs/nearest/top1 use object_ids/max_exact_pairs. nearest needs complete exact nonpenetrating order; top1 may prune by strict outward bounds and reports ties. Unknown/budget-limited proofs do not certify nearest.",
     "properties": {
-        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region", "registered_frame_pick"]},
+        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region", "registered_frame_pick", "native_appearance"]},
         "frame": {"type": "object", "required": ["image_ref", "frame_identity", "image_sha256"],
             "additionalProperties": False, "properties": {
-                "image_ref": {"type": "string", "pattern": "^(active-host-image|source-region-image):[0-9a-f]{64}$"},
+                "image_ref": {"type": "string", "pattern": "^(active-host-image|source-region-image|native-appearance-image):[0-9a-f]{64}$"},
                 "frame_identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                 "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
         "pixel": {"type": "object", "required": ["row", "column", "width", "height"],
@@ -176,12 +176,19 @@ _QUERY_SCHEMA = {
                "then": {"required": ["frame", "pixel"], "properties": {"mode": {}, "frame": {}, "pixel": {}},
                         "additionalProperties": False},
                "else": {"properties": {"frame": False, "pixel": False}}},
+              {"if": {"required": ["mode"], "properties": {"mode": {"const": "native_appearance"}}},
+               "then": {"properties": {"mode": {}}, "additionalProperties": False}},
               {"if": {"properties": {"mode": {"const": "source_region"}}, "required": ["mode"]},
-               "then": {"required": ["reference", "requested_facts"],
-                        "properties": {"mode": {}, "region": {}, "region_ref": {}, "reference": {},
+               "then": {"properties": {"mode": {}, "region": {}, "region_ref": {}, "reference": {},
                             "requested_facts": {"const": ["surface_proximity"]}},
-                        "oneOf": [{"required": ["region"], "not": {"required": ["region_ref"]}},
-                                  {"required": ["region_ref"], "not": {"required": ["region"]}}],
+                        "oneOf": [
+                            {"required": ["region", "reference", "requested_facts"],
+                             "not": {"required": ["region_ref"]}},
+                            {"required": ["region_ref", "reference", "requested_facts"],
+                             "not": {"required": ["region"]}},
+                            {"required": ["region_ref"],
+                             "not": {"anyOf": [{"required": ["region"]}, {"required": ["reference"]},
+                                               {"required": ["requested_facts"]}]}}],
                         "additionalProperties": False}},
               {"if": {"properties": {"mode": {"const": "active_observation"}}, "required": ["mode"]},
                "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}, "task_query": {}, 'region_task': {}, 'focus': {}},
@@ -274,6 +281,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "object-table references, original distance_m and derived distance_mm. Explicit full returns detailed current "
             "evidence with witnesses. Combine observations using their scene/source binding."
             " For finite active observation use {\"query\":{\"mode\":\"active_observation\"},\"include_image\":true}; add query.objects=[{\"name\":\"Target\"}] for one visual target with scene occluders. Returns brief source-bound region locations, owned-pixel anchors and remaining unknowns with up to six 512px native PNGs. Optional query.task_query supplies one ordered task query over whole objects. Its task_result, requested values, witnesses and source bindings appear in both brief and full. Explicit response_detail=full includes diagnostics."
+            " Use query={mode:native_appearance} for a registered opaque scene-camera Blender original when the current host can prove its geometry, camera and display. "
             " Originals carrying a registered_frame_pick entry can be inspected with "
             "query={mode:registered_frame_pick,frame:<entry.frame>,pixel:{row,column,width,height}}. "
             "Use zero-based row and column in the original PNG with the issued width and height. "
@@ -281,7 +289,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "Background, the layer behind the first surface and complete visibility remain unknown. "
             "Use a current original, since locator images, scene changes and expired frames are rejected."
             " Optional query.region_task={area_min_m2,area_max_m2,normal_z_min} discovers whole-scene rectangular regions with inclusive area and directed unit-normal z limits, then obtains needed local evidence. It combines with task_query. Its region rows and image references identify each scope and actual frame, including repeated view names."
-            " For an explicit evaluated triangle subset use query={mode:source_region,region:{object:{name:Target},source_triangle_indices:[0,1]},reference:{name:Reference},requested_facts:[surface_proximity]}. For world bounds, replace source_triangle_indices with world_box_m:{min:[0,0,0],max:[1,1,1]} to select triangles whose three vertices are inside the closed box. A returned top-level region_ref replaces region on later requests. Image depth uses the captured active view layer's effective visible meshes, retaining complete source indices. Measurements cover every selected triangle, including unseen portions and an explicitly selected hidden reference. Missing current display evidence or zero selected image pixels returns partial/evidence_insufficient with the measured task_result preserved. Default brief includes distance, nearest points with source faces, and region_ref. Use response_detail=full for face mappings and diagnostics."
+            " For an explicit evaluated triangle subset use query={mode:source_region,region:{object:{name:Target},source_triangle_indices:[0,1]},reference:{name:Reference},requested_facts:[surface_proximity]}. For world bounds, replace source_triangle_indices with world_box_m:{min:[0,0,0],max:[1,1,1]} to select triangles whose three vertices are inside the closed box. A returned top-level region_ref replaces region on later requests. Use query={mode:source_region,region_ref:<issued>} for observation alone without a measurement reference. Image depth uses the captured active view layer's effective visible meshes, retaining complete source indices. Measurements cover every selected triangle, including unseen portions and an explicitly selected hidden reference. Missing current display evidence or zero selected image pixels returns partial/evidence_insufficient with the measured task_result preserved. Default brief includes distance, nearest points with source faces, and region_ref. Use response_detail=full for face mappings and diagnostics."
         ),
         "inputSchema": {
             "type": "object",
@@ -1982,11 +1990,13 @@ def _validate_source_region_projection(value):
     """Share the existing source-selection and frame checks across both details."""
     from .query_policy import validate_source_region_query
 
-    task = value['task_result']
+    task = value.get('task_result')
     reference = value['region_ref']
-    validate_source_region_query({'mode': 'source_region', 'region_ref': reference,
-        'reference': {'id': task['reference']['object_id']}, 'requested_facts': ['surface_proximity']})
-    if (value['result_kind'] != 'source_region' or task['region_ref'] != reference
+    query = {'mode': 'source_region', 'region_ref': reference}
+    if task is not None:
+        query.update(reference={'id': task['reference']['object_id']}, requested_facts=['surface_proximity'])
+    validate_source_region_query(query)
+    if (value['result_kind'] != 'source_region' or task is not None and task['region_ref'] != reference
             or value['facts']['region']['source_triangle_indices'] != reference['source_triangle_indices']):
         raise ValueError('source_region_result_scope_mismatch')
     for frame in value['frames']:
@@ -2384,6 +2394,9 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         native_blocks_constructed=0, mcp_content_ready=False,
         consumer_read_status='unconfirmed')
     source_region = value.get('result_kind') == 'source_region'
+    native_appearance = value.get('observation_status') == 'native_appearance'
+    if native_appearance or (source_region and 'task_result' not in value):
+        response_detail = 'full'
     metadata = {}
     if not source_region:
         metadata = {key: copy.deepcopy(value[key]) for key in (
@@ -2439,8 +2452,15 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             if hashlib.sha256(raw).hexdigest() != frame['image_sha256']:
                 raise ValueError('Active observation PNG source binding changed')
             public = _public_native_png(raw)
-            if public != raw or public[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00':
+            if native_appearance:
+                # The stock scene render's original bytes, including ancillary
+                # chunks, are its frame identity. The parser above validates
+                # the PNG; the analytical route preserves its old projection.
+                public = raw
+            elif public != raw or public[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00':
                 raise ValueError('Active observation requires the registered 512px PNG bytes')
+            if native_appearance and frame_pick_offer is None:
+                raise ValueError('Native appearance requires a registered original')
             if frame_pick_offer is not None:
                 from .registered_frame_pick import png_size
                 dimensions.append(png_size(public))
@@ -2536,6 +2556,8 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                     metadata['task_result'] = metadata.pop('task_result')
         if frame_pick_offer is not None and not is_error and dimensions:
             rows = frame_pick_offer(value, dimensions)
+            if native_appearance and len(rows) != 1:
+                raise ValueError('Native appearance requires one registered original')
             if rows:
                 # Keep the original-frame token available during brief clipping.
                 metadata = {'registered_frame_pick': rows, **metadata}

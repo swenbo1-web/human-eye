@@ -1,4 +1,5 @@
 """Read the first visible sample of an original frame published by MCP."""
+import base64
 from dataclasses import dataclass
 import copy
 import hashlib
@@ -12,6 +13,7 @@ from typing import NamedTuple
 import numpy as np
 
 from .active_observation_images import OWNER_SCHEMA, TRIANGLE_ID_SCOPE
+from .active_observation_host import fingerprint
 from .read_context import capture_key
 from .source_region import _source_ref, display_state, ordered_geometry_identity
 
@@ -28,7 +30,7 @@ def validate_query(query):
     if (set(query) != {'mode', 'frame', 'pixel'} or type(frame) is not dict
             or set(frame) != set(_FRAME_KEYS)
             or type(frame['image_ref']) is not str
-            or re.fullmatch(r'(active-host-image|source-region-image):[0-9a-f]{64}', frame['image_ref']) is None
+            or re.fullmatch(r'(active-host-image|source-region-image|native-appearance-image):[0-9a-f]{64}', frame['image_ref']) is None
             or any(type(frame[key]) is not str or _DIGEST.fullmatch(frame[key]) is None
                    for key in _FRAME_KEYS[1:])):
         raise ValueError('registered_frame_pick requires the issued original frame token')
@@ -82,9 +84,111 @@ class RegisteredFrame:
                 'view_name': self.view_name, 'native_content_block_index': native_index}
 
 
+@dataclass(frozen=True)
+class NativeAppearanceFrame:
+    source: FrameSource
+    token: dict
+    size: tuple
+    png_path: Path
+    png_bytes: int
+    native_frame_id: str
+    native_binding: dict
+    source_binding: dict
+    face_counts: tuple
+
+    def public_token(self, native_index):
+        return {'frame': dict(self.token), 'width': self.size[0], 'height': self.size[1],
+                'view_name': 'SCENE', 'native_content_block_index': native_index}
+
+
+def prepare_native_appearance(reply, capture, binding, directory):
+    source = frame_source(capture, binding)
+    header = reply['binding']
+    pose = header['camera']
+    frame_id = reply['native_frame_id']
+    if (source is None or reply['render_restored'] is not True
+            or not isinstance(frame_id, str) or not re.fullmatch('[0-9a-f]{32}', frame_id)
+            or header['capture_state'] != capture['capture_state']
+            or header['source_revision'] != capture['revision']
+            or header['host_identity'] != capture['host_identity']
+            or header['display_sha256'] != source.display_identity
+            or header['visible_host_ids'] != [obj['host_id'] for obj, visible in
+                                             zip(binding['objects'], source.mask, strict=True) if visible]
+            or header['opacity'] != 'opaque_only'
+            or pose['projection'] != 'orthographic'):
+        raise ValueError('native_appearance_source_binding_mismatch')
+    wire = reply['image_base64']
+    if not isinstance(wire, str) or len(wire) > 4 * ((_MAX_PNG_BYTES + 2) // 3):
+        raise ValueError('native_appearance_png_budget')
+    png = base64.b64decode(wire, validate=True)
+    digest = hashlib.sha256(png).hexdigest()
+    size = png_size(png)
+    if (digest != reply['image_sha256'] or len(size) != 2 or list(size) != pose['size_px']
+            or not all(2 <= v <= _MAX_SIZE for v in size) or not 0 < len(png) <= _MAX_PNG_BYTES):
+        raise ValueError('native_appearance_png_mismatch')
+    identity = fingerprint((frame_id, header, digest))
+    token = dict(image_ref='native-appearance-image:' + identity, image_sha256=digest, frame_identity=identity)
+    directory = directory.resolve()
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (identity + '.png')
+    with path.open('xb') as writer:
+        writer.write(png)
+    card = NativeAppearanceFrame(source, token, size, path, len(png), frame_id, copy.deepcopy(header),
+                                copy.deepcopy(binding), tuple(len(mesh['faces']) for mesh in capture['meshes']))
+    frame = dict(**token, image_path=str(path), view_name='SCENE', PNG_bytes=len(png),
+        source_revision=capture['revision'], camera_identity=fingerprint(pose))
+    return card, frame
+
+
+def native_sample(card, reply, pixel, png_bytes):
+    if reply['native_frame_id'] != card.native_frame_id or reply['binding'] != card.native_binding:
+        raise ValueError('native_appearance_current_source_mismatch')
+    source, binding = card.source, card.source_binding
+    value = {'result_kind': _MODE, 'frame': dict(card.token), 'pixel': dict(pixel),
+             'view_name': 'SCENE', 'status': 'unknown', 'hit': None, 'region_ref': None,
+             'target_behind_first_layer': 'unknown', 'complete_surface_visibility': 'unknown',
+             'read_only': True, 'execution_authority': False,
+             'binding': {'capture_state': binding['capture_state'],
+                         'document_epoch': binding['document_epoch'],
+                         'source_binding_sha256': source.source_sha256,
+                         'ordered_geometry_sha256': source.ordered_sha256,
+                         'display_identity': source.display_identity},
+             'camera': copy.deepcopy(card.native_binding['camera']),
+             'work': {'capture_calls': 0, 'host_ray_calls': 1, 'raster_attempts': 0,
+                      'PNG_bytes_read': png_bytes, 'NPZ_bytes_read': 0, 'bvh_builds': reply['bvh_builds']},
+             'stages': {'host_ray_ns': reply['ray_elapsed_ns']}}
+    hit = reply['hit']
+    if hit is None:
+        value['reason'] = reply.get('reason', 'background_pixel')
+        return value
+    index = hit['object_index']
+    row_number = hit['source_triangle_index']
+    point = hit['point_world_m']
+    depth = hit['depth_m']
+    if (type(index) is not int or not 0 <= index < len(source.mask) or not source.mask[index]
+            or type(row_number) is not int or not 0 <= row_number < card.face_counts[index]
+            or type(depth) not in (int, float) or not np.isfinite(depth) or not depth > 0
+            or type(point) is not list or len(point) != 3
+            or not all(type(n) in (int, float) and np.isfinite(n) for n in point)):
+        raise ValueError('native_appearance_source_ray_mismatch')
+    row = binding['objects'][index]
+    value['status'] = 'observed'
+    value['hit'] = {key: row[key] for key in ('host_id', 'object_name', 'instance_id')}
+    value['hit'].update(source_triangle_index=row_number, depth_m=depth, point_world_m=point)
+    value['region_ref'] = _source_ref(None, binding, index, [row_number], source.ordered_sha256)
+    return value
+
+
 def offered_frames(value, png_dimensions, image_root):
     """Produce cards from the producer's full, published primary images."""
     source = value.get('_registered_pick_source')
+    if isinstance(source, NativeAppearanceFrame):
+        if (len(value['frames']) != 1 or png_dimensions != [source.size]
+                or not isinstance(image_root, Path) or not source.png_path.is_relative_to(image_root)
+                or value['frames'][0]['image_path'] != str(source.png_path)
+                or any(value['frames'][0][key] != item for key, item in source.token.items())):
+            raise ValueError('native_appearance_mcp_image_binding_mismatch')
+        return [(1, source)]
     if not isinstance(source, FrameSource):
         return ()
     binding = value['binding']

@@ -1,12 +1,15 @@
 """Registered picks use the public MCP and actual software raster artifacts."""
 import base64
+import copy
 import hashlib
+from io import BytesIO
 import json
 from pathlib import Path
 import tempfile
 import unittest
 
 import numpy as np
+from PIL import Image, PngImagePlugin
 
 from human_eye_plugin.live_service import LiveSpatialService
 from human_eye_plugin.live_spatial_mcp import LiveSpatialMCPServer
@@ -151,6 +154,77 @@ class RegisteredFramePickTests(unittest.TestCase):
         reply, refused = self.call(self.pick(entry, 0, 0))
         self.assertTrue(reply['isError'])
         self.assertIn('registered_frame_pick_artifact_unavailable', json.dumps(refused))
+
+    def test_native_original_pick_and_geometry_continuation(self):
+        stream = BytesIO()
+        text = PngImagePlugin.PngInfo()
+        text.add_text('Software', 'Blender')
+        Image.new('RGB', (80, 60), 'gray').save(stream, format='PNG', pnginfo=text)
+        png = stream.getvalue()
+        camera = dict(projection='orthographic', size_px=[80, 60])
+        capture = self.host.data
+        header = dict(capture_state=copy.deepcopy(capture['capture_state']),
+                      source_revision=capture['revision'], host_identity=copy.deepcopy(capture['host_identity']),
+                      display_sha256=capture['display_snapshot']['sha256'],
+                      visible_host_ids=[capture['meshes'][0]['object_id']], opacity='opaque_only',
+                      camera=camera)
+        ids = iter(['a' * 32, 'b' * 32])
+
+        def render(deadline):
+            return dict(binding=header, native_frame_id=next(ids), image_base64=base64.b64encode(png).decode(),
+                        image_sha256=hashlib.sha256(png).hexdigest(), render_restored=True,
+                        capture_state_before=header['capture_state'], render_elapsed_ns=1)
+
+        triangle = capture['meshes'][0]['faces'][0]
+        point = np.asarray(capture['meshes'][0]['vertices'])[triangle].mean(axis=0).tolist()
+        hit = dict(object_index=0, source_triangle_index=0, depth_m=2.0, point_world_m=point)
+        rays = []
+
+        def pick(frame_id, pixel, deadline):
+            rays.append((frame_id, pixel))
+            return dict(native_frame_id=frame_id, binding=header, hit=hit if pixel['row'] else None,
+                        reason='ambiguous_opaque_surface', bvh_builds=0, ray_elapsed_ns=1)
+
+        self.host.render_native_appearance = render
+        self.host.pick_native_appearance = pick
+        query = {'mode': 'native_appearance'}
+        self.assertTrue(self.call(query, include_image=False)[0]['isError'])
+        self.assertTrue(self.call(dict(query, camera='different'))[0]['isError'])
+        response, issued = self.call(query)
+        self.assertFalse(response['isError'], issued)
+        entry = issued['registered_frame_pick'][0]
+        self.assertEqual(base64.b64decode(response['content'][entry['native_content_block_index']]['data']), png)
+        self.assertEqual(Path(issued['frames'][0]['image_path']).read_bytes(), png)
+        self.assertEqual(entry['height'], 60)
+        self.assertEqual(entry['width'], 80)
+
+        calls = self.host.calls
+        response, result = self.call(self.pick(entry, 7, 9))
+        self.assertFalse(response['isError'], result)
+        self.assertEqual(result['hit']['point_world_m'], point)
+        self.assertEqual(result['work']['raster_attempts'], 0)
+        self.assertEqual(self.host.calls, calls)
+        response, unknown = self.call(self.pick(entry, 0, 0))
+        self.assertFalse(response['isError'], unknown)
+        self.assertEqual(unknown['reason'], 'ambiguous_opaque_surface')
+        self.assertIsNone(unknown['region_ref'])
+
+        continuation = dict(mode='source_region', region_ref=result['region_ref'])
+        response, region = self.call(continuation, include_image=False)
+        self.assertFalse(response['isError'], region)
+        self.assertEqual(region['facts']['region']['source_triangle_indices'], [0])
+        self.assertNotIn('task_result', region)
+        self.assertEqual(region['frames'], [])
+
+        response, second = self.call(query)
+        self.assertFalse(response['isError'], second)
+        second_entry = second['registered_frame_pick'][0]
+        self.assertEqual(second_entry['frame']['image_sha256'], entry['frame']['image_sha256'])
+        self.assertNotEqual(second_entry['frame']['frame_identity'], entry['frame']['frame_identity'])
+        mixed = self.pick(entry, 7, 9)
+        mixed['frame']['frame_identity'] = second_entry['frame']['frame_identity']
+        self.assertTrue(self.call(mixed)[0]['isError'])
+        self.assertEqual(len(rays), 2)
 
 
 if __name__ == '__main__':
