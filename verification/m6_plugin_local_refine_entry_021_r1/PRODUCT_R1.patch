@@ -1,0 +1,1207 @@
+diff --git a/human_eye_plugin/blender_mcp_host.py b/human_eye_plugin/blender_mcp_host.py
+index 61a485f88..a6a999c5a 100644
+--- a/human_eye_plugin/blender_mcp_host.py
++++ b/human_eye_plugin/blender_mcp_host.py
+@@ -201,7 +201,7 @@ class BlenderMCPHost:
+     def enable_local_refine(self):
+         sources = {}
+         hashes = []
+-        for name in ('_surface_geometry_032', 'local_refine_contact', 'local_refine_native'):
++        for name in ('_surface_geometry_032', 'local_refine_contact', 'local_refine_visual', 'local_refine_native'):
+             path = self.source.with_name(name + '.py').resolve(strict=True)
+             if path.parent != self.source.parent:
+                 raise ValueError('local_refine_trusted_blender_source_required')
+@@ -693,7 +693,7 @@ class BlenderMCPHost:
+         lines += [
+             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
+             'except Exception as _exc:',
+-            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply' or (_request['command'] == 'local_refine' and not isinstance(_exc, ValueError))}}",
++            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply' or (_request['command'] == 'local_refine' and _request['params']['spec']['op'] in ('preview', 'revert', 'commit') and not isinstance(_exc, ValueError))}}",
+             'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
+         ]
+         return '\n'.join(lines)
+diff --git a/human_eye_plugin/live_spatial_mcp.py b/human_eye_plugin/live_spatial_mcp.py
+index 715c42676..5c3acf8ee 100644
+--- a/human_eye_plugin/live_spatial_mcp.py
++++ b/human_eye_plugin/live_spatial_mcp.py
+@@ -2778,7 +2778,11 @@ class LiveSpatialMCPServer:
+             if self.spatial_task_only or getattr(self.service, 'local_refinement', None) is None:
+                 raise ValueError('local_refine_not_enabled')
+             value = self.service.local_refine(arguments, self.default_session_id)
+-            return _tool_result(value, is_error=value.get('status') in ('rejected', 'unknown', 'failed'))
++            value, images = self.service.local_refinement.image_content(value, arguments)
++            result = _tool_result(value, is_error=value.get('status') in
++                                  ('rejected', 'unknown', 'failed', 'verification_failed'))
++            result['content'].extend(images)
++            return result
+         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
+         if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
+             raise ValueError('Tool not exposed by this server mode: ' + name)
+@@ -2944,11 +2948,7 @@ class LiveSpatialMCPServer:
+             tools = copy.deepcopy(schema)
+             editor = getattr(self.service, 'local_refinement', None)
+             if not self.spatial_task_only and editor is not None:
+-                from .local_refine import TOOL_SCHEMA
+-                edit = copy.deepcopy(TOOL_SCHEMA)
+-                edit['inputSchema']['required'].append('session_id')
+-                edit['inputSchema']['properties']['session_id']['const'] = editor.session_id
+-                tools.append(edit)
++                tools.append(editor.tool_schema())
+             if self.source_region_measurement:
+                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
+                 _enable_scoped_measurement_schema(observe)
+diff --git a/human_eye_plugin/local_refine.py b/human_eye_plugin/local_refine.py
+index e6e7612c3..90d151efb 100644
+--- a/human_eye_plugin/local_refine.py
++++ b/human_eye_plugin/local_refine.py
+@@ -1,7 +1,10 @@
+ """Opt-in local shape refinement bound to a trusted, editable Blender copy."""
+ from __future__ import annotations
+ 
+-from hashlib import file_digest
++from base64 import b64encode
++from copy import deepcopy
++from hashlib import file_digest, sha256
++import json
+ from pathlib import Path
+ import re
+ import time
+@@ -18,7 +21,11 @@ _FIELDS = {
+     "review": {"preview_ref"},
+     "revert": {"preview_ref"},
+     "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
++    "view_preview": {"preview_ref"},
++    "verify_delivery": {"operation_id"},
+ }
++_OPTIONAL_FIELDS = {"view_preview": {"view_set"}}
++_VIEW_LIMIT = 2 * 1024 * 1024
+ 
+ TOOL_SCHEMA = {
+     "name": TOOL_NAME,
+@@ -44,6 +51,7 @@ TOOL_SCHEMA = {
+             "strength": {"enum": ["subtle", "light", "moderate"]},
+             "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
+             "delivery": {"const": "save_copy_and_reopen"},
++            "view_set": {"enum": ["detail", "portrait"], "default": "detail"},
+         },
+     },
+ }
+@@ -59,7 +67,8 @@ def _inside(path, root):
+ class LocalRefinement:
+     def __init__(self, service, settings):
+         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
+-        if not service.production_mode or type(settings) is not dict or set(settings) != expected:
++        if (not service.production_mode or type(settings) is not dict
++                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen"}):
+             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
+         self.service = service
+         self.session_id = settings["session_id"]
+@@ -81,17 +90,87 @@ class LocalRefinement:
+             raise ValueError("local_refine_approved_native_registration_required")
+         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
+                      "armed_input": str(source), "expected_input_sha256": digest}
++        self.visual = settings.get("visual")
++        self.visual_root = output / ".local_refine_views"
++        if "visual" in settings:
++            if (type(self.visual) is not dict
++                    or len(json.dumps(self.visual, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384):
++                raise ValueError("local_refine_trusted_registered_cameras_required")
++            self.spec["visual"] = deepcopy(self.visual)
++        self.reopen = settings.get("reopen")
++        if "reopen" in settings:
++            if (type(self.reopen) is not dict or set(self.reopen) != {"blender_path", "blender_sha256"}
++                    or type(self.reopen["blender_path"]) is not str or not Path(self.reopen["blender_path"]).is_absolute()
++                    or type(self.reopen["blender_sha256"]) is not str
++                    or re.fullmatch(r"[0-9a-f]{64}", self.reopen["blender_sha256"]) is None):
++                raise ValueError("local_refine_trusted_independent_blender_required")
+         service.host.enable_local_refine()
+ 
++    def tool_schema(self):
++        tool = deepcopy(TOOL_SCHEMA)
++        schema = tool["inputSchema"]
++        schema["required"].append("session_id")
++        schema["properties"]["session_id"]["const"] = self.session_id
++        if self.visual is None:
++            schema["properties"]["op"]["enum"].remove("view_preview")
++            del schema["properties"]["view_set"]
++        else:
++            tool["description"] += (" View the current preview_ref with view_preview before saving. "
++                "It returns fixed-camera before/current front and oblique images. Use portrait for a wider view. "
++                "After a change of draft, use the latest preview_ref.")
++        if self.reopen is None:
++            schema["properties"]["op"]["enum"].remove("verify_delivery")
++        else:
++            tool["description"] += (" After commit, call verify_delivery with the same operation_id "
++                "to obtain the independent Blender reopen status. This does not write the delivery again.")
++        return tool
++
++    def image_content(self, value, args):
++        if args["op"] != "view_preview" or value["status"] != "preview_view":
++            return value, []
++        rows = value["images"]
++        view_set = args.get("view_set", "detail")
++        views = ("front", "target_angle") if view_set == "detail" else ("portrait",)
++        roles = [(view, state) for view in views for state in ("before", "preview")]
++        if (value["preview_ref"] != args["preview_ref"] or value["view_set"] != view_set
++                or type(rows) is not list or [(r["view"], r["state"]) for r in rows] != roles):
++            raise ValueError("local_refine_current_preview_visual_roles_unverified")
++        for before, preview in zip(rows[::2], rows[1::2], strict=True):
++            if (before["camera"] != preview["camera"] or before["evaluated_geometry_sha256"] != value["base_geometry_sha256"]
++                    or preview["evaluated_geometry_sha256"] != value["evaluated_geometry_sha256"]
++                    or any(row["role"] != row["view"] + "_" + row["state"]
++                           or row["preview_ref"] != args["preview_ref"] for row in (before, preview))):
++                raise ValueError("local_refine_preview_comparison_binding_mismatch")
++        root = self.visual_root.resolve(strict=True)
++        if root != self.visual_root or not root.is_dir():
++            raise ValueError("local_refine_visual_root_identity_changed")
++        blocks, metadata = [], []
++        for row in rows:
++            source = _inside(row["path"], root)
++            if not source.is_file() or source.suffix != ".png":
++                raise ValueError("local_refine_visual_artifact_invalid")
++            with source.open("rb") as stream:
++                data = stream.read(_VIEW_LIMIT + 1)
++            if (len(data) > _VIEW_LIMIT or row["bytes"] != len(data) or row["sha256"] != sha256(data).hexdigest()
++                    or not data.startswith(b"\x89PNG\r\n\x1a\n")):
++                raise ValueError("local_refine_visual_artifact_bytes_unverified")
++            source_image = row["source_image"]
++            public = {k: v for k, v in row.items() if k not in {"path", "source_image"}}
++            public["native_full_render"] = {key:source_image[key] for key in ("sha256", "bytes")}
++            metadata.append({**public, "content_index": len(blocks) + 1})
++            blocks.append({"type":"image", "mimeType":"image/png", "data":b64encode(data).decode("ascii")})
++        return {**value, "images":metadata}, blocks
++
+     def _request(self, args, default_session):
+         if type(args) is not dict or type(args.get("op")) is not str or args["op"] not in _FIELDS:
+-            raise ValueError("local_refine_choose_bind_preview_review_commit_or_revert")
++            raise ValueError("local_refine_choose_an_operation_from_the_tool_schema")
+         op = args["op"]
+-        if set(args) - {"op", "session_id"} != _FIELDS[op]:
++        fields = set(args) - {"op", "session_id"}
++        if not _FIELDS[op] <= fields or fields - _FIELDS[op] - _OPTIONAL_FIELDS.get(op, set()):
+             raise ValueError("local_refine_operation_arguments_invalid")
+         if args.get("session_id", default_session) != self.session_id:
+             raise ValueError("local_refine_session_is_not_editable")
+-        for key in _FIELDS[op] - {"region_ref", "protect"}:
++        for key in fields - {"region_ref", "protect"}:
+             val = args[key]
+             if type(val) is not str or not val.strip() or len(val.encode("utf8")) > 256:
+                 raise ValueError("local_refine_" + key + "_invalid")
+@@ -114,8 +193,18 @@ class LocalRefinement:
+         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
+                                  or args["delivery"] != "save_copy_and_reopen"):
+             raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
++        elif op == "view_preview" and (self.visual is None or args.get("view_set", "detail") not in {"detail", "portrait"}):
++            raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
++        elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
++            raise ValueError("local_refine_independent_verification_or_operation_unavailable")
+         return {**args, **self.spec}
+ 
++    def _deadline(self):
++        remaining = self.service._remaining_request_budget()
++        limit = self.service.host.timeout_s
++        seconds = min(limit, remaining) if remaining is not None else limit
++        return time.perf_counter_ns() + int(seconds * 1e9)
++
+     def execute(self, args, default_session):
+         spec = self._request(args, default_session)
+         service = self.service
+@@ -124,6 +213,11 @@ class LocalRefinement:
+         rejected, _ = service._read_source_identity()
+         if rejected is not None:
+             raise ValueError("local_refine_source_identity_unverified")
++        if spec["op"] == "verify_delivery":
++            from .local_refine_delivery import verify_delivery
++            service._check_request_budget("before_local_refine_independent_reopen")
++            spec["deadline_ns"] = self._deadline()
++            return verify_delivery(spec, self.reopen["blender_path"], self.reopen["blender_sha256"])
+         with service.host.transaction():
+             service._check_request_budget("before_local_refine_read")
+             if spec["op"] == "bind":
+@@ -134,7 +228,5 @@ class LocalRefinement:
+                     raise ValueError("local_refine_current_capture_generation_required")
+                 spec["capture_revision"] = capture["revision"]
+             service._check_request_budget("before_local_refine_native")
+-            remaining = service._remaining_request_budget()
+-            seconds = min(service.host.timeout_s, remaining) if remaining is not None else service.host.timeout_s
+-            spec["deadline_ns"] = time.perf_counter_ns() + int(seconds * 1e9)
++            spec["deadline_ns"] = self._deadline()
+             return service.host.local_refine(spec)
+diff --git a/human_eye_plugin/local_refine_delivery.py b/human_eye_plugin/local_refine_delivery.py
+new file mode 100644
+index 000000000..626ef8629
+--- /dev/null
++++ b/human_eye_plugin/local_refine_delivery.py
+@@ -0,0 +1,243 @@
++"""Independently verify a saved local refinement without dispatching another write."""
++from __future__ import annotations
++
++from hashlib import file_digest, sha256
++import json
++import os
++from pathlib import Path
++import re
++import subprocess
++from tempfile import TemporaryDirectory, mkdtemp
++from time import perf_counter_ns
++from typing import Any
++
++from .agent_hooks import StateLockTimeoutError, _atomic_write, _state_lock
++
++_MAX_RECORD_BYTES = 128 * 1024
++_MAX_BLEND_BYTES = 128 * 1024 * 1024
++_MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024
++_TIMEOUT_S = 45.0
++_SCHEMA = "human-eye-local-refine-delivery-v1"
++_REOPEN_WORKER = Path(__file__).resolve().with_name("local_refine_reopen_worker.py")
++_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
++_SHA = re.compile(r"[a-f0-9]{64}\Z")
++_FACTS = ("evaluated_geometry_sha256", "base_geometry_sha256", "shape_key_coordinate_sha256")
++
++
++def _require(value, message):
++    if not value:
++        raise ValueError(message)
++
++
++def _canonical(data):
++    return json.dumps(data, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
++
++
++def _unique_data(items):
++    result = {}
++    for key, value in items:
++        _require(key not in result, "delivery_record_duplicate_field")
++        result[key] = value
++    return result
++
++
++def _bytes(path, limit):
++    with path.open("rb") as file:
++        raw = file.read(limit + 1)
++    _require(len(raw) <= limit, "delivery_record_too_large")
++    return raw
++
++
++def _decode(raw):
++    result = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_data)
++    # Re-encoding rejects non-finite values regardless of their nesting depth.
++    _canonical(result)
++    _require(type(result) is dict, "delivery_record_object_required")
++    return result
++
++
++def _file_pin(path, limit):
++    _require(path.is_file() and path.resolve() == path, "delivery_file_scope_or_type")
++    with path.open("rb") as source:
++        before = os.fstat(source.fileno())
++        _require(0 < before.st_size <= limit, "delivery_file_size")
++        digest = file_digest(source, "sha256").hexdigest()
++        after = path.stat()
++    keys = ("st_dev", "st_ino", "st_size", "st_mtime_ns")
++    _require(all(getattr(before, key) == getattr(after, key) for key in keys),
++             "delivery_file_changed_while_reading")
++    return {"sha256": digest, "bytes": after.st_size, "mtime_ns": after.st_mtime_ns}
++
++
++def _seconds_left(deadline):
++    return max(0.0, (deadline - perf_counter_ns()) / 1e9)
++
++
++def _bind_saved(spec, root):
++    op = spec["operation_id"]
++    path = root / ("lift-" + op + ".blend")
++    record = path.with_suffix(".json")
++    _require(record.is_file() and record.resolve() == record, "delivery_operation_receipt_unavailable")
++    data = _bytes(record, _MAX_RECORD_BYTES)
++    receipt = _decode(data)
++    _require(set(receipt) == {"identity", "result"} and type(receipt["result"]) is dict,
++             "delivery_commit_receipt_invalid")
++    saved = receipt["result"]
++    _require(saved.get("status") == "saved" and saved.get("operation_id") == op
++             and saved.get("reopen") == "verification_pending"
++             and saved.get("path") == str(path) and saved.get("object") == spec["registration"]["object_name"]
++             and type(saved.get("saved_host_pid")) is int and saved["saved_host_pid"] > 0
++             and type(saved.get("bytes")) is int and saved["bytes"] > 0,
++             "delivery_commit_receipt_invalid")
++    for key in (*_FACTS, "saved_sha256"):
++        _require(type(saved.get(key)) is str and _SHA.fullmatch(saved[key]), "delivery_commit_digest_invalid")
++    for key in ("preview_ref", "review_ref", "layer"):
++        _require(type(saved.get(key)) is str and 0 < len(saved[key]) <= 128, "delivery_commit_reference_invalid")
++    identity = [spec["session_id"], op, saved["preview_ref"], saved["review_ref"], "save_copy_and_reopen"]
++    _require(sha256(_canonical(identity)).hexdigest() == receipt["identity"], "delivery_operation_session_mismatch")
++    return path, saved, {"receipt_file": str(record), "receipt_sha256": sha256(data).hexdigest(),
++                         "identity": receipt["identity"]}
++
++
++def _isolated_environment(profile):
++    env = {key: value for key, value in os.environ.items()
++           if not key.upper().startswith(("BLENDER_", "BLENDERMCP_", "PYTHON"))}
++    for name in ("APPDATA", "LOCALAPPDATA", "BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS",
++                 "BLENDER_USER_DATAFILES", "BLENDER_USER_EXTENSIONS", "TMP", "TEMP"):
++        target = profile / name
++        target.mkdir()
++        env[name] = str(target)
++    return env
++
++
++def _inspect(path, saved, spec, executable, worker, folder):
++    before = perf_counter_ns()
++    subject = spec["registration"]
++    requested = {"path": str(path), "object": saved["object"], "layer": saved["layer"],
++                 "frame": subject["frame"], "units_m": subject["units_m"], "saved_host_pid": saved["saved_host_pid"],
++                 **{key: saved[key] for key in _FACTS}}
++    output = folder / "READBACK.json"
++    job = folder / "REQUEST.json"
++    _atomic_write(job, requested)
++    command = [str(executable), "--background", "--factory-startup", "--disable-autoexec", "-t", "2",
++               str(path), "--python-exit-code", "73", "--python", str(worker), "--", str(job), str(output)]
++    maximum = min(_TIMEOUT_S, _seconds_left(spec["deadline_ns"]))
++    _require(maximum > 0.0, "delivery_verification_deadline")
++    stderr = folder / "BLENDER.log"
++    with TemporaryDirectory(prefix="profile-", dir=folder, ignore_cleanup_errors=True) as profile, stderr.open("xb") as log:
++        env = _isolated_environment(Path(profile))
++        # Blender starts with its own user paths and no socket or project scripts.
++        child = subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.DEVNULL,
++                                 stdout=log, stderr=subprocess.STDOUT, shell=False,
++                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
++        forced = False
++        try:
++            child.wait(timeout=maximum)
++        except subprocess.TimeoutExpired:
++            forced = True
++            child.kill()
++            try:
++                child.wait(timeout=5)
++            except subprocess.TimeoutExpired:
++                child.poll()
++        lifecycle = {"pid": child.pid, "exit_code": child.returncode, "forced": forced,
++                     "process_reaped": child.returncode is not None,
++                     "duration_ns": perf_counter_ns() - before, "argv": command, "log": str(stderr)}
++    lifecycle["private_profile_removed"] = not Path(profile).exists()
++    _atomic_write(folder / "PROCESS.json", lifecycle)
++    if forced or child.returncode != 0 or not output.is_file() or not lifecycle["private_profile_removed"]:
++        reason = ("independent_reopen_cleanup_unverified" if not (
++                    lifecycle["process_reaped"] and lifecycle["private_profile_removed"])
++                  else "independent_reopen_timeout" if forced else "independent_reopen_worker_failed")
++        return {"status": "verification_failed", "reason": reason, "process": lifecycle}
++    out = _decode(_bytes(output, _MAX_RECORD_BYTES))
++    expected_checks = {"independent_blender_process", "same_registered_pose", "same_selected_evaluated_mesh",
++                       "same_named_key_coordinates", "live_named_key_is_editable", "zero_weight_exact_original",
++                       "restored_weight_exact_candidate"}
++    _require(out.get("pid") == child.pid and child.pid != saved["saved_host_pid"]
++             and out.get("object") == saved["object"] and out.get("layer") == saved["layer"]
++             and out.get("path") == str(path) and type(out.get("checks")) is dict
++             and set(out["checks"]) == expected_checks, "delivery_worker_result_identity_mismatch")
++    state = "verified" if all(out["checks"][name] is True for name in expected_checks) else "verification_failed"
++    facts = {"status": state, "readback_record": str(output), "readback": out, "process": lifecycle}
++    if state == "verification_failed":
++        facts["reason"] = "independent_blender_readback_mismatch"
++    return facts
++
++
++def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str) -> dict[str, Any]:
++    """Read the exact saved operation and cache its independent Blender proof."""
++    started = perf_counter_ns()
++    op = spec["operation_id"]
++    _require(type(op) is str and _ID.fullmatch(op), "delivery_operation_id_invalid")
++    _require(type(blender_sha256) is str and _SHA.fullmatch(blender_sha256), "delivery_binary_pin_required")
++    _require(type(spec["deadline_ns"]) is int and _seconds_left(spec["deadline_ns"]) > 0.0,
++             "delivery_verification_deadline")
++    root = Path(spec["output_root"]).resolve(strict=True)
++    _require(root.is_dir(), "delivery_output_scope_invalid")
++    result = {"operation_id": op, "status": "unknown", "saved": False, "verified": False,
++              "save_reapplied": False, "verification_cache_hit": False}
++    try:
++        path, saved, receipt = _bind_saved(spec, root)
++    except (OSError, ValueError) as error:
++        result.update(reason=str(error), elapsed_ns=perf_counter_ns() - started)
++        return result
++    result.update(save_receipt=saved, operation_binding=receipt, status="verification_failed")
++    try:
++        before_file = _file_pin(path, _MAX_BLEND_BYTES)
++        _require((before_file["sha256"], before_file["bytes"]) == (saved["saved_sha256"], saved["bytes"]),
++                 "delivery_saved_file_content_changed")
++        result.update(saved=True, saved_file=before_file)
++        executable = Path(blender_path).resolve(strict=True)
++        _require(_file_pin(executable, _MAX_EXECUTABLE_BYTES)["sha256"] == blender_sha256, "delivery_blender_binary_changed")
++        worker = _REOPEN_WORKER
++        worker_hash = _file_pin(worker, _MAX_RECORD_BYTES)["sha256"]
++        bind = {"schema": _SCHEMA, "receipt": receipt, "file_content_sha256": saved["saved_sha256"],
++                "blender_sha256": blender_sha256, "worker_sha256": worker_hash,
++                "registration": {key: spec["registration"][key] for key in ("frame", "units_m", "object_name")}}
++        proof_root = root / ".delivery_verification"
++        proof_root.mkdir(exist_ok=True)
++        _require(proof_root.is_dir() and proof_root.resolve() == proof_root, "delivery_verification_scope_invalid")
++        proof = proof_root / (op + ".json")
++        lock = proof.with_name(proof.name + ".lock")
++        _require(proof.resolve() == proof and lock.resolve() == lock, "delivery_verification_scope_invalid")
++        with _state_lock(proof, timeout_s=min(5.0, _seconds_left(spec["deadline_ns"]))):
++            _require(_seconds_left(spec["deadline_ns"]) > 0.0, "delivery_verification_deadline")
++            if proof.is_file():
++                prior = _decode(_bytes(proof, _MAX_RECORD_BYTES))
++                _require(prior.get("binding") == bind and type(prior.get("verification")) is dict
++                         and prior.get("verification_sha256") == sha256(_canonical(prior["verification"])).hexdigest(),
++                         "delivery_cached_verification_binding_mismatch")
++                outcome = prior["verification"]
++                result["verification_cache_hit"] = True
++            else:
++                folder = Path(mkdtemp(prefix=op + "-", dir=proof_root)).resolve(strict=True)
++                outcome = _inspect(path, saved, spec, executable, worker, folder)
++                if _file_pin(path, _MAX_BLEND_BYTES) != before_file:
++                    outcome.update(status="verification_failed", reason="delivery_changed_during_verification")
++                _require(_file_pin(worker, _MAX_RECORD_BYTES)["sha256"] == worker_hash,
++                         "delivery_worker_source_changed")
++                _atomic_write(proof, {"binding": bind, "verification": outcome,
++                                      "verification_sha256": sha256(_canonical(outcome)).hexdigest()})
++            try:
++                after = _file_pin(path, _MAX_BLEND_BYTES)
++            except (OSError, ValueError):
++                result.update(saved=False)
++                raise
++            if after != before_file:
++                result.update(saved=False)
++                raise ValueError("delivery_changed_during_verification")
++            record = Path(receipt["receipt_file"])
++            _require(record.resolve() == record
++                     and sha256(_bytes(record, _MAX_RECORD_BYTES)).hexdigest() == receipt["receipt_sha256"],
++                     "delivery_commit_receipt_changed_during_verification")
++            state = outcome["status"]
++            _require(state in {"verified", "verification_failed"}, "delivery_verification_state_invalid")
++            result.update(status=state, verified=state == "verified", saved_file_unchanged=True,
++                          verification_receipt=str(proof), verification=outcome)
++    except StateLockTimeoutError:
++        result.update(status="saved", reason="verification_in_progress")
++    except (OSError, ValueError, RuntimeError) as error:
++        result.update(reason=str(error))
++    result["elapsed_ns"] = perf_counter_ns() - started
++    return result
+diff --git a/human_eye_plugin/local_refine_native.py b/human_eye_plugin/local_refine_native.py
+index 8b1b37eb1..49436921d 100644
+--- a/human_eye_plugin/local_refine_native.py
++++ b/human_eye_plugin/local_refine_native.py
+@@ -20,6 +20,7 @@ from mathutils import Vector
+ import numpy as np
+ 
+ from . import local_refine_contact as contact
++from . import local_refine_visual as visual
+ 
+ 
+ STORE = "_human_eye_local_refine_v1"
+@@ -416,6 +417,19 @@ def preview(spec, scope, obj):
+     maximum = float(np.max(np.linalg.norm(delta[i]-delta[j], axis=1)*metres / np.maximum(scope["lengths"], 1e-12)))
+     require(maximum <= MAX_SLOPE, "local_refine_slope_limit_reduce_strength")
+     guard_deadline(spec)
++    baseline = None
++    visual_settings = spec.get("visual")
++    if visual_settings is not None and "visual" not in scope:
++        require(scope["active"] is None, "local_refine_capture_original_before_edit")
++        prepared = visual.prepare(visual_settings, bpy.context.scene, obj, scope["ref"],
++                                  spec["output_root"], original.geometry(), spec["deadline_ns"])
++        verify_unchanged_context(scope, obj, spec)
++        scope["visual"] = prepared
++        frames = prepared["baseline"].values()
++        baseline = {"new_renders": len(frames), "wall_ns": prepared["baseline_wall_ns"],
++                    "render_ns": sum(row["render_ns"] for row in frames),
++                    "crop_ns": sum(row["crop_ns"] for row in frames),
++                    "base_geometry_sha256": prepared["base_geometry"], "worker": prepared["baseline_worker"]}
+     old_key = scope["key"]
+     old_co = coordinates(old_key.data, "co", 3, np.float32) if old_key is not None else None
+     basis, key = None, old_key
+@@ -465,7 +479,21 @@ def preview(spec, scope, obj):
+             "affected_control_vertices": int(moved.sum()), "independent_shape_key": True,
+             "shape_key_coordinate_sha256": scope["write_digest"], "evaluated_geometry_sha256": scope["evaluated"],
+             "max_edge_gradient": maximum, "base_geometry_sha256": original.geometry(),
+-            "outward_world": scope["direction"].tolist()}
++            "outward_world": scope["direction"].tolist(),
++            **({"visual_before": baseline} if baseline is not None else {})}
++
++
++def view_preview(spec, scope, obj):
++    require(scope["active"] is not None and spec["preview_ref"] == scope["active"],
++            "local_refine_preview_reference_expired")
++    require("visual" in scope and spec.get("visual") is not None,
++            "local_refine_visual_registration_required")
++    live = verify_unchanged_context(scope, obj, spec)
++    result = visual.preview_view(scope["visual"], spec["visual"], bpy.context.scene, obj,
++                                 spec["preview_ref"], live.geometry(), spec.get("view_set", "detail"),
++                                 spec["deadline_ns"])
++    verify_unchanged_context(scope, obj, spec)
++    return result
+ 
+ 
+ def review(spec, scope, obj):
+@@ -509,7 +537,10 @@ def review(spec, scope, obj):
+     review_ref = token("review")
+     scope["review"] = (review_ref, scope["active"], facts)
+     return {"status": "reviewed", "preview_ref": scope["active"], "review_ref": review_ref, "checks": facts,
+-            "evaluated_geometry_sha256": live.geometry()}
++            "evaluated_geometry_sha256": live.geometry(),
++            **({"visual": {"op": "view_preview", "session_id": spec["session_id"],
++                          "preview_ref": scope["active"], "view_set": "detail"}}
++               if "visual" in scope else {})}
+ 
+ 
+ def revert(spec, scope, obj):
+@@ -585,11 +616,12 @@ def commit(state, spec, path, receipt, original):
+     finally:
+         staged.unlink(missing_ok=True)
+     result = {"status": "saved", "preview_ref": spec["preview_ref"], "review_ref": spec["review_ref"],
+-              "operation_id": spec["operation_id"], "layer": KEY_NAME, "path": str(path),
++              "operation_id": spec["operation_id"], "layer": KEY_NAME, "object": obj.name,
++              "saved_host_pid": os.getpid(), "path": str(path),
+               "saved_sha256": digest, "bytes": path.stat().st_size,
+               "base_geometry_sha256": scope["original"].geometry(), "evaluated_geometry_sha256": scope["evaluated"],
+               "shape_key_coordinate_sha256": scope["write_digest"], "native_setter_reapplied_on_commit": False,
+-              "reopen": "requires_independent_blender_readback"}
++              "reopen": "verification_pending"}
+     identity = result_identity(spec)
+     state["commits"][spec["operation_id"]] = (identity, result)
+     with receipt.open("x", encoding="utf8") as output:
+@@ -600,7 +632,7 @@ def commit(state, spec, path, receipt, original):
+ 
+ def dispatch(spec, host=None):
+     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
+-    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "commit", "revert"},
++    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview", "commit", "revert"},
+             "local_refine_operation_invalid")
+     guard_deadline(spec)
+     original, root = isolated_file(spec)
+@@ -614,5 +646,5 @@ def dispatch(spec, host=None):
+             return returned
+         return commit(state, spec, path, receipt, original)
+     scope, obj = bound_scope(state, spec)
+-    handlers = {"preview": preview, "review": review, "revert": revert}
++    handlers = {"preview": preview, "review": review, "view_preview": view_preview, "revert": revert}
+     return handlers[op](spec, scope, obj)
+diff --git a/human_eye_plugin/local_refine_reopen_worker.py b/human_eye_plugin/local_refine_reopen_worker.py
+new file mode 100644
+index 000000000..a9c3c3bd5
+--- /dev/null
++++ b/human_eye_plugin/local_refine_reopen_worker.py
+@@ -0,0 +1,104 @@
++"""Read the selected key and evaluated grid in a separate factory Blender."""
++from __future__ import annotations
++
++from hashlib import sha256
++import json
++import os
++from pathlib import Path
++import sys
++from time import perf_counter_ns
++
++import bpy
++import numpy as np
++
++
++def _rows(collection, field, width, dtype):
++    values = np.empty(len(collection) * width, dtype=dtype)
++    collection.foreach_get(field, values)
++    return values if width == 1 else values.reshape(len(collection), width)
++
++
++def _digest(*arrays):
++    hasher = sha256()
++    for values in arrays:
++        if values is None:
++            hasher.update(b"<none>")
++        else:
++            hasher.update(repr((values.dtype.str, values.shape)).encode("ascii"))
++            hasher.update(values.tobytes(order="C"))
++    return hasher.hexdigest()
++
++
++def _geometry(subject):
++    source = subject.data
++    obj = subject.evaluated_get(bpy.context.evaluated_depsgraph_get())
++    mesh = obj.data
++    mesh.calc_loop_triangles()
++    authored = source.attributes.get("custom_normal")
++    authored_rows = np.asarray([tuple(row.value) for row in authored.data], dtype=np.int16) if authored else None
++    points = _rows(mesh.vertices, "co", 3, np.float32)
++    digest = _digest(points, _rows(source.vertices, "co", 3, np.float32),
++                     _rows(mesh.loop_triangles, "vertices", 3, np.int32),
++                     _rows(mesh.loop_triangles, "loops", 3, np.int32),
++                     _rows(mesh.loop_triangles, "polygon_index", 1, np.int32),
++                     _rows(mesh.corner_normals, "vector", 3, np.float32), authored_rows,
++                     np.asarray(obj.matrix_world, dtype=np.float64))
++    return digest, sha256(points.tobytes(order="C")).hexdigest(), len(points)
++
++
++def run(job, output):
++    started = perf_counter_ns()
++    req = json.loads(job.read_bytes())
++    source = Path(bpy.data.filepath).resolve(strict=True)
++    if source != Path(req["path"]).resolve(strict=True) or job.parent != output.parent:
++        raise ValueError("delivery_worker_opened_unexpected_file")
++    scene = bpy.context.scene
++    target = scene.objects.get(req["object"])
++    if target is None or target.type != "MESH":
++        raise ValueError("delivery_worker_named_mesh_missing")
++    if target.mode != "OBJECT" or target.library or target.data.library or target.modifiers:
++        raise ValueError("delivery_worker_named_editable_mesh_unavailable")
++    bpy.context.view_layer.update()
++    initial, position, count = _geometry(target)
++    key_set = target.data.shape_keys
++    key = key_set.key_blocks.get(req["layer"]) if key_set else None
++    editable = bool(key and key_set.use_relative and not key.is_property_readonly("value")
++                    and not key.mute and key.value == 1.0 and not target.show_only_shape_key)
++    key_digest = _digest(_rows(key.data, "co", 3, np.float32)) if key else None
++    disabled = restored = None
++    if editable:
++        weight = key.value
++        try:
++            key.value = 0.0
++            target.data.update()
++            bpy.context.view_layer.update()
++            disabled, _, _ = _geometry(target)
++        finally:
++            key.value = weight
++            target.data.update()
++            bpy.context.view_layer.update()
++        restored, _, _ = _geometry(target)
++    frame = [scene.frame_current, scene.frame_subframe]
++    units = scene.unit_settings.scale_length
++    checks = {"independent_blender_process": os.getpid() != req["saved_host_pid"],
++              "same_registered_pose": frame == req["frame"] and units == req["units_m"],
++              "same_selected_evaluated_mesh": initial == req["evaluated_geometry_sha256"],
++              "same_named_key_coordinates": key_digest == req["shape_key_coordinate_sha256"],
++              "live_named_key_is_editable": editable,
++              "zero_weight_exact_original": disabled == req["base_geometry_sha256"],
++              "restored_weight_exact_candidate": restored == initial == req["evaluated_geometry_sha256"]}
++    facts = {"pid": os.getpid(), "blender": bpy.app.version_string, "path": str(source),
++             "object": target.name, "layer": req["layer"], "layer_value": key.value if key else None,
++             "frame": frame, "units_m": units, "evaluated_point_count": count,
++             "evaluated_positions_sha256": position, "evaluated_geometry_sha256": initial,
++             "base_geometry_sha256_from_zero_weight": disabled, "restored_geometry_sha256": restored,
++             "shape_key_coordinate_sha256": key_digest, "checks": checks, "wall_ns": perf_counter_ns() - started}
++    with output.open("x", encoding="utf-8") as handle:
++        json.dump(facts, handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
++
++
++if __name__ == "__main__":
++    args = sys.argv[sys.argv.index("--") + 1:]
++    if len(args) != 2:
++        raise ValueError("delivery_worker_expected_job_and_output")
++    run(Path(args[0]).resolve(strict=True), Path(args[1]).resolve())
+diff --git a/human_eye_plugin/local_refine_skill.md b/human_eye_plugin/local_refine_skill.md
+index 528bf93cb..663850dbd 100644
+--- a/human_eye_plugin/local_refine_skill.md
++++ b/human_eye_plugin/local_refine_skill.md
+@@ -1,8 +1,10 @@
+-# Local refinement in an editable copy
+-
+-Use the ordinary scene observation first. Request a clearer view when another surface hides the main skin or when the available facts cannot distinguish surface, shading and lighting. Keep shape when the observed issue is lighting alone.
+-
+-1. Call `human_eye_local_refine` with the editable `session_id`, `op=bind`, the complete current `region_ref`, `evidence_ref`, `layer=shape_key`, `goal=lift_dent` and the registered `protect` names.
+-2. Preview `edit=lift_dent`, `direction=surface_outward` and `strength=light` with the returned `scope_ref`. Use `subtle` on the same scope to try a smaller change from the original shape.
+-3. Review the returned `preview_ref`. Check the measured lift and its surroundings, the fixed features and the current view. Decide whether the expression looks right in the inspected pose.
++# Local refinement in an editable copy
++
++Use the ordinary scene observation first. Request a clearer view when another surface hides the main skin or when the available facts cannot distinguish surface, shading and lighting. Keep shape when the observed issue is lighting alone.
++
++1. Call `human_eye_local_refine` with the editable `session_id`, `op=bind`, the complete current `region_ref`, `evidence_ref`, `layer=shape_key`, `goal=lift_dent` and the registered `protect` names.
++2. Preview `edit=lift_dent`, `direction=surface_outward` and `strength=light` with the returned `scope_ref`. Use `subtle` on the same scope to try a smaller change from the original shape.
++3. Run `view_preview` for the current `preview_ref` to see the same-camera before and current front and oblique crops. Use `view_set=portrait` for a wider view. Run numeric `review` before or after looking. After reducing or recreating a draft, use its new reference and assess expression in the inspected pose.
+ 4. Revert the specific preview if the result should be dropped. To keep it, commit the exact `preview_ref` and passing `review_ref` with a stable `operation_id` and `delivery=save_copy_and_reopen`. After an interrupted response, reuse that same operation identity and arguments. Reopen the saved copy to verify the visible shape and editable key.
++
++When independent verification is enabled, the commit reply means saved. Call `verify_delivery` with the same `operation_id` for the true reopened file, named key, and effective geometry verdict. An unresolved or failed verdict does not qualify as verified.
+diff --git a/human_eye_plugin/local_refine_visual.py b/human_eye_plugin/local_refine_visual.py
+new file mode 100644
+index 000000000..a519d1a82
+--- /dev/null
++++ b/human_eye_plugin/local_refine_visual.py
+@@ -0,0 +1,480 @@
++"""Fixed native camera comparisons for one already-bound local repair.
++
++This borrows the rendering recipe from the independent 021 studio. Camera
++and crop values are supplied by the trusted configuration, and only active
++Blender scene geometry and materials enter a render.
++"""
++from __future__ import annotations
++
++from contextlib import contextmanager
++from hashlib import file_digest, sha256
++import json
++import math
++import os
++from pathlib import Path
++import struct
++import subprocess
++import tempfile
++from time import perf_counter_ns
++from uuid import uuid4
++import zlib
++
++import bpy
++from mathutils import Matrix, Vector
++import numpy as np
++
++
++DETAIL = ("front", "target_angle")
++PORTRAIT = ("portrait",)
++MAX_IMAGE_BYTES = 8 * 1024 * 1024
++NO_GEOMETRY = {"CAMERA", "LIGHT", "EMPTY", "ARMATURE", "LATTICE", "LIGHT_PROBE", "SPEAKER"}
++PNG = b"\x89PNG\r\n\x1a\n"
++
++
++def validate(config):
++    if (type(config) is not dict or set(config) != {"size", "views"}
++            or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
++            or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
++        raise ValueError("local_refine_visual_registration_required")
++    size = config["size"]
++    for role, pose in config["views"].items():
++        if type(pose) is not dict or set(pose) != {"target", "back", "scale", "crop"}:
++            raise ValueError("local_refine_visual_camera_invalid")
++        for vector in (pose["target"], pose["back"]):
++            if (type(vector) is not list or len(vector) != 3 or not all(type(x) in (int, float)
++                    and math.isfinite(x) and abs(x) <= 1000 for x in vector)):
++                raise ValueError("local_refine_visual_camera_invalid")
++        if (math.hypot(*pose["back"][:2]) < 1e-4 or type(pose["scale"]) not in (int, float)
++                or not .001 <= pose["scale"] <= 20):
++            raise ValueError("local_refine_visual_camera_invalid")
++        crop = pose["crop"]
++        if role == "portrait":
++            if crop is not None:
++                raise ValueError("local_refine_visual_portrait_must_show_full_frame")
++        elif (type(crop) is not list or len(crop) != 4 or any(type(v) is not int for v in crop)
++              or not 0 <= crop[0] < crop[2] <= size or not 0 <= crop[1] < crop[3] <= size
++              or not 64 <= crop[2]-crop[0] <= 720 or not 64 <= crop[3]-crop[1] <= 720):
++            raise ValueError("local_refine_visual_crop_invalid")
++    return config
++
++
++def _stamp(appearance):
++    return sha256(json.dumps(appearance, sort_keys=True, allow_nan=False,
++                             separators=(",", ":")).encode("utf8")).hexdigest()
++
++
++def _packed_image(image):
++    # The frozen studio subject uses packed stills. A stream, external path,
++    # or edited pixel buffer cannot serve a persistent camera comparison.
++    if image.is_dirty or not image.packed_files or image.source != "FILE":
++        raise ValueError("local_refine_visual_texture_not_pinned_still")
++    return [image.name_full, image.colorspace_settings.name, image.alpha_mode,
++            [sha256(row.packed_file.data).hexdigest() for row in image.packed_files]]
++
++
++def _typed(value):
++    if value is None or isinstance(value, (str, bool, int, float)):
++        return value
++    try:
++        return [_typed(item) for item in value]
++    except TypeError:
++        return None
++
++
++def _properties(value):
++    # Functional primitive RNA settings, not editor layout or display selection.
++    return {prop.identifier: _typed(getattr(value, prop.identifier)) for prop in value.bl_rna.properties
++            if not prop.is_readonly and prop.type in {"BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"}
++            and prop.identifier not in {"select", "width", "height", "location", "name", "label", "show_options",
++                                        "show_preview", "show_texture", "hide"}}
++
++
++def _node_tree(tree, ancestors=()):
++    if tree is None:
++        return None
++    if tree in ancestors or tree.animation_data is not None:
++        raise ValueError("local_refine_visual_animated_or_recursive_material")
++    rows = []
++    for node in tree.nodes:
++        image, ramp, mapping = (getattr(node, field, None) for field in ("image", "color_ramp", "mapping"))
++        pointer_extras = []
++        if ramp is not None:
++            pointer_extras.append([_properties(ramp), [[element.position, list(element.color)] for element in ramp.elements]])
++        if mapping is not None and hasattr(mapping,"curves"):
++            pointer_extras.append([_properties(mapping), [[_properties(p) for p in c.points] for c in mapping.curves]])
++        rows.append([node.name, node.bl_idname, _properties(node),
++                     [[socket.identifier, _typed(getattr(socket, "default_value", None))] for socket in node.inputs],
++                     [[socket.identifier, _typed(getattr(socket, "default_value", None))] for socket in node.outputs],
++                     _packed_image(image) if image is not None else None, pointer_extras,
++                     _node_tree(getattr(node, "node_tree", None), (*ancestors, tree))])
++    return [rows, [[link.from_node.name, link.from_socket.identifier, link.to_node.name,
++                    link.to_socket.identifier, link.is_muted] for link in tree.links]]
++
++
++def _array(collection, member, width, dtype):
++    values = np.empty(len(collection) * width, dtype=dtype)
++    collection.foreach_get(member, values)
++    return sha256(values.tobytes()).hexdigest()
++
++
++def _attributes(mesh):
++    layers = []
++    for item in mesh.color_attributes:
++        layers.append([item.name, item.domain, item.data_type, _array(item.data, "color", 4, np.float32)])
++    for item in mesh.uv_layers:
++        layers.append([item.name, item.active_render, _array(item.uv, "vector", 2, np.float32)])
++    return layers
++
++
++def context(source, subject, geometry_sha):
++    meshes, rows = [], []
++    for obj in sorted(source.objects, key=lambda o: o.name_full):
++        if obj.hide_render or obj.type in NO_GEOMETRY:
++            continue
++        if (len(meshes) >= 16 or obj.type != "MESH" or obj.library or obj.modifiers
++                or obj.data.library or (obj != subject and obj.data.shape_keys)):
++            raise ValueError("local_refine_visual_render_source_unqualified")
++        mesh = obj.data
++        mats = []
++        for slot in obj.material_slots:
++            material = slot.material
++            if material is not None and material.animation_data is not None:
++                raise ValueError("local_refine_visual_animated_or_recursive_material")
++            mats.append([slot.link, material.name_full, _properties(material), _node_tree(material.node_tree)]
++                        if material is not None else None)
++        rows.append([obj.name_full, [list(row) for row in obj.matrix_world],
++                     list(obj.color), mats, _attributes(mesh), _array(mesh.polygons, "material_index", 1, np.int32),
++                     None if obj == subject else [_array(mesh.vertices, "co", 3, np.float32),
++                                                   _array(mesh.loops, "vertex_index", 1, np.int32)]])
++        meshes.append(obj)
++    if subject not in meshes:
++        raise ValueError("local_refine_visual_subject_missing")
++    appearance = _stamp([source.name_full, source.frame_current, source.frame_subframe,
++                         str(bpy.context.view_layer.name), rows])
++    return meshes, appearance, _stamp([appearance, geometry_sha])
++
++
++@contextmanager
++def _studio(config, source, meshes):
++    scene = bpy.data.scenes.new("Temporary local-refine review")
++    world = camera_data = camera = None
++    lamps = []
++    try:
++        world = bpy.data.worlds.new("Temporary local-refine studio")
++        scene.world = world
++        world.use_nodes = True
++        background = world.node_tree.nodes.get("Background")
++        background.inputs["Color"].default_value = (.36, .36, .36, 1)
++        background.inputs["Strength"].default_value = .5
++        world.color = (.20, .20, .20)
++        camera_data = bpy.data.cameras.new("Temporary local-refine camera")
++        camera = bpy.data.objects.new(camera_data.name, camera_data)
++        scene.collection.objects.link(camera)
++        scene.camera = camera
++        camera_data.type = "ORTHO"
++        camera_data.clip_start, camera_data.clip_end = .01, 8
++        aim = Vector(config["views"]["front"]["target"])
++        for label, offset, power, size in (
++                ("key", (.52, -.34, .53), 18, .50), ("fill", (.42, .46, .16), 9, .58),
++                ("top", (.02, 0, .55), 7, .38)):
++            data = bpy.data.lights.new("Temporary local-refine " + label, "AREA")
++            light = bpy.data.objects.new(data.name, data)
++            lamps.append((light, data))
++            scene.collection.objects.link(light)
++            light.location = aim + Vector(offset)
++            light.rotation_euler = (aim - light.location).to_track_quat("-Z", "Y").to_euler()
++            data.energy, data.size = power, size
++        for obj in meshes:
++            scene.collection.objects.link(obj)
++        scene.frame_set(source.frame_current, subframe=source.frame_subframe)
++        render = scene.render
++        render.engine = "BLENDER_EEVEE"
++        render.resolution_x = render.resolution_y = config["size"]
++        render.resolution_percentage = 100
++        render.pixel_aspect_x = render.pixel_aspect_y = 1
++        render.threads_mode, render.threads = "FIXED", 2
++        render.film_transparent = False
++        render.image_settings.file_format = "PNG"
++        render.image_settings.color_mode = "RGB"
++        render.image_settings.color_depth = "8"
++        render.image_settings.compression = 20
++        render.use_compositing = False
++        render.use_sequencer = False
++        scene.eevee.taa_render_samples = 12
++        yield scene, camera
++    finally:
++        bpy.data.scenes.remove(scene)
++        if camera is not None:
++            bpy.data.objects.remove(camera, do_unlink=True)
++        if camera_data is not None:
++            bpy.data.cameras.remove(camera_data)
++        for light,data in lamps:
++            bpy.data.objects.remove(light, do_unlink=True)
++            bpy.data.lights.remove(data)
++        if world is not None:
++            bpy.data.worlds.remove(world)
++
++
++def _set_camera(scene, camera, pose, size):
++    back = Vector(pose["back"]).normalized()
++    right = Vector((0, 0, 1)).cross(back).normalized()
++    up = back.cross(right)
++    camera.location = Vector(pose["target"]) + 3 * back
++    camera.rotation_euler = Matrix((right, up, back)).transposed().to_euler()
++    camera.data.ortho_scale = pose["scale"]
++    scene.view_layers[0].update()
++    return {"world_camera": [list(row) for row in camera.matrix_world], "scale": pose["scale"],
++            "full_resolution": [size, size], "crop": pose["crop"]}
++
++
++def _chunk(kind, data):
++    payload = kind + data
++    return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload))
++
++
++def _crop(source, path, crop, size):
++    image = bpy.data.images.load(str(source), check_existing=False)
++    try:
++        if tuple(image.size) != (size, size) or image.channels not in (3,4):
++            raise ValueError("local_refine_visual_render_resolution_mismatch")
++        image.colorspace_settings.name = "Non-Color"
++        pixels = np.empty(size*size*4, dtype=np.float32)
++        image.pixels.foreach_get(pixels)
++        x0,y0,x1,y1 = crop
++        rgb = np.rint(pixels.reshape(size,size,4)[::-1][y0:y1,x0:x1,:3]*255).astype(np.uint8)
++        rows = b"".join(b"\x00" + row.tobytes() for row in rgb)
++        data = PNG + _chunk(b"IHDR", struct.pack(">IIBBBBB", x1-x0, y1-y0, 8, 2, 0, 0, 0))
++        data += _chunk(b"IDAT", zlib.compress(rows)) + _chunk(b"IEND", b"")
++        with path.open("xb") as out:
++            out.write(data)
++    finally:
++        bpy.data.images.remove(image)
++
++
++def image_pin(path):
++    size = path.stat().st_size
++    if not 0 < size <= MAX_IMAGE_BYTES:
++        raise ValueError("local_refine_visual_png_outside_bound")
++    with path.open("rb") as source:
++        if source.read(len(PNG)) != PNG:
++            raise ValueError("local_refine_visual_render_did_not_write_png")
++        source.seek(0)
++        digest = file_digest(source, "sha256").hexdigest()
++    return {"path": str(path), "bytes": size, "sha256": digest}
++
++
++def _render(config, source, meshes, folder, roles, guard):
++    latest = {}
++    if not roles:
++        return latest
++    with _studio(config, source, meshes) as (scene, camera):
++        for role in roles:
++            guard()
++            pose = config["views"][role]
++            camera_receipt = _set_camera(scene, camera, pose, config["size"])
++            full = folder / (role + "_full.png")
++            scene.render.filepath = str(full)
++            start = perf_counter_ns()
++            complete = bpy.ops.render.render(write_still=True, scene=scene.name)
++            render_ns = perf_counter_ns() - start
++            guard()
++            if complete != {"FINISHED"}:
++                raise ValueError("local_refine_visual_render_incomplete")
++            crop = pose["crop"]
++            result = full
++            crop_ns = 0
++            source_image = image_pin(full)
++            if crop is not None:
++                result = folder / (role + ".png")
++                start = perf_counter_ns()
++                _crop(full, result, crop, config["size"])
++                crop_ns = perf_counter_ns() - start
++            latest[role] = dict(image_pin(result), camera=camera_receipt, source_image=source_image,
++                                render_ns=render_ns, crop_ns=crop_ns)
++    return latest
++
++
++def _json_write(path, data):
++    with path.open("x", encoding="utf8") as out:
++        json.dump(data, out, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
++
++
++def _file_pin(path):
++    with path.open("rb") as stream:
++        digest = file_digest(stream, "sha256").hexdigest()
++    return {"bytes": path.stat().st_size, "sha256": digest}
++
++
++def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles, deadline_ns):
++    """Render from an actual current copy without scheduling a live graph render."""
++    began = perf_counter_ns()
++    original, full = Path(bpy.data.filepath).resolve(strict=True), folder / "render_snapshot.blend"
++    if full.exists():
++        raise ValueError("local_refine_visual_snapshot_output_already_exists")
++    saved = bpy.ops.wm.save_as_mainfile(filepath=str(full), copy=True, check_existing=False, relative_remap=False)
++    if saved != {"FINISHED"} or Path(bpy.data.filepath).resolve(strict=True) != original:
++        raise ValueError("local_refine_visual_save_copy_failed")
++    pinned = _file_pin(full)
++    snapshot_ns = perf_counter_ns() - began
++    helper = Path(__file__).resolve(strict=True)
++    req = folder / "RENDER_REQUEST.json"
++    _json_write(req, {"snapshot": pinned, "config": config, "roles": roles, "object": obj.name,
++                      "expected_geometry_sha256": geometry_sha, "appearance_sha256": appearance,
++                      "source_gui_pid": os.getpid(), "deadline_ns": deadline_ns})
++    env = {name: value for name, value in os.environ.items()
++           if not name.upper().startswith(("BLENDER_", "BLENDERMCP_", "PYTHON"))}
++    worker_began = perf_counter_ns()
++    child = rc = None
++    timed_out = False
++    argv = [bpy.app.binary_path, "--background", "--factory-startup", "--disable-autoexec", "-t", "2", str(full),
++            "--python-exit-code", "21", "--python", str(helper), "--", str(req)]
++    try:
++        with tempfile.TemporaryDirectory(prefix="render_profile_", dir=folder) as owned:
++            profile = Path(owned).resolve(strict=True)
++            if not profile.is_relative_to(folder.resolve(strict=True)):
++                raise ValueError("local_refine_visual_profile_outside_owner")
++            for key in ("BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS", "BLENDER_USER_DATAFILES",
++                        "BLENDER_USER_EXTENSIONS", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"):
++                env[key] = str(profile)
++            seconds = (deadline_ns - perf_counter_ns()) / 1e9
++            if seconds <= 0:
++                raise ValueError("local_refine_visual_background_deadline")
++            with (folder / "RENDER.log").open("xb") as log:
++                child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=log,
++                                         stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
++                try:
++                    rc = child.wait(timeout=seconds)
++                except subprocess.TimeoutExpired:
++                    timed_out = True
++                    child.kill()
++                    rc = child.wait(timeout=5)
++    finally:
++        worker = {"pid": child.pid if child else None, "exit_code": rc, "timed_out": timed_out,
++                  "reaped": child is not None and child.poll() is not None,
++                  "profile_removed": "profile" in locals() and not profile.exists(),
++                  "snapshot_ns": snapshot_ns, "background_wall_ns": perf_counter_ns() - worker_began,
++                  "snapshot_sha256": pinned["sha256"]}
++        _json_write(folder / "RENDER_PROCESS.json", {**worker, "argv": argv, "helper": _file_pin(helper)})
++    out = folder / "RENDER_RESULT.json"
++    if rc != 0 or not out.is_file() or not worker["reaped"] or not worker["profile_removed"]:
++        raise ValueError("local_refine_visual_independent_renderer_failed")
++    decoded = json.loads(out.read_bytes())
++    if (set(decoded) != {"pid", "blender_version", "geometry_sha256", "appearance_sha256", "frames"}
++            or decoded["pid"] == os.getpid() or decoded["pid"] != child.pid
++            or decoded["geometry_sha256"] != geometry_sha or decoded["appearance_sha256"] != appearance
++            or set(decoded["frames"]) != set(roles) or pinned != _file_pin(full)):
++        raise ValueError("local_refine_visual_independent_state_not_verified")
++    return decoded["frames"], worker
++
++
++def _worker(request_path):
++    """Independent Blender main thread. Load the copy and recheck source state."""
++    import importlib
++    import sys
++    import types
++
++    request_path = Path(request_path).resolve(strict=True)
++    folder = request_path.parent
++    job = json.loads(request_path.read_bytes())
++    original = (folder / "render_snapshot.blend").resolve(strict=True)
++    if (Path(bpy.data.filepath).resolve(strict=True) != original or _file_pin(original) != job["snapshot"]
++            or os.getpid() == job["source_gui_pid"]):
++        raise ValueError("local_refine_visual_independent_snapshot_mismatch")
++    config = validate(job["config"])
++    roles = tuple(job["roles"])
++    if roles not in (DETAIL, PORTRAIT, DETAIL + PORTRAIT):
++        raise ValueError("local_refine_visual_view_set_invalid")
++    package = types.ModuleType("_local_refine_visual_worker")
++    package.__path__ = [str(Path(__file__).resolve(strict=True).parent)]
++    sys.modules[package.__name__] = package
++    native = importlib.import_module(package.__name__ + ".local_refine_native")
++    source = bpy.context.scene
++    obj = source.objects.get(job["object"])
++    if obj is None:
++        raise ValueError("local_refine_visual_subject_missing")
++    bpy.context.view_layer.update()
++    geometry = native.mesh_read(obj).geometry()
++    meshes, appearance, _ = context(source, obj, geometry)
++    if geometry != job["expected_geometry_sha256"] or appearance != job["appearance_sha256"]:
++        raise ValueError("local_refine_visual_independent_state_not_verified")
++
++    def guard():
++        if perf_counter_ns() >= job["deadline_ns"]:
++            raise ValueError("local_refine_visual_background_deadline")
++
++    frames = _render(config, source, meshes, folder, roles, guard)
++    bpy.context.view_layer.update()
++    if (native.mesh_read(obj).geometry() != geometry or context(source, obj, geometry)[1] != appearance
++            or _file_pin(original) != job["snapshot"]):
++        raise ValueError("local_refine_visual_independent_state_changed")
++    _json_write(folder / "RENDER_RESULT.json",
++                {"pid": os.getpid(), "blender_version": bpy.app.version_string, "geometry_sha256": geometry,
++                 "appearance_sha256": appearance, "frames": frames})
++
++
++def prepare(config, source, obj, scope, directory, geometry_sha, deadline_ns):
++    begin = perf_counter_ns()
++    config = validate(config)
++    _, appearance, signal = context(source, obj, geometry_sha)
++    # Directory is bound to an already isolated, configured output root. File
++    # names and state namespaces are process-generated.
++    directory = Path(directory).resolve(strict=True)
++    root = directory / ".local_refine_views"
++    root.mkdir(exist_ok=True)
++    if root.resolve() != root:
++        raise ValueError("local_refine_visual_output_scope_mismatch")
++    owned = root / uuid4().hex
++    before = owned / "before"
++    before.mkdir(parents=True)
++    actual, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, before,
++                                     DETAIL + PORTRAIT, deadline_ns)
++    return {"config": config, "signature": _stamp(config), "appearance": appearance, "scope": scope,
++            "root": owned, "baseline": actual, "base_geometry": geometry_sha,
++            "baseline_signal": signal, "baseline_wall_ns": perf_counter_ns() - begin,
++            "baseline_worker": worker, "preview_cache": {}}
++
++
++def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_set, deadline_ns):
++    begin = perf_counter_ns()
++    if _stamp(config) != prepared["signature"]:
++        raise ValueError("local_refine_visual_registration_changed")
++    roles = {"detail": DETAIL, "portrait": PORTRAIT}.get(view_set)
++    if roles is None:
++        raise ValueError("local_refine_visual_view_set_invalid")
++    _, appearance, signal = context(source, obj, geometry_sha)
++    if appearance != prepared["appearance"]:
++        raise ValueError("local_refine_visual_appearance_changed_rebind_required")
++    cache = prepared["preview_cache"].setdefault(signal, {})
++    missing = [role for role in roles if role not in cache]
++    worker = None
++    if missing:
++        folder = prepared["root"] / uuid4().hex
++        folder.mkdir()
++        latest, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, folder,
++                                         tuple(missing), deadline_ns)
++        cache.update(latest)
++    images = []
++    for role in roles:
++        for state, record, digest in (("before", prepared["baseline"][role], prepared["base_geometry"]),
++                                       ("preview", cache[role], geometry_sha)):
++            current = image_pin(Path(record["path"]))
++            if any(record[k] != v for k,v in current.items()):
++                raise ValueError("local_refine_visual_cached_pixels_changed")
++            images.append(dict(record, role=role + "_" + state, view=role, state=state,
++                               evaluated_geometry_sha256=digest, preview_ref=preview_ref))
++    new = len(missing)
++    return {"status": "preview_view", "preview_ref": preview_ref, "scope_ref": prepared["scope"],
++            "view_set": view_set, "base_geometry_sha256": prepared["base_geometry"],
++            "evaluated_geometry_sha256": geometry_sha, "render_appearance_sha256": appearance,
++            "base_render_state_sha256": prepared["baseline_signal"], "preview_render_state_sha256": signal,
++            "camera_registration_sha256": prepared["signature"], "images": images,
++            "work": {"baseline_renders_this_request": 0, "preview_renders_this_request": new,
++                     "image_reuses": len(images) - new, "wall_ns": perf_counter_ns() - begin,
++                     "baseline_first_capture_ns": prepared["baseline_wall_ns"], "baseline_first_renders": 3,
++                     "new_preview_render_ns": sum(cache[role]["render_ns"] for role in missing),
++                     "new_preview_crop_ns": sum(cache[role]["crop_ns"] for role in missing), "worker": worker}}
++
++
++if __name__ == "__main__":
++    import sys
++    _worker(sys.argv[sys.argv.index("--") + 1])
+diff --git a/pyproject.toml b/pyproject.toml
+index 5d4225d7c..f5abdc193 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
+ 
+ [project]
+ name = "human-eye-spatial-plugin"
+-version = "9.7.2+m6localrefine021"
++version = "9.7.2+m6localrefine021r1"
+ description = "Human-Eye (人类之眼) 3D Foveated Spatial Intelligence, Low-Token MCP Scene Bridge & 6-DoF Closed-Loop Control Plugin for LLMs/VLMs"
+ readme = "README.md"
+ requires-python = ">=3.10"
