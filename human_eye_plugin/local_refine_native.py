@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import file_digest, sha256
 from heapq import heappop, heappush
+from math import inf, nextafter
 import json
 from pathlib import Path
 import re
@@ -26,7 +27,7 @@ from .local_refine_measure import compensate as compensate_target
 from .local_refine_measure import measure as measure_target
 from .local_refine_sparse import infer_sparse_targets
 from .local_refine_sparse_profile import propose as propose_sparse
-from .local_refine_sparse_profile import target_residuals
+from .local_refine_sparse_profile import dose_lower_bound, target_residuals
 
 
 STORE = "_human_eye_local_refine_v1"
@@ -441,6 +442,124 @@ def sparse_evidence(spec, scope, obj, live):
     return infer_sparse_targets(scope, obj, guide, live_mesh=live, guard=lambda: guard_deadline(spec))
 
 
+def shape_key_write_coordinates(original_key, delta, matrix):
+    return (original_key + delta @ np.linalg.inv(matrix[:3, :3]).T).astype(np.float32)
+
+
+def sparse_strengths(spec):
+    limits = spec.get("trial_limits")
+    configured = list(STRENGTH_FRACTIONS) if limits is None else limits["strengths"]
+    requested = spec.get("allowed_strengths")
+    if requested is not None:
+        require(type(requested) is list and requested and len(requested) <= len(STRENGTH_FRACTIONS)
+                and all(type(x) is str and x in STRENGTH_FRACTIONS for x in requested)
+                and len(set(requested)) == len(requested), "local_refine_allowed_strengths_invalid")
+    allowed = [name for name in configured if requested is None or name in requested]
+    return configured, requested, allowed
+
+
+def native_forecast(spec, scope, evidence, original_key, amount):
+    """Run the existing proposal and native-coordinate checks without Blender writes."""
+    original = scope["original"]
+    metres, weights = scope["metres"], scope["weights"]
+    edges, lengths = scope["edges"], scope["lengths"]
+    direction = scope["direction"]
+    world = original.world
+    guard_deadline(spec)
+    delta, estimate = propose_sparse(evidence, world, direction, weights, edges, lengths, metres,
+                                     amount, MAX_SLOPE, POSITION_TOLERANCE_M)
+    guard_deadline(spec)
+    result = {"solver_calls": 1, "solver_wall_ns": estimate["solve_wall_ns"]}
+    if delta is None:
+        return {**result, "status": "insufficient_evidence", "reason": estimate["reason"]}
+
+    # In the verified identity pose, the rounded key in the preview path is
+    # the evaluated position at weight one. Other active authored keys are
+    # intentionally left to an actual preview.
+    calculated = shape_key_write_coordinates(original_key, delta, original.matrix)
+    world_after = calculated @ original.matrix[:3, :3].T + original.matrix[:3, 3]
+    actual = world_after - world
+    distance = np.linalg.norm(actual, axis=1) * metres
+    moved = np.any(calculated != original.points, axis=1)
+    start, end = edges.T
+    slope = float(np.max(np.linalg.norm(actual[start]-actual[end], axis=1)
+                         * metres / np.maximum(lengths, 1e-12)))
+    shadow = np.linalg.norm(actual-delta, axis=1)*metres
+    marked = target_residuals(evidence["points"], world, world_after, direction, metres)
+    tolerance_mm = POSITION_TOLERANCE_M*1000
+    conservative = estimate["joint"]["conservative_target_mm"]
+    guard_deadline(spec)
+    if (not np.isfinite(calculated).all() or not np.any(distance > 4e-7)
+            or moved[weights == 0].any() or shadow.max() > POSITION_TOLERANCE_M
+            or slope > MAX_SLOPE or distance.max() > amount
+            or distance.sum() > amount*weights.sum()
+            or np.min(actual @ direction)*metres < -POSITION_TOLERANCE_M
+            or any(abs(row["axial_change_mm"]-target) > tolerance_mm
+                   for row, target in zip(marked, conservative, strict=True))):
+        return {**result, "status": "insufficient_evidence",
+                "reason": "local_refine_projected_native_constraints_unverified"}
+
+    digest = arrays_digest(calculated)
+    result.update(status="calculable", maximum_displacement_mm=float(distance.max()*1000),
+                  total_displacement_mm=float(distance.sum()*1000),
+                  predicted_maximum_edge_gradient=slope, predicted_moved_vertices=int(moved.sum()),
+                  projected_shape_key_coordinate_sha256=digest, projected_evaluated_coordinates_sha256=digest,
+                  markers=[{k: row[k] for k in ("triangle", "axial_change_mm", "lateral_change_mm",
+                           "remaining_target_interval_mm", "target_interval_within_arrival_tolerance")}
+                           for row in marked], requires_preview_and_review=True)
+    return result
+
+
+def sparse_strength_feasibility(spec, scope, obj, evidence):
+    began = perf_counter_ns()
+    configured, requested, allowed = sparse_strengths(spec)
+    limits = spec.get("trial_limits")
+    remaining = None if limits is None else max(0, limits["attempts"] - scope.get("bounded_trial_attempts", 0))
+    receipt = {"authorized_strengths": configured, "requested_strengths": requested, "considered_strengths": allowed,
+               "trial_attempts_remaining": remaining, "solver_calls": 0, "options": [],
+               "requires_preview_and_review": True,
+               "proposal_basis": "original_bound_shape",
+               "would_replace_current_preview": scope["active"] is not None}
+    if remaining == 0 or not allowed or evidence["status"] != "qualified":
+        if remaining == 0:
+            reason = "local_refine_trial_attempt_limit_reached"
+        elif not allowed:
+            reason = "local_refine_no_requested_strength_authorized"
+        else:
+            reason = evidence.get("reason", "sparse_target_unqualified")
+        receipt["reason"] = reason
+    else:
+        original = scope["original"]
+        keys = obj.data.shape_keys
+        original_key = original.base if keys is None else coordinates(keys.key_blocks[0].data, "co", 3, np.float32)
+        mixing = keys is not None and any(k != scope["key"] and k.value != 0 and not k.mute
+                                         for k in keys.key_blocks[1:])
+        exact_pose = not mixing and np.array_equal(original_key, original.points)
+        proof = dose_lower_bound(evidence["points"], POSITION_TOLERANCE_M)
+        receipt["dose_lower_bound"] = proof
+        for strength in allowed:
+            guard_deadline(spec)
+            t0 = perf_counter_ns()
+            amount = STRENGTH_FRACTIONS[strength]*scope["radius"]
+            cap_mm = float(amount*scope["weights"].sum()*1000)
+            if proof["required_native_total_at_least_mm"] > nextafter(cap_mm, inf):
+                result = {"status": "budget_insufficient", "reason": "sparse_joint_native_dose_lower_bound_exceeds_cap",
+                          "solver_calls": 0, "solver_wall_ns": 0}
+            elif exact_pose:
+                result = native_forecast(spec, scope, evidence, original_key, amount)
+            else:
+                result = {"status": "insufficient_evidence", "reason": "local_refine_projected_native_key_mix_unverified",
+                          "solver_calls": 0, "solver_wall_ns": 0}
+            receipt["solver_calls"] += result["solver_calls"]
+            receipt["options"].append({"strength": strength, "total_displacement_cap_mm": cap_mm,
+                                       "peak_displacement_cap_mm":amount*1000,
+                                       **result, "wall_ns": perf_counter_ns()-t0})
+    guard_deadline(spec)
+    receipt["wall_ns"] = perf_counter_ns() - began
+    receipt["response_bytes"] = len(json.dumps(receipt, separators=(",", ":"), allow_nan=False).encode("utf8"))
+    return receipt
+
+
 def measure_sparse(spec, scope, obj):
     require(spec["scope_ref"] == scope["ref"] and scope["goal"] == "repair_sparse",
             "local_refine_preview_scope_or_intent_invalid")
@@ -451,14 +570,20 @@ def measure_sparse(spec, scope, obj):
     points = [row for row in evidence.get("points", ()) if "interval_mm" in row]
     measured = target_residuals(points, original.world, live.world, scope["direction"], scope["metres"])
     guard_deadline(spec)
-    return {"status": "measured" if status in {"qualified", "unchanged"} else status,
-            "scope_ref": scope["ref"], "preview_ref": scope["active"],
-            "base_geometry_sha256": original.geometry(), "evaluated_geometry_sha256": live.geometry(),
-            "measurement_basis": "distance_to_registered_design_target", "target_evidence": evidence,
-            "marked_target_measurement": measured, "wrote_shape_key": False}
+    result = {"status": "measured" if status in {"qualified", "unchanged"} else status,
+              "scope_ref": scope["ref"], "preview_ref": scope["active"],
+              "base_geometry_sha256": original.geometry(), "evaluated_geometry_sha256": live.geometry(),
+              "measurement_basis": "distance_to_registered_design_target", "target_evidence": evidence,
+              "marked_target_measurement": measured, "wrote_shape_key": False}
+    if spec.get("guided_sparse_actions") is True:
+        result["strength_feasibility"] = sparse_strength_feasibility(spec, scope, obj, evidence)
+    return result
 
 
 def preview(spec, scope, obj):
+    if spec.get("guided_sparse_actions") is True and "allowed_strengths" in spec:
+        require(spec["edit"] == "repair_sparse" and spec["strength"] in sparse_strengths(spec)[2],
+                "local_refine_preview_outside_requested_strengths")
     if (limits := spec.get("trial_limits")) is not None:
         require(spec["strength"] in limits["strengths"], "local_refine_trial_strength_outside_authorized_limits")
         attempts = scope.get("bounded_trial_attempts", 0)
@@ -530,7 +655,7 @@ def preview(spec, scope, obj):
             key = obj.shape_key_add(name=KEY_NAME, from_mix=False)
         root_key = obj.data.shape_keys.key_blocks[0]
         original_key = coordinates(root_key.data, "co", 3, np.float32)
-        write_coordinates = (original_key + delta @ np.linalg.inv(original.matrix[:3, :3]).T).astype(np.float32)
+        write_coordinates = shape_key_write_coordinates(original_key, delta, original.matrix)
         key.relative_key = root_key
         key.vertex_group = ""
         key.data.foreach_set("co", write_coordinates.ravel())

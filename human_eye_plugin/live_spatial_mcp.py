@@ -2349,7 +2349,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 source_region_image_root=None, target_observation_image_root=None,
                                 source_region_sample_path=None, source_region_blocker_rows=None,
                                 region_task_observation_producer=None, source_region_measurement_evidence=False,
-                                source_region_image_evidence=False):
+                                source_region_image_evidence=False, local_refine_guidance=None):
     started = time.perf_counter_ns()
     audit.update(status='encoding', started_ns=started, frames=[],
         native_blocks_constructed=0, mcp_content_ready=False,
@@ -2502,6 +2502,8 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 for key in ('binding_sha256', 'source_binding_sha256'))):
                     # Keep the bound measurement together at the end of the full reply.
                     metadata['task_result'] = metadata.pop('task_result')
+        if local_refine_guidance is not None:
+            metadata = {**local_refine_guidance, **metadata}
         text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         audit.update(status='constructed', mcp_content_ready=True,
             public_text_bytes=len(text.encode('utf8')),
@@ -2570,7 +2572,8 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                  active_delivery_audit=None, observation_task_query=None, source_region_image_root=None,
                  target_observation_image_root=None, source_region_sample_path=None,
                  source_region_blocker_rows=None, region_task_observation_producer=None,
-                 source_region_measurement_evidence=False, source_region_image_evidence=False) -> dict:
+                 source_region_measurement_evidence=False, source_region_image_evidence=False,
+                 local_refine_guidance=None) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Live service returned an invalid result")
     if value.get('result_kind') in ('active_observation', 'source_region'):
@@ -2582,7 +2585,8 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
             source_region_sample_path=source_region_sample_path, source_region_blocker_rows=source_region_blocker_rows,
             region_task_observation_producer=region_task_observation_producer,
             source_region_measurement_evidence=source_region_measurement_evidence,
-            source_region_image_evidence=source_region_image_evidence)
+            source_region_image_evidence=source_region_image_evidence,
+            local_refine_guidance=local_refine_guidance)
     if response_detail is None:
         response_detail = 'brief' if value.get('result_kind') == 'surface_scan' else 'full'
     if (value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory')
@@ -2777,11 +2781,15 @@ class LiveSpatialMCPServer:
         return _tool_result(metadata, is_error=True)
 
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
+        editor = getattr(self.service, 'local_refinement', None)
+        guided = getattr(editor, 'guided_actions', False)
         if name == 'human_eye_local_refine':
-            if self.spatial_task_only or getattr(self.service, 'local_refinement', None) is None:
+            if self.spatial_task_only or editor is None:
                 raise ValueError('local_refine_not_enabled')
             value = self.service.local_refine(arguments, self.default_session_id)
-            value, images = self.service.local_refinement.image_content(value, arguments)
+            value, images = editor.image_content(value, arguments)
+            if guided:
+                value = editor.guided_result(value, arguments)
             result = _tool_result(value, is_error=value.get('status') in
                                   ('rejected', 'unknown', 'failed', 'verification_failed'))
             result['content'].extend(images)
@@ -2819,6 +2827,8 @@ class LiveSpatialMCPServer:
         query_kwargs = {"query": args["query"]} if "query" in args else {}
         context_kwargs = {'task_context': args['task_context']} if 'task_context' in args else {}
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
+        if guided and name in {'human_eye_scene_observe', 'human_eye_transform', 'human_eye_clearance_segment'}:
+            editor.remember_observation(None)
         if name == "human_eye_scene_observe":
             query = args.get('query')
             if isinstance(query, dict) and query.get('mode') == 'surface_scan':
@@ -2893,6 +2903,8 @@ class LiveSpatialMCPServer:
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
             try:
                 displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
+                refine_guidance = (editor.observation_guidance(displayed, session_id)
+                                   if guided and ordinary_observe and not is_error else None)
                 result = _tool_result(displayed, is_error=is_error,
                     response_detail=response_detail,
                     segment_brief=(name == 'human_eye_clearance_segment'),
@@ -2910,7 +2922,10 @@ class LiveSpatialMCPServer:
                     region_task_observation_producer=(getattr(self.service, '_region_task_observation_producer', None)
                           if region_task_evidence else None),
                     source_region_measurement_evidence=source_region_measurement_evidence,
-                    source_region_image_evidence=source_region_image_evidence)
+                    source_region_image_evidence=source_region_image_evidence,
+                    local_refine_guidance=refine_guidance)
+                if refine_guidance is not None:
+                    editor.remember_observation(refine_guidance)
             finally:
                 recorder = getattr(self.service, 'record_event', None)
                 if delivery_audit is not None and callable(recorder):

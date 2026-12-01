@@ -1,5 +1,8 @@
 """A bounded lift inferred from sparse registered design targets."""
 
+from fractions import Fraction
+from itertools import combinations
+from math import nextafter
 from time import perf_counter_ns
 
 import numpy as np
@@ -13,6 +16,69 @@ from .local_refine_sparse import ARRIVAL_TOLERANCE_MM
 _SOLVE_TOL_MM = 1e-9
 _MAX_DUAL_SWEEPS = 512
 
+
+
+def dose_lower_bound(points, coordinate_reserve_m):
+    """Certify a lower bound on the sum of vertex motion needed by all targets.
+
+    Sparse marker rows are positive barycentric weights on shared columns.
+    For nonnegative multipliers y with A.T @ y <= 1, the weighted minimum
+    residual requirements give a lower bound on the sum of displacement
+    norms. This also holds for a rounded write with signed axial motion.
+    Float enumeration proposes a witness; exact arithmetic then certifies it.
+    """
+    ids = np.asarray([p["vertices"] for p in points], dtype=np.int64)
+    barycentric = np.asarray([p["barycentric"] for p in points], dtype=np.float64)
+    width = len(points)
+    targets = np.maximum(0., np.asarray([p["interval_mm"][0] for p in points])/1000
+                         - coordinate_reserve_m) * 1000
+    vertices = np.unique(ids)
+    a = np.zeros((width, len(vertices)))
+    np.add.at(a, (np.arange(width)[:, None], np.searchsorted(vertices, ids)), barycentric)
+
+    inequalities = np.vstack((a.T, -np.eye(width)))
+    right = np.concatenate((np.ones(len(vertices)), np.zeros(width)))
+    best = np.zeros(width)
+    objective = 0.
+    for rows in combinations(range(len(inequalities)), width):
+        indices = list(rows)
+        try:
+            candidate = np.linalg.solve(inequalities[indices], right[indices])
+        except np.linalg.LinAlgError:
+            continue
+        if not np.isfinite(candidate).all():
+            continue
+        candidate = np.maximum(0., candidate)
+        factor = max(1., float(np.max(a.T @ candidate)))
+        if not np.isfinite(factor):
+            continue
+        candidate /= factor
+        score = float(candidate @ targets)
+        if score > objective:
+            best, objective = candidate, score
+
+    y = [Fraction(float(weight)) for weight in best]
+    columns = dict.fromkeys((int(vertex) for vertex in vertices), Fraction(0))
+    # Use uncombined inputs to certify the actual stored positive weights.
+    for corners, weights, multiplier in zip(ids, barycentric, y, strict=True):
+        for vertex, coefficient in zip(corners, weights, strict=True):
+            vertex = int(vertex)
+            columns[vertex] = columns[vertex] + multiplier * Fraction(float(coefficient))
+    exact_ceiling = max(Fraction(1), *columns.values())
+    y = [weight / exact_ceiling for weight in y]
+    target_fractions = [Fraction(float(target)) for target in targets]
+    solver_slack = Fraction(_SOLVE_TOL_MM)
+    native_slack = Fraction(coordinate_reserve_m * 1000) + solver_slack
+
+    def lower_bound(slack):
+        value = sum(weight * (target - slack) for weight, target in zip(y, target_fractions, strict=True))
+        return max(0., nextafter(float(value), 0.))
+
+    return {"required_solver_total_at_least_mm": lower_bound(solver_slack),
+            "required_native_total_at_least_mm": lower_bound(native_slack),
+            "native_marker_slack_mm": float(native_slack),
+            "nonnegative_marker_multipliers": [[weight.numerator, weight.denominator] for weight in y],
+            "conservative_target_mm": targets.tolist()}
 
 
 def target_residuals(points, before, after, direction, metres):

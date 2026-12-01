@@ -15,6 +15,7 @@ from .source_region import validate_region_ref
 
 TOOL_NAME = "human_eye_local_refine"
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+_STRENGTHS = ("subtle", "light", "moderate")
 
 _FIELDS = {
     "bind": {"region_ref", "evidence_ref", "layer", "goal", "protect"},
@@ -116,6 +117,14 @@ class RefineArgumentsError(ValueError):
         return self.fields
 
 
+class GuidedBindError(RefineArgumentsError):
+    """Keep a rejected bind intact while exposing its operation-specific diagnostics."""
+
+    def __init__(self, reason, fields):
+        ValueError.__init__(self, reason)
+        self.fields = fields
+
+
 def _inside(path, root):
     resolved = Path(path).resolve(strict=True)
     if not resolved.is_relative_to(root) or resolved == root:
@@ -127,7 +136,8 @@ class LocalRefinement:
     def __init__(self, service, settings):
         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
         if (not service.production_mode or type(settings) is not dict
-                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits", "sparse_targets"}):
+                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
+                                                                "sparse_targets", "guided_actions"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -180,6 +190,13 @@ class LocalRefinement:
                 raise ValueError("local_refine_sparse_requires_separate_registered_edit_scope")
             validate_sparse_targets(self.sparse_targets)
             self.spec["sparse_targets"] = deepcopy(self.sparse_targets)
+        self.guided_actions = settings.get("guided_actions", False)
+        if type(self.guided_actions) is not bool or self.guided_actions and self.sparse_targets is None:
+            raise ValueError("local_refine_guided_actions_requires_sparse_edit_session")
+        if self.guided_actions:
+            self.spec["guided_sparse_actions"] = True
+            self._observed_bind_region = None
+            self._guided_preview = None
         self.review_file = settings.get("review_file")
         if "review_file" in settings:
             if (self.visual is None or type(self.review_file) is not dict
@@ -224,6 +241,20 @@ class LocalRefinement:
                 "with edit=repair_sparse, strength and that target_id, plus the exact preview_ref if a draft is active. "
                 "Measure the same target against that preview_ref after editing. The result describes the supplied "
                 "visual goal. The guide alone cannot establish healthy anatomy.")
+        if self.guided_actions:
+            schema["properties"]["allowed_strengths"] = {
+                "type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": list(_STRENGTHS)},
+                "description": ("Optional restriction from the caller on measure_sparse or repair_sparse preview. "
+                                "For a user-authorized light-only trial, send [light] on both calls."),
+            }
+            tool["description"] += (
+                " For guided repair, use human_eye_scene_observe with query mode=source_region, the exact "
+                "registered triangle on the editing object, that same object as reference, and "
+                "requested_facts=[surface_proximity]. On the verified region, send next_actions.bind "
+                "from the reply. Use target_id on measure_sparse or preview only. The measurement lists "
+                "calculable strengths and sendable preview alternatives. Choose one explicitly within the "
+                "user's intent. After preview, use next_actions.view_complete for same-draft oblique, front "
+                "and full-face images before deciding to keep or revert. No suggested action runs by itself.")
         if self.visual is None:
             schema["properties"]["op"]["enum"].remove("view_preview")
             del schema["properties"]["view_set"]
@@ -258,6 +289,174 @@ class LocalRefinement:
         if self.reopen is not None and self.review_file is None:
             tool["description"] += " Measure operation_id to independently read and re-measure the saved draft."
         return tool
+
+    def _action(self, op, **args):
+        return {"tool": TOOL_NAME, "arguments": {"op": op, "session_id": self.session_id, **args}}
+
+    def observation_guidance(self, value, session_id):
+        """Use the ordinary source-region reply to recognize the registered edit scope."""
+        if (not self.guided_actions or self._guided_preview is not None
+                or session_id != self.session_id or value.get("session_id") != session_id
+                or value.get("result_kind") != "source_region" or value.get("status") not in {"complete", "partial"}):
+            return None
+        registration = self.spec["registration"]
+        binding = value["binding"]
+        facts = value["facts"]["region"]
+        region = value["region_ref"]
+        capture = binding.get("capture_state")
+        if (not isinstance(capture, dict) or region.get("capture_generation") != {
+                k: capture.get(k) for k in ("instance_id", "epoch", "revision")}
+                or region.get("document_epoch") != binding.get("document_epoch")
+                or region.get("ordered_geometry_sha256") != binding.get("ordered_geometry_sha256")
+                or facts.get("object_name") != registration["object_name"]
+                or region.get("source_triangle_indices") != [registration["source_triangle"]]
+                or facts.get("triangles_source_vertices") != [registration["source_vertices"]]):
+            return None
+        display = binding.get("image_scope", {}).get("objects", [])
+        if not any(row["host_id"] == region["host_id"] and row["instance_id"] == region["instance_id"]
+                   and row.get("participates") is True for row in display):
+            return None
+        return {
+            "guided_refine": {"confirmed": "registered_current_source_face",
+                              "decision": "Bind this observed face if it is the requested skin. "
+                                          "The bind still checks current geometry and permission."},
+            "next_actions": {"bind": self._action("bind", region_ref=region, evidence_ref=region["region_id"],
+                layer="shape_key", goal="repair_sparse", protect=sorted(registration["hard_regions"]))},
+        }
+
+    def remember_observation(self, guidance):
+        if self.guided_actions:
+            self._observed_bind_region = (deepcopy(guidance["next_actions"]["bind"]["arguments"]["region_ref"])
+                                          if guidance is not None else None)
+
+    def _bind_error(self, args, reason, *, conflicting=()):
+        required = _FIELDS["bind"]
+        fields = set(args) - {"op", "session_id"}
+        extras = fields - required
+        registration = self.spec["registration"]
+        selected = args.get("region_ref")
+        conflicts = set(conflicting)
+        if "region_ref" in args and (type(selected) is not dict
+                or selected.get("schema") != "human-eye-source-region-ref-v1"
+                or selected.get("source_triangle_indices") != [registration["source_triangle"]]):
+            conflicts.add("region_ref")
+        if type(selected) is dict and "evidence_ref" in args and args["evidence_ref"] != selected.get("region_id"):
+            conflicts.add("evidence_ref")
+        if "layer" in args and args["layer"] != "shape_key":
+            conflicts.add("layer")
+        if "goal" in args and args["goal"] not in (*_EDIT_INTENTS, "repair_sparse"):
+            conflicts.add("goal")
+        protection = args.get("protect")
+        expected_protection = sorted(registration["hard_regions"])
+        if "protect" in args and (type(protection) is not list or sorted(protection, key=str) != expected_protection):
+            conflicts.add("protect")
+        details = {"operation": "bind", "required_arguments": sorted(required),
+                   "missing_fields": sorted(required - fields), "unexpected_fields": sorted(extras),
+                   "conflicting_fields": sorted(conflicts), "writes": 0,
+                   "guidance": "Bind uses the exact current region, its evidence ID, layer, goal and "
+                               "protection names. Use target_id later on measure_sparse or preview."}
+        region = self._observed_bind_region
+        if (not conflicts and region is not None and selected == region and args.get("goal") == "repair_sparse"
+                and protection is not None and extras <= {"target_id"}
+                and ("target_id" not in extras or any(args["target_id"] == guide["target_id"]
+                                                    for guide in self.sparse_targets["guides"]))):
+            details["next_actions"] = {"bind": self._action("bind", region_ref=deepcopy(region),
+                evidence_ref=region["region_id"], layer="shape_key", goal=args["goal"], protect=list(protection))}
+        return GuidedBindError(reason, details)
+
+    def guided_result(self, value, args):
+        if not self.guided_actions:
+            return value
+        op, status = args["op"], value.get("status")
+        scope = value.get("scope_ref")
+        draft = value.get("preview_ref")
+        if op == "bind" and status == "bound":
+            self._guided_preview = None
+            if value.get("goal") != "repair_sparse":
+                return value
+            targets = [row["target_id"] for row in self.sparse_targets["guides"]]
+            actions = ({f"measure_{target}": self._action("measure_sparse", scope_ref=scope, target_id=target)
+                        for target in targets} if len(targets) > 1 else
+                       {"measure": self._action("measure_sparse", scope_ref=scope,
+                                              **({"target_id": targets[0]} if targets else {}))})
+            return {**value, "guided_refine": {"confirmed": "current_shape_key_scope",
+                "decision": ("Measure the requested registered target before choosing a trial." if targets else
+                             "Check the scope for missing target evidence. Keep the surface without a target."),
+                "registered_targets": targets}, "next_actions": actions}
+        if op == "measure_sparse":
+            identity = {"scope_ref": scope}
+            if draft is not None:
+                identity["preview_ref"] = draft
+            if args.get("target_id") is not None:
+                identity["target_id"] = args["target_id"]
+            allowed = ({"allowed_strengths": args["allowed_strengths"]} if "allowed_strengths" in args else {})
+            feasibility = value.get("strength_feasibility", {})
+            options = () if feasibility.get("trial_attempts_remaining") == 0 else feasibility.get("options", ())
+            actions = {"preview_" + row["strength"]: self._action("preview", edit="repair_sparse",
+                        strength=row["strength"], **identity, **allowed)
+                       for row in options if row["status"] == "calculable"}
+            if draft is not None:
+                actions["view_complete"] = self._action("view_preview", preview_ref=draft, view_set="complete")
+                actions["revert"] = self._action("revert", preview_ref=draft)
+            choices = any(row["status"] == "calculable" for row in options)
+            return {**value, "guided_refine": {"confirmed": value["target_evidence"]["status"],
+                "decision": ("Choose an authorized calculable strength or keep the current surface. "
+                             "Send preview explicitly. Check geometry and pictures of that draft before saving."
+                             if choices else "Keep the current surface or request clearer authorized intent.")},
+                "next_actions": actions}
+        if op == "preview" and status == "no_repair" and args.get("edit") == "repair_sparse":
+            active = value.get("existing_preview_ref")
+            actions = {}
+            if active is not None and active == args.get("preview_ref"):
+                actions = {"view_complete": self._action("view_preview", preview_ref=active, view_set="complete"),
+                           "revert": self._action("revert", preview_ref=active)}
+            return {**value, "guided_refine": {"confirmed": "trial_did_not_write",
+                   "decision": "Keep the current surface or request new authorized evidence."},
+                    "next_actions": actions}
+        if op == "preview" and status == "previewed" and args.get("edit") == "repair_sparse":
+            measurement = {"scope_ref": scope, "preview_ref": draft}
+            for field in ("target_id", "allowed_strengths"):
+                if field in args:
+                    measurement[field] = deepcopy(args[field])
+            self._guided_preview = (draft, measurement, False)
+            return {**value, "guided_refine": {"confirmed": "current_editable_draft",
+                     "decision": "Look at this exact draft before deciding to keep or revert it."},
+                    "next_actions": {"view_complete": self._action("view_preview", preview_ref=draft, view_set="complete"),
+                                     "measure": self._action("measure_sparse", **measurement),
+                                     "review": self._action("review", preview_ref=draft),
+                                     "revert": self._action("revert", preview_ref=draft)}}
+        same_draft = self._guided_preview is not None and self._guided_preview[0] == draft
+        if op == "view_preview" and status in ("preview_view", "impact_view") and same_draft:
+            _, measurement, viewed = self._guided_preview
+            roles = {img["role"] for img in value.get("images", [])}
+            angle = {"target_angle_before", "target_angle_preview"} <= roles or "target_angle_shared" in roles
+            overview = any({name+"_before", name+"_preview"} <= roles or name+"_shared" in roles
+                           for name in ("front", "portrait"))
+            self._guided_preview = (draft, measurement, viewed or angle and overview)
+            actions = {"review": self._action("review", preview_ref=draft),
+                       "revert": self._action("revert", preview_ref=draft),
+                       "measure": self._action("measure_sparse", **measurement)}
+            return {**value, "guided_refine": {"confirmed": "images_bound_to_this_draft",
+                "decision": "Compare the same-draft oblique details and overall view. Then review or revert."},
+                "next_actions": actions}
+        if op == "review" and status == "reviewed" and same_draft:
+            actions = {"view_complete": self._action("view_preview", preview_ref=draft, view_set="complete"),
+                       "revert": self._action("revert", preview_ref=draft)}
+            if value.get("checks", {}).get("status") == "pass" and self._guided_preview[2]:
+                identity = sha256(draft.encode("utf8")).hexdigest()[:32]
+                actions["save_if_selected"] = self._action("commit", preview_ref=draft,
+                    review_ref=value["review_ref"], operation_id="guided-" + identity, delivery="save_copy_and_reopen")
+            return {**value, "guided_refine": {"confirmed": "current_draft_review",
+                "decision": "Save only if checks pass and you have viewed and selected this exact draft."},
+                "next_actions": actions}
+        if op == "commit" and status == "saved" and self.reopen is not None:
+            self._guided_preview = None
+            return {**value, "guided_refine": {"confirmed": "draft_written",
+                "decision": "Verify the saved copy by independently reopening it."},
+                "next_actions": {"verify_saved": self._action("verify_delivery", operation_id=args["operation_id"])}}
+        if op == "revert" and status == "reverted":
+            self._guided_preview = None
+        return value
 
     def image_content(self, value, args):
         if args["op"] != "view_preview":
@@ -363,14 +562,29 @@ class LocalRefinement:
                           and self.sparse_targets is not None)
         if sparse_preview:
             optional = {"target_id", "preview_ref"}
+        if self.guided_actions and (sparse_preview or op == "measure_sparse"):
+            optional = optional | {"allowed_strengths"}
         if not required <= fields or fields - required - optional:
+            if op == "bind" and self.guided_actions:
+                raise self._bind_error(args, "local_refine_operation_arguments_invalid")
             if op in {"preview", "view_preview"}:
                 raise RefineArgumentsError(args, self.session_id, required, optional)
             raise ValueError("local_refine_operation_arguments_invalid")
-        for key in fields - {"region_ref", "protect"}:
+        for key in fields - {"region_ref", "protect", "allowed_strengths"}:
             val = args[key]
             if type(val) is not str or not val.strip() or len(val.encode("utf8")) > 256:
-                raise ValueError("local_refine_" + key + "_invalid")
+                error = "local_refine_" + key + "_invalid"
+                if op == "bind" and self.guided_actions:
+                    raise self._bind_error(args, error, conflicting=(key,))
+                raise ValueError(error)
+        if "allowed_strengths" in args:
+            allowed = args["allowed_strengths"]
+            if (type(allowed) is not list or not allowed
+                    or any(type(name) is not str or name not in _STRENGTHS for name in allowed)
+                    or len(set(allowed)) != len(allowed)):
+                raise ValueError("local_refine_allowed_strengths_invalid")
+            if sparse_preview and args["strength"] not in allowed:
+                raise ValueError("local_refine_strength_exceeds_requested_allowance")
         intents = _EDIT_INTENTS + (("repair_sparse",) if self.sparse_targets is not None else ())
         if op == "bind":
             protect = args["protect"]
@@ -378,12 +592,22 @@ class LocalRefinement:
                     or type(protect) is not list or not protect
                     or any(type(name) is not str or len(name) > 80 for name in protect)
                     or len(set(protect)) != len(protect)):
-                raise ValueError("local_refine_bind_requires_registered_shape_key_and_protections")
+                error = "local_refine_bind_requires_registered_shape_key_and_protections"
+                if self.guided_actions:
+                    raise self._bind_error(args, error)
+                raise ValueError(error)
             region = args["region_ref"]
             if type(region) is not dict or args["evidence_ref"] != region.get("region_id"):
-                raise ValueError("local_refine_evidence_must_match_current_source_region_id")
+                error = "local_refine_evidence_must_match_current_source_region_id"
+                if self.guided_actions:
+                    key = "region_ref" if type(region) is not dict else "evidence_ref"
+                    raise self._bind_error(args, error, conflicting=(key,))
+                raise ValueError(error)
             if set(protect) != set(self.spec["registration"]["hard_regions"]):
-                raise ValueError("local_refine_protection_names_must_match_registered_hard_features")
+                error = "local_refine_protection_names_must_match_registered_hard_features"
+                if self.guided_actions:
+                    raise self._bind_error(args, error, conflicting=("protect",))
+                raise ValueError(error)
         elif op == "measure":
             selectors = fields - {"measurement_detail"}
             if (selectors not in ({"region_ref"}, {"scope_ref"}, {"scope_ref", "preview_ref"}, {"operation_id"})
@@ -421,6 +645,8 @@ class LocalRefinement:
     def execute(self, args, default_session):
         spec = self._request(args, default_session)
         service = self.service
+        if self.guided_actions and spec["op"] in {"bind", "preview", "commit", "revert"}:
+            self.remember_observation(None)
         if not service.config.get("enabled", True):
             raise ValueError("local_refine_service_disabled")
         rejected, _ = service._read_source_identity()
