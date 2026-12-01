@@ -789,6 +789,7 @@ class BlenderSceneHost:
 
     def close_residency(self):
         self._private_source_region_lease = None
+        self._whole_shape_lease = None
         if self._residency is not None:self._residency.close()
 
     def residency_work(self):
@@ -3205,6 +3206,47 @@ class BlenderSceneHost:
             module = self._readonly_checked_module(source, raw, '_human_eye_native_appearance')
             self._native_appearance_module_cache = module
         return module
+
+    def _whole_shape_modules(self):
+        from pathlib import Path
+        import importlib.util
+        import sys
+
+        root = Path(__file__).resolve().parent
+        modules = []
+        for name, expected in (('contour_rank', 'f4e66abe558483c8241243c52fb798226beb28fc1ad6dd1b79f7bc6b2f87cded'),
+                               ('native_whole_shape', '19c3315194001601107e9b2908bd4f71a5f62c13c732b5d4a1fe4915bcda1364')):
+            source = root / (name + '.py')
+            if source.resolve() != source:
+                raise BlenderHostError('whole_shape_source_path_changed')
+            with source.open('rb') as stream:
+                raw = stream.read(128 * 1024 + 1)
+            if len(raw) > 128 * 1024 or hashlib.sha256(raw).hexdigest() != expected:
+                raise BlenderHostError('whole_shape_source_mismatch:' + name)
+            key = '_human_eye_whole_shape_' + name
+            module = getattr(self, key, None)
+            if module is None:
+                spec = importlib.util.spec_from_file_location(key, source)
+                module = importlib.util.module_from_spec(spec)
+                # Dataclass type resolution needs this registration during execution.
+                sys.modules[key] = module
+                try:
+                    _exec_source_snapshot(module, source, raw)
+                except Exception:
+                    sys.modules.pop(key, None)
+                    raise
+                setattr(self, key, module)
+            modules.append(module)
+        return modules
+
+    def whole_shape_observe(self, deadline_ns, evidence_ref):
+        self._main_thread()
+        if evidence_ref is not None and (not isinstance(evidence_ref, str)
+                or not evidence_ref.startswith('whole-shape:') or not _hex_string(evidence_ref[12:], 64)):
+            raise BlenderHostError('invalid_whole_shape_evidence_reference')
+        with self._lock:
+            rank, native = self._whole_shape_modules()
+            return native.observe(self, rank, deadline_ns, evidence_ref)
 
     def render_native_appearance(self, deadline_ns):
         return self._native_appearance_module().render(self, deadline_ns)

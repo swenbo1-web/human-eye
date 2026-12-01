@@ -98,7 +98,7 @@ _QUERY_SCHEMA = {
     "type": "object",
     "description": "Selectors use name OR id. Legacy exact_pairs/nearest/top1 use object_ids/max_exact_pairs. nearest needs complete exact nonpenetrating order; top1 may prune by strict outward bounds and reports ties. Unknown/budget-limited proofs do not certify nearest.",
     "properties": {
-        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region", "registered_frame_pick", "native_appearance"]},
+        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region", "registered_frame_pick", "native_appearance", "whole_shape_observe"]},
         "frame": {"type": "object", "required": ["image_ref", "frame_identity", "image_sha256"],
             "additionalProperties": False, "properties": {
                 "image_ref": {"type": "string", "pattern": "^(active-host-image|source-region-image|native-appearance-image):[0-9a-f]{64}$"},
@@ -164,6 +164,7 @@ _QUERY_SCHEMA = {
         "object_ids": {"type": "array", "items": copy.deepcopy(_ID_SCHEMA), "minItems": 1, "maxItems": 255, "uniqueItems": True},
         "label_object_ids": {"type": "array", "items": copy.deepcopy(_ID_SCHEMA), "minItems": 1, "maxItems": MAX_VISUAL_LABEL_IDS, "uniqueItems": True,
             "description": "Current full IDs for image annotation, separate from measurement object_ids: up to six related labels plus A/B. Missing pair/image, occlusion or undersampling is explicit; display only."},
+        "evidence_ref": {"type": "string", "pattern": "^whole-shape:[a-f0-9]{64}$"},
         "max_exact_pairs": {"type": "integer", "minimum": 1, "maximum": 255},
         "alignment_evidence": {"type": "boolean", "default": True,
             "description": "False omits optional face angles and requires include_image=false; strict distance, host rigid-frame and action checks remain."},
@@ -172,7 +173,10 @@ _QUERY_SCHEMA = {
         "visual_diagnostic": {"type": "string", "enum": ["contact_section"],
             "description": "Analytical full-mesh contact section beside natural views; not visibility evidence or action permission."},
     },
-    "allOf": [{"if": {"required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}},
+    "allOf": [{"if": {"required": ["mode"], "properties": {"mode": {"const": "whole_shape_observe"}}},
+               "then": {"properties": {"mode": {}, "evidence_ref": {}}, "additionalProperties": False},
+               "else": {"properties": {"evidence_ref": False}}},
+              {"if": {"required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}},
                "then": {"required": ["frame", "pixel"], "properties": {"mode": {}, "frame": {}, "pixel": {}},
                         "additionalProperties": False},
                "else": {"properties": {"frame": False, "pixel": False}}},
@@ -281,6 +285,8 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "object-table references, original distance_m and derived distance_mm. Explicit full returns detailed current "
             "evidence with witnesses. Combine observations using their scene/source binding."
             " For finite active observation use {\"query\":{\"mode\":\"active_observation\"},\"include_image\":true}; add query.objects=[{\"name\":\"Target\"}] for one visual target with scene occluders. Returns brief source-bound region locations, owned-pixel anchors and remaining unknowns with up to six 512px native PNGs. Optional query.task_query supplies one ordered task query over whole objects. Its task_result, requested values, witnesses and source bindings appear in both brief and full. Explicit response_detail=full includes diagnostics."
+            " Use query={mode:whole_shape_observe} with include_image=false to review a whole current visible object "
+            "without location hints; repeat the mode with its evidence_ref to check that surface again. "
             " A plain image observation that reaches a supported geometry work limit may deliver native_first_look "
             "and a registered original without changing its analytical status or action eligibility. "
             "Use query={mode:native_appearance} for a registered opaque scene-camera Blender original when the current host can prove its geometry, camera and display. "
@@ -614,6 +620,11 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
             if (arguments.get('include_image', True) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
+        if selected_query['mode'] == 'whole_shape_observe':
+            if (arguments.get('include_image', False) or any(field in arguments for field in (
+                    'focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))
+                    or ('evidence_ref' in selected_query and arguments.get('task_instruction', ''))):
+                raise ValueError('whole_shape_observe accepts only whole-shape intent or evidence_ref without image output')
         if selected_query['mode'] == 'registered_frame_pick':
             if (arguments.get('include_image', False) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))):
@@ -2647,7 +2658,7 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
             source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
     if response_detail is None:
         response_detail = 'brief' if value.get('result_kind') == 'surface_scan' else 'full'
-    if (value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory')
+    if (value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory', 'whole_shape_observe')
             or value.get('schema') == 'arm-twist-expert-report-v1'):
         # Validate the complete response before optional display-only omission.
         text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
@@ -2796,7 +2807,7 @@ class LiveSpatialMCPServer:
                       'human_eye_connection_status': 'mcp.status'}
         args = arguments if isinstance(arguments, dict) else {}
         query = args.get('query')
-        text_only = isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick')
+        text_only = isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick', 'whole_shape_observe')
         operation = operations.get(name, 'mcp.invalid') if isinstance(name, str) else 'mcp.invalid'
         with factory(operation,
                      session_id=args.get('session_id', self.default_session_id)) as trace:
@@ -2886,7 +2897,7 @@ class LiveSpatialMCPServer:
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
         if name == "human_eye_scene_observe":
             query = args.get('query')
-            if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick'):
+            if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick', 'whole_shape_observe'):
                 args.setdefault('include_image', False)
             witness_triangles = (
                 self.region_task_evidence and not self.spatial_task_only and args.get('include_image') is False
@@ -2911,6 +2922,8 @@ class LiveSpatialMCPServer:
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown'}
             if value.get('result_kind') in ('active_observation', 'source_region'):
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown', 'predicted'}
+            if value.get('result_kind') == 'whole_shape_observe':
+                is_error = value.get('status') not in {'observed_whole_subject', 'observed_current_evidence', 'unknown'}
             if value.get('result_kind') == 'registered_frame_pick':
                 is_error = value.get('status') not in {'observed', 'unknown'}
             if value.get('result_kind') in ('structure_task','surface_task') and value.get('status')=='receipt':is_error=False
@@ -3002,7 +3015,7 @@ class LiveSpatialMCPServer:
                         image_delivery=delivery_audit)
         if value.get('_native_first_look') is not None or value.get('result_kind') in (
                 'task_query', 'surface_nearest', 'surface_scan', 'scene_directory',
-                'active_observation', 'source_region', 'registered_frame_pick'):
+                'active_observation', 'source_region', 'registered_frame_pick', 'whole_shape_observe'):
             self.service._check_request_budget('before_task_publication')
         if frame_pick_cards:
             register_frames(frame_pick_cards)

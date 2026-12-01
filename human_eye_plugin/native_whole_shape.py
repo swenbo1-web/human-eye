@@ -1,0 +1,298 @@
+"""Read-only whole-shape evidence using Blender's current evaluated surface."""
+
+from collections import Counter
+from copy import deepcopy
+from hashlib import sha256
+from time import perf_counter_ns
+import uuid
+
+import numpy as np
+
+
+_MAX_VERTICES = 150_000
+_MAX_TRIANGLES = 250_000
+_MAX_VISIBLE = 128
+_MAX_RAY_GRID_PIXELS = 8 * 304 * 500
+_PROVEN = 'verified_visible_native_surface'
+
+
+def _checkpoint(deadline_ns):
+    if perf_counter_ns() >= deadline_ns:
+        raise TimeoutError('whole_shape_observation_deadline')
+
+
+def _direct_source(obj, graph):
+    """Prove Blender's evaluated triangles map directly to editable source rows."""
+    native = obj.data
+    if (obj.type != 'MESH' or obj.mode != 'OBJECT' or obj.modifiers or native.shape_keys
+            or obj.library or native.library or native.users != 1):
+        raise ValueError('whole_shape_direct_source_unavailable')
+    evaluated = obj.evaluated_get(graph)
+    mesh = evaluated.data
+    if len(native.vertices) != len(mesh.vertices) or len(native.polygons) != len(mesh.polygons):
+        raise ValueError('whole_shape_evaluated_topology_unbound')
+    if not 3 <= len(mesh.vertices) <= _MAX_VERTICES or not 1 <= len(mesh.polygons) <= _MAX_TRIANGLES:
+        raise ValueError('whole_shape_primary_geometry_budget')
+    native.calc_loop_triangles()
+    mesh.calc_loop_triangles()
+    triangles = len(mesh.loop_triangles)
+    if not 1 <= triangles <= _MAX_TRIANGLES:
+        raise ValueError('whole_shape_primary_geometry_budget')
+    if len(native.loop_triangles) != triangles:
+        raise ValueError('whole_shape_evaluated_topology_unbound')
+    positions = np.empty((len(mesh.vertices), 3), dtype=np.float32)
+    faces = np.empty((triangles, 3), dtype=np.int32)
+    polygons = np.empty(triangles, dtype=np.int32)
+    for attr, prop, dest in (('vertices', 'co', positions), ('loop_triangles', 'vertices', faces),
+                            ('loop_triangles', 'polygon_index', polygons)):
+        getattr(mesh, attr).foreach_get(prop, dest.reshape(-1))
+        if mesh != native:
+            other = np.empty_like(dest)
+            getattr(native, attr).foreach_get(prop, other.reshape(-1))
+            if not np.array_equal(dest.view(np.uint32), other.view(np.uint32)):
+                raise ValueError('whole_shape_native_source_rows_do_not_match')
+    matrix = np.asarray(evaluated.matrix_world, dtype=np.float64)
+    world = positions.astype(np.float64) @ matrix[:3, :3].T + matrix[:3, 3]
+    if not np.isfinite(world).all():
+        raise ValueError('whole_shape_nonfinite_world_points')
+    digest = sha256()
+    for source in (positions, faces, polygons, matrix):
+        digest.update(source.tobytes())
+    return world, faces, polygons, digest.hexdigest()
+
+
+def _principal_mesh(visible, graph):
+    heights = []
+    for obj in visible:
+        evaluated = obj.evaluated_get(graph)
+        matrix = np.asarray(evaluated.matrix_world, dtype=np.float64)
+        corners = np.asarray(evaluated.bound_box, dtype=np.float64)
+        extent = np.ptp(corners @ matrix[:3, :3].T + matrix[:3, 3], axis=0)
+        if extent[2] > 0 and extent[2] > .20 * max(extent[:2]):
+            heights.append((float(extent[2]), obj))
+    heights.sort(key=lambda item: -item[0])
+    if heights and (len(heights) == 1 or heights[1][0] < .83 * heights[0][0]):
+        return heights[0][1]
+    return None
+
+
+def _current_source(host):
+    graph = host._depsgraph()
+    scale = host._scale()
+    meshes = host._objects(graph)
+    display = host._display_snapshot(meshes)
+    identity = host._identity_metadata(meshes, capture_scope='whole_shape_visible_meshes')
+    if (not identity or not display or display['status'] != 'captured'
+            or any(row.get('unavailable_fields') for row in display['objects'])
+            or not host._sync_residency(graph, scale, _display_snapshot=display)):
+        raise ValueError('whole_shape_current_display_source_unavailable')
+    handlers = host.bpy.app.handlers
+    active = {id(target) for target, cb in host._residency.callbacks if cb in target}
+    if any(id(getattr(handlers, name, None)) not in active
+           for name in ('depsgraph_update_post', 'undo_post', 'redo_post', 'load_post')):
+        raise ValueError('whole_shape_current_invalidation_unavailable')
+    visible_ids = {row['host_id'] for row in display['objects']
+                   if row['visible_get'] and not row['hide_get'] and not row['hide_render']}
+    visible = [mesh for mesh in meshes if host.object_id(mesh) in visible_ids]
+    if len(visible) > _MAX_VISIBLE:
+        raise ValueError('whole_shape_visible_mesh_budget')
+    binding = {'document_epoch': identity['document_epoch'], 'display_sha256': display['sha256'],
+               'capture_state': host._residency.token(sha256(b'whole_shape_observe').hexdigest()),
+               'scope': 'whole_shape_visible_meshes'}
+    return graph, scale, visible, binding
+
+
+def _sample(tree, view, Vector, checkpoint):
+    depth = np.full((view.height, view.width), np.inf, dtype=np.float64)
+    alignment = np.zeros(depth.shape, dtype=np.float32)
+    normals = np.zeros((*depth.shape, 3), dtype=np.float32)
+    ray = Vector(-view.back)
+    center = view.center
+    horizontal = (np.arange(view.width, dtype=np.float64) + .5 - view.width / 2) * view.step
+    origins = [Vector(center + delta * view.right) for delta in horizontal]
+    up = Vector((0.0, 0.0, 1.0))
+    for row in range(view.height):
+        checkpoint()
+        z = (.5 * view.height - row - .5) * view.step * up
+        for column, origin in enumerate(origins):
+            _, normal, tri, distance = tree.ray_cast(origin + z, ray)
+            if tri is not None:
+                depth[row, column] = distance
+                alignment[row, column] = abs(float(normal.dot(ray)))
+                normals[row, column] = tuple(normal)
+    return depth, alignment, normals
+
+
+def _barycentric(point, triangle):
+    # Least-squares rank also rejects degenerate triangle rows.
+    a, b = triangle[1:] - triangle[0]
+    coefficients, _, rank, _ = np.linalg.lstsq(np.column_stack((a, b)), point - triangle[0], rcond=None)
+    if rank != 2:
+        return None
+    u, v = coefficients
+    return np.array((1 - u - v, u, v))
+
+
+def _verify(host, graph, obj, visible_uids, tree, world, faces, polygons, view, row, column, accuracy, Vector):
+    start, direction = map(Vector, view.ray(row, column))
+    point, _, triangle, distance = tree.ray_cast(start, direction)
+    if triangle is None:
+        return {'status': 'missing_subject_surface'}
+    hit, first, _, polygon, owner, _ = host.scene.ray_cast(graph, start, direction)
+    if not hit or owner is None:
+        return {'status': 'same_surface_not_bound'}
+    owner = owner.original
+    if owner.session_uid not in visible_uids:
+        return {'status': 'first_surface_display_unavailable'}
+    if owner != obj:
+        before = (point - first).dot(direction)
+        if before > accuracy:
+            return {'status': 'blocked_by_other_scene_geometry', 'nearer_owner': str(owner.name_full),
+                    'nearer_object_id': host.object_id(owner), 'nearer_xyz_world': list(first),
+                    'distance_before_subject_world': float(before)}
+        return {'status': 'first_surface_order_ambiguous'}
+    if int(polygons[triangle]) != polygon or (point - first).length > accuracy:
+        return {'status': 'nearest_hit_not_bound_to_source_triangle'}
+    vertices = faces[triangle]
+    positions = world[vertices]
+    actual = np.asarray(first, dtype=np.float64)
+    barycentric = _barycentric(actual, positions)
+    if (barycentric is None or min(barycentric) < -.001
+            or np.linalg.norm(barycentric @ positions - actual) > accuracy):
+        return {'status': 'triangle_reconstruction_ambiguous'}
+    return {'status': _PROVEN, 'yaw': view.yaw, 'pixel_rc': [row, column], 'triangle': int(triangle),
+            'polygon': int(polygon), 'vertices': vertices.tolist(), 'barycentric': barycentric.tolist(),
+            'xyz_world': actual.tolist(), 'camera_ray_distance_world': float(distance),
+            'source_object_id': host.object_id(obj), 'source_uid': str(obj.session_uid)}
+
+
+def _coverage(host, graph, obj, visible_uids, depths, cameras, accuracy, Vector, checkpoint):
+    coverage = {}
+    for yaw, view in cameras.items():
+        rows, cols = np.nonzero(np.isfinite(depths[yaw]))
+        seen, blocked, identities = set(), [], set()
+        visible = 0
+        for row, col in zip(rows, cols, strict=True):
+            group = (int(row) // 16, int(col) // 16)
+            if group in seen:
+                continue
+            seen.add(group)
+            checkpoint()
+            start, direction = map(Vector, view.ray(row, col))
+            hit, point, _, _, owner, _ = host.scene.ray_cast(graph, start, direction)
+            if hit and owner is not None and owner.original.session_uid in visible_uids:
+                if owner.original == obj:
+                    visible += 1
+                elif depths[yaw][row, col] - (point - start).dot(direction) > accuracy:
+                    identities.add((host.object_id(owner.original), str(owner.original.name_full)))
+                    blocked.append([int(row), int(col)])
+        coverage[str(yaw)] = {'subject_grid_hits': len(rows), 'probed_source_cells': len(seen),
+                              'visible_cells': visible, 'blocked_cells': len(blocked),
+                              'unknown_cells': len(seen) - visible - len(blocked),
+                              'facing_blockers': [{'object_id': key, 'name': name}
+                                                  for key, name in sorted(identities)],
+                              'blocked_pixel_samples': blocked[:8]}
+    return coverage
+
+
+def _reread(host, obj, visible_uids, graph, binding, evidence_ref, checkpoint, Vector, BVHTree):
+    lease = getattr(host, '_whole_shape_lease', None)
+    if lease is None or binding != lease['binding'] or evidence_ref not in lease['regions'] or obj is None:
+        raise ValueError('whole_shape_evidence_not_current')
+    if host.object_id(obj) != lease['source_object_id'] or str(obj.session_uid) != lease['source_uid']:
+        raise ValueError('whole_shape_evidence_not_current')
+    world, faces, polygons, source_sha = _direct_source(obj, graph)
+    if source_sha != lease['source_sha256']:
+        raise ValueError('whole_shape_evidence_not_current')
+    checkpoint()
+    tree = BVHTree.FromPolygons([Vector(point) for point in world], faces.tolist(), all_triangles=True)
+    region = lease['regions'][evidence_ref]
+    checked = 0
+    for segment in ('witnesses', 'same_surface_other_views', 'unavailable_samples'):
+        for original in region[segment]:
+            checkpoint()
+            row, column = original['pixel_rc']
+            yaw = original['yaw']
+            view = lease['cameras'][yaw]
+            actual = _verify(host, graph, obj, visible_uids, tree, world, faces, polygons, view, row, column,
+                             lease['accuracy'], Vector)
+            if {'yaw': yaw, 'pixel_rc': [row, column], **actual} != original:
+                raise ValueError('whole_shape_evidence_surface_changed')
+            checked += 1
+    return {**lease['public_source'], 'status': 'observed_current_evidence', 'region': deepcopy(region),
+            'registered_views': lease['registered_views'], 'work': {
+                'source_vertices': len(world), 'source_triangles': len(faces), 'reread_scene_rays': checked,
+                'new_render_count': 0, 'new_grid_rays': 0}}
+
+
+def observe(host, rank, deadline_ns, evidence_ref):
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
+    if type(deadline_ns) is not int:
+        raise ValueError('invalid_whole_shape_deadline')
+    started = perf_counter_ns()
+
+    def checkpoint():
+        _checkpoint(deadline_ns)
+
+    graph, scale, visible, binding = _current_source(host)
+    checkpoint()
+    subject = _principal_mesh(visible, graph)
+    visible_uids = {obj.session_uid for obj in visible}
+    if evidence_ref is not None:
+        return _reread(host, subject, visible_uids, graph, binding, evidence_ref, checkpoint, Vector, BVHTree)
+    host._whole_shape_lease = None
+    if subject is None:
+        return {'status': 'unknown', 'reason': 'principal_whole_subject_ambiguous', 'binding': binding,
+                'candidates': [], 'work': {'new_render_count': 0, 'new_grid_rays': 0}}
+    world, faces, polygons, source_sha = _direct_source(subject, graph)
+    height, cameras = rank.views(world)
+    rays = sum(v.height * v.width for v in cameras.values())
+    if rays > _MAX_RAY_GRID_PIXELS:
+        raise ValueError('whole_shape_grid_budget')
+    checkpoint()
+    source_done = perf_counter_ns()
+    tree = BVHTree.FromPolygons([Vector(point) for point in world], faces.tolist(), all_triangles=True)
+    tree_done = perf_counter_ns()
+    samples = {yaw: _sample(tree, view, Vector, checkpoint) for yaw, view in cameras.items()}
+    raster_done = perf_counter_ns()
+    depth = {yaw: sample[0] for yaw, sample in samples.items()}
+    alignment = {yaw: sample[1] for yaw, sample in samples.items()}
+    candidates = rank.scan(depth, alignment, cameras, height)
+    scoring_done = perf_counter_ns()
+    accuracy = max(height * 2e-5, 1e-7)
+
+    def verify(yaw, row, column):
+        return _verify(host, graph, subject, visible_uids, tree, world, faces, polygons, cameras[yaw],
+                       row, column, accuracy, Vector)
+
+    selection = rank.select(candidates, cameras, height, verify, checkpoint)
+    coverage = _coverage(host, graph, subject, visible_uids, depth, cameras, accuracy, Vector, checkpoint)
+    retained = dict(Counter(row['kind'] for row in selection['details']))
+    publication = uuid.uuid4().hex
+    regions = []
+    for index, region in enumerate(selection['candidates']):
+        token = sha256(f'{publication}:{source_sha}:{index}'.encode()).hexdigest()
+        regions.append({**region, 'evidence_ref': 'whole-shape:' + token})
+    camera_rows = {str(yaw): view.public() for yaw, view in cameras.items()}
+    source = {'source_object': str(subject.name_full), 'source_object_id': host.object_id(subject),
+              'source_uid': str(subject.session_uid), 'source_sha256': source_sha,
+              'scene_units_to_m': scale, 'whole_object_height_scene_units': height, 'binding': binding,
+              'reference_comparison_used': False, 'artistic_defect_confirmed': False}
+    host._whole_shape_lease = {**source, 'public_source': source, 'cameras': cameras, 'accuracy': accuracy,
+                             'registered_views': camera_rows,
+                             'regions': {region['evidence_ref']: region for region in regions}}
+    return {**source, 'status': 'observed_whole_subject', 'registered_views': camera_rows,
+            'coverage': coverage, 'candidates': regions,
+            'visibility_unknown_regions': selection['unresolved'][:10],
+            'interpretation': 'Visible current-surface review suggestions; design intent is unestablished.',
+            'work': {'source_vertices': len(world), 'source_triangles': len(faces),
+                     'visible_meshes_considered': len(visible), 'source_and_camera_ns': source_done - started,
+                     'tree_build_ns': tree_done - source_done, 'sampling_ns': raster_done - tree_done,
+                     'nomination_ns': scoring_done - raster_done, 'verification_and_coverage_ns': perf_counter_ns() - scoring_done,
+                     'sparse_scene_coverage_rays': sum(view['probed_source_cells'] for view in coverage.values()),
+                     'new_grid_rays': rays, 'new_render_count': 0,
+                     'details_retained_by_kind': retained,
+                     'depth_normal_grid_private_bytes': sum(x.nbytes for row in samples.values() for x in row),
+                     **selection['work']}}

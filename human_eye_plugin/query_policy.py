@@ -209,6 +209,16 @@ def validate_query(query, *, object_ids=None, focal_id=None):
     allocation. Explicit label IDs are a separately bounded visual request,
     normalized by full ID; they do not consume exact-pair work slots.
     """
+    if type(query) is dict and query.get('mode') == 'whole_shape_observe':
+        if set(query) == {'mode'}:
+            return dict(query)
+        if set(query) != {'mode', 'evidence_ref'} or type(query.get('evidence_ref')) is not str:
+            raise ValueError('whole_shape_observe accepts only its own evidence_ref')
+        evidence = query['evidence_ref']
+        if not evidence.startswith('whole-shape:') or len(evidence) != 76 or any(
+                digit not in '0123456789abcdef' for digit in evidence[12:]):
+            raise ValueError('invalid_whole_shape_evidence_reference')
+        return dict(query)
     if type(query) is dict and query.get('mode') == 'native_appearance':
         if set(query) != {'mode'}:
             raise ValueError('native_appearance accepts no caller camera, image or selectors')

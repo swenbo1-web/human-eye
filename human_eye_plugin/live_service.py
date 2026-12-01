@@ -253,7 +253,7 @@ def _request(operation):
                     result = method(self, *args, **kwargs)
                 if isinstance(result, dict):
                     self._remember_execution_result(result)
-                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region','registered_frame_pick'):
+                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region','registered_frame_pick','whole_shape_observe'):
                         pair = (args[1] if len(args) > 1 else kwargs.get('action')) if operation != 'observe' else kwargs
                         result = scoped_result(result, operation=operation, goal=kwargs.get('goal'), pair=pair)
                     route = result.get('routing') or {}
@@ -1094,6 +1094,13 @@ class LiveSpatialService:
             and task_context is None and scene_delta is None
             and not self.config.get('focal_name') and not self.config.get('reference_name'))
         query = validate_query(query)
+        if query['mode'] == 'whole_shape_observe':
+            if (include_image or focal_id is not None or reference_id is not None or goal is not None
+                    or scene_delta is not None or task_context is not None
+                    or (query.get('evidence_ref') is not None and task_instruction)
+                    or len(task_instruction.encode('utf8')) > 2048):
+                raise ValueError('whole_shape_observe requires a read-only whole-shape request or evidence_ref')
+            return self._observe_whole_shape(session_id, query)
         if query['mode'] == 'native_appearance':
             if (not include_image or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None or task_context is not None):
@@ -1777,6 +1784,32 @@ class LiveSpatialService:
             self.record_event('native_first_look_refused', session_id=session_id, reason=reason)
             return None
         return native if native.get('status') == 'complete' else None
+
+    def _observe_whole_shape(self, session_id, query):
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        observe = getattr(self.host, 'whole_shape_observe', None)
+        if not callable(observe):
+            raise ValueError('whole_shape_observe_unsupported_by_current_host')
+        reference = query.get('evidence_ref')
+        with self._read_context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            deadline = self._native_appearance_deadline('before_whole_shape_observe')
+            with span('host.whole_shape_observe', kind='host'):
+                reply = observe(deadline_ns=deadline, evidence_ref=reference)
+            self._check_request_budget('after_whole_shape_observe')
+            status = reply.get('status')
+            if reference is None:
+                if status not in ('observed_whole_subject', 'unknown') or type(reply.get('candidates')) is not list or len(reply['candidates']) > 4:
+                    raise ValueError('whole_shape_observe_invalid_host_reply')
+            elif status != 'observed_current_evidence' or reply.get('region', {}).get('evidence_ref') != reference:
+                raise ValueError('whole_shape_observe_reference_mismatch')
+            value = {**reply, 'result_kind': 'whole_shape_observe', 'session_id': session_id,
+                     'read_only': True, 'execution_authority': False}
+            self._bind_read_result(value, source_check)
+        return value
 
     def _observe_native_appearance(self, session_id, *, expected_capture=None):
         from .active_observation_host import source_binding
