@@ -32,7 +32,7 @@ def target_residuals(points, before, after, direction, metres):
             "axial_change_mm": axial_mm,
             "lateral_change_mm": lateral_mm,
             "remaining_target_interval_mm": remaining,
-            "target_interval_within_arrival_tolerance": max(abs(v) for v in remaining) <= ARRIVAL_TOLERANCE_MM,
+            "target_interval_within_arrival_tolerance": bool(max(abs(v) for v in remaining) <= ARRIVAL_TOLERANCE_MM),
         })
     return result
 
