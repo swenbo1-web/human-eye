@@ -29,7 +29,8 @@ _FIELDS = {
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent")
-_VIEW_LIMIT = 2 * 1024 * 1024
+_VIEW_LIMIT = 3 * 1024 * 1024
+_VIEW_TOTAL_LIMIT = 14 * 1024 * 1024
 _VIEW_SETS = {"detail": ("front", "target_angle"), "portrait": ("portrait",),
               "complete": ("front", "target_angle", "portrait")}
 _ARCHIVE_OPERATIONS = {"view_preview", "review", "measure"}
@@ -203,6 +204,7 @@ class LocalRefinement:
         if root != self.visual_root or not root.is_dir():
             raise ValueError("local_refine_visual_root_identity_changed")
         blocks, metadata = [], []
+        total_bytes = 0
         for row in rows:
             source = _inside(row["path"], root)
             if not source.is_file() or source.suffix != ".png":
@@ -213,6 +215,9 @@ class LocalRefinement:
                     or len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
                     or unpack(">II", data[16:24]) != (row["width"], row["height"])):
                 raise ValueError("local_refine_visual_artifact_bytes_unverified")
+            total_bytes += len(data)
+            if total_bytes > _VIEW_TOTAL_LIMIT:
+                raise ValueError("local_refine_visual_comparison_payload_too_large")
             source_image = row["source_image"]
             public = {k: v for k, v in row.items() if k not in {"path", "source_image"}}
             public["native_full_render"] = {key: source_image[key] for key in ("sha256", "bytes", "width", "height")}
