@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "一次轻档无法完全到位时，模型能否明确选择朝原目标试一小步，看清同稿近景与全局，决定保留或撤回？"
+    "next_research_question": "已选稿的中心能否逐点保持，只把有可靠参照且单独获准的周边凹陷补回，并让模型看过同稿原图再决定？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-KEEP-CENTER-030",
+    "status": "dispatched_keep_selected_center_and_extend_authorized_region",
+    "contract": "docs/M6_PLUGIN_REFINE_KEEP_CENTER_030_TASK.md",
+    "contract_commit": "237c1b61b75e7da4ab0b583c4217c520a868a669",
+    "contract_blob": "aa49f3c7da596dad90d4675022805d30f03485a4",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "c760edc1c2c3807270ba58c490ea76aaf32fbcb9",
+    "implementation_start_product": "df9d757a2921e96e16d71efd45ce5bfb639f4435",
+    "scope": "固定原笔触和中心，仅对有整面参照、同层关联与明确许可的周边欠修点补形，核真实近景及可编辑稿。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_partial_light_stroke_029": {
     "id": "M6-PLUGIN-PARTIAL-LIGHT-STROKE-029",
-    "status": "dispatched_partial_light_stroke",
+    "status": "independently_reviewed_two_model_selected_files_strict_stop",
     "contract": "docs/M6_PLUGIN_PARTIAL_LIGHT_STROKE_029_TASK.md",
     "contract_commit": "8ff894aeb8c3c99d313cc03e78cae033053c905f",
     "contract_blob": "5b6922cad72e82837b96fc947c922fe07dccd485",
@@ -45,9 +62,24 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_product_commit": "df9d757a2921e96e16d71efd45ce5bfb639f4435",
+    "implementation_evidence_commit": "c760edc1c2c3807270ba58c490ea76aaf32fbcb9",
+    "review_commit": "237c1b61b75e7da4ab0b583c4217c520a868a669",
+    "review_doc": "docs/M6_PLUGIN_PARTIAL_LIGHT_STROKE_029_REVIEW.md",
+    "raw_inventory_sha256": "178fd5ba7608370e58ffb4dc68294fc247b34c856dec3df4e215020459a43d86",
+    "raw_files": 2381,
+    "formal_submitted": 3,
+    "positive_model_files": 2,
+    "strict_no_preview_or_file": 1,
+    "positive_model_requested_optical_closeup": 0,
+    "face_unmarked_above_tolerance": [
+      138,
+      138
+    ],
+    "face_unmarked_denominator": 141
   },
   "prior_plugin_guided_refine_actions_028": {
     "id": "M6-PLUGIN-GUIDED-REFINE-ACTIONS-028",
