@@ -6,7 +6,7 @@ checked arithmetic. This module has no solid qualification or action callers.
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import cmp_to_key
+from functools import cmp_to_key, partial
 import heapq
 import math
 from numbers import Integral
@@ -2863,6 +2863,17 @@ def _pair_from_mesh_cache(left, right, budget, mesh_cache, witness_pair=None, ne
     return records, topology, fl['origin_frac'], factor, prepared, roots
 
 
+def _bounded_032_features(roots):
+    # Both trees use one integer frame. For |coordinate| < 2**500,
+    # differences are < 2**501, face/edge normals < 2**1003, and the
+    # squared plane height < 2**3012. Feature predicates and unreduced
+    # distance ratios fit MAX_BITS. Contact and publication remain checked.
+    if any(abs(coord) >= _FAST_COORD_LIMIT for root in roots for bound in root[:2] for coord in bound):
+        return None
+    return (partial(_point_faces, fast_ints=True), partial(_point_edges, fast_ints=True),
+            partial(_edge_edges, fast_ints=True))
+
+
 def _use_032_surface(left, right):
     """Select before changing preparation or the original per-pair work ledger."""
     try:
@@ -2891,7 +2902,8 @@ def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, reta
             left, right, checkpoint, diagnostics=diagnostics,
             retain_exact_rank=retain_exact_rank, retain_witness_triangles=retain_witness_triangles,
             _prepared_pair=_prepared_pair, _boundary_contact=_boundary_contact,
-            _prepared_trees=_prepared_trees, _prepared_holder=_prepared_holder)
+            _prepared_trees=_prepared_trees, _prepared_holder=_prepared_holder,
+            _select_features=_bounded_032_features)
         measured['work']['solver_path'] = '032'
         return measured
     checkpoint('surface_proximity_admission')
@@ -3051,7 +3063,8 @@ def measure_spatial_relation(left, right, checkpoint, *, diagnostics=None, retai
     if _use_032_surface(left, right):
         from ._surface_proximity_032 import measure_spatial_relation as original
         measured = original(left, right, checkpoint, diagnostics=diagnostics,
-                            retain_exact_rank=retain_exact_rank, prepared_holder=prepared_holder)
+                            retain_exact_rank=retain_exact_rank, prepared_holder=prepared_holder,
+                            _select_features=_bounded_032_features)
         measured['surface']['work']['solver_path'] = '032'
         return measured
     metrics = diagnostics if diagnostics is not None else {}

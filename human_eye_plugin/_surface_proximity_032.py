@@ -387,7 +387,7 @@ def _triangle_plane_bounds(left, right, best, budget):
     return _plane_exceeds_best(db, right[2], best), (da, db)
 
 
-def _nearest_pair(left, right, best, budget, plane_distances=None):
+def _nearest_pair(left, right, best, budget, plane_distances=None, *, feature_tests=None):
     budget.narrow_pair()
     budget.tick('intersection_tests')
     if left[2] and right[2]:
@@ -405,19 +405,20 @@ def _nearest_pair(left, right, best, budget, plane_distances=None):
         distance = _closer(_dot(delta, delta), 1, best)
         if distance:
             best = (*distance, ('points', left[0][0], right[0][0]))
+    point_face, point_edge, edge_edge = feature_tests or (_point_faces, _point_edges, _edge_edges)
     for point in left[0]:
         if right[2]:
-            best = _point_faces(point, right, False, best, budget)
+            best = point_face(point, right, False, best, budget)
         for edge in right[3]:
-            best = _point_edges(point, edge, False, best, budget)
+            best = point_edge(point, edge, False, best, budget)
     for point in right[0]:
         if left[2]:
-            best = _point_faces(point, left, True, best, budget)
+            best = point_face(point, left, True, best, budget)
         for edge in left[3]:
-            best = _point_edges(point, edge, True, best, budget)
+            best = point_edge(point, edge, True, best, budget)
     for edge_a in left[3]:
         for edge_b in right[3]:
-            best = _edge_edges(edge_a, edge_b, best, budget)
+            best = edge_edge(edge_a, edge_b, best, budget)
     return best
 
 
@@ -766,7 +767,7 @@ class _ProjectionCredit:
         return projection, pruned
 
 
-def _nearest_tree(prepared, roots, budget, witness_pair=None):
+def _nearest_tree(prepared, roots, budget, witness_pair=None, *, feature_tests=None):
     largest_span = max(max(a, b)-min(c, d) for a,b,c,d in
         zip(roots[0][1], roots[1][1], roots[0][0], roots[1][0]))
     # One common priority scale protects extreme inputs. Safe pruning below
@@ -824,7 +825,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None):
                             continue
                     pair = (i,j)
                     candidate = _nearest_pair(a,b,None if best_pair is None or pair < best_pair else best,
-                                              budget,planes)
+                                              budget,planes,feature_tests=feature_tests)
                     completed_exact += 1
                     budget.counts['witness_projection_completed_exact'] = completed_exact
                     if best is None:
@@ -850,7 +851,8 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None):
     return best
 
 
-def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, witness_pair=None):
+def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, witness_pair=None,
+             select_features=None):
     if len(prepared[0])*len(prepared[1]) <= LINEAR_PAIR_LIMIT:
         return _nearest_linear(prepared, budget, witness_pair)
     if prepared_trees is None:
@@ -860,7 +862,8 @@ def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, wit
         budget.counts['shared_trees'] = True
         if prepared_holder is not None:
             prepared_holder['trees'] = prepared_trees
-    return _nearest_tree(prepared, roots, budget, witness_pair)
+    features = select_features(roots) if select_features is not None else None
+    return _nearest_tree(prepared, roots, budget, witness_pair, feature_tests=features)
 
 
 def _witness(descriptor):
@@ -1081,7 +1084,7 @@ def _boundary_witness(contact, pair, budget):
 def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, retain_exact_rank=False,
                               retain_witness_triangles=False, _prepared_pair=None, _boundary_contact=None,
                               _prepared_trees=None,
-                              _prepared_holder=None):
+                              _prepared_holder=None, _select_features=None):
     """Measure only the requested triangle surfaces, retaining known quantities."""
     checkpoint('surface_proximity_admission')
     budget = _Work(checkpoint, diagnostics)
@@ -1119,7 +1122,7 @@ def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, reta
                 trees = _prepared_trees
             numerator, denominator, descriptor = _nearest(prepared, budget, prepared_trees=trees,
                                                          prepared_holder=_prepared_holder,
-                                                         witness_pair=witness_pair)
+                                                         witness_pair=witness_pair, select_features=_select_features)
         else:
             budget.counts['zero_witness_reused'] = True
             numerator, denominator, descriptor = 0, 1, ('contact', contact)
@@ -1218,7 +1221,7 @@ def _referenced_support_evidence(surface, holder, budget):
 
 
 def measure_spatial_relation(left, right, checkpoint, *, diagnostics=None, retain_exact_rank=False,
-                             prepared_holder=None):
+                             prepared_holder=None, _select_features=None):
     """Prove sufficient support separation, or run the original classifier once."""
     metrics = diagnostics if diagnostics is not None else {}
     metrics.update(surface_pair_count=1, closed_solid_pair_count=0,
@@ -1227,7 +1230,7 @@ def measure_spatial_relation(left, right, checkpoint, *, diagnostics=None, retai
     metrics['surface_work'] = surface_work
     holder = prepared_holder if prepared_holder is not None else {}
     surface = measure_surface_proximity(left, right, checkpoint, diagnostics=surface_work,
-        retain_exact_rank=retain_exact_rank, _prepared_holder=holder)
+        retain_exact_rank=retain_exact_rank, _prepared_holder=holder, _select_features=_select_features)
     budget = holder['work']
     before_support = budget.counts['work_units']
     spatial = dict(measurement_valid=False, relation=None, method=SPATIAL_METHOD,
