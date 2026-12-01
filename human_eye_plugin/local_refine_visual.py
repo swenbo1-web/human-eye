@@ -439,6 +439,10 @@ def _worker(request_path):
     obj = source.objects.get(job["object"])
     if obj is None:
         raise ValueError("local_refine_visual_subject_missing")
+    if job["native_identity"] is not None and obj.mode == "SCULPT" and bpy.context.view_layer.objects.active == obj:
+        # Saved archives may remember an editor mode. The private worker leaves it only in memory.
+        if bpy.ops.object.mode_set(mode="OBJECT") != {"FINISHED"}:
+            raise ValueError("local_refine_visual_archive_mode_not_available")
     bpy.context.view_layer.update()
     mesh = native.mesh_read(obj)
     geometry = mesh.geometry()

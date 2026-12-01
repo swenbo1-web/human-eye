@@ -660,7 +660,7 @@ def saved_review(spec, state, original):
     registration = spec["registration"]
     obj = scene.objects.get(registration["object_name"])
     require(obj is not None and obj.mode == "OBJECT" and not obj.hide_render
-            and scene.frame_current == registration["frame"] and scene.frame_subframe == 0
+            and [scene.frame_current, scene.frame_subframe] == registration["frame"]
             and float(scene.unit_settings.scale_length) == registration["units_m"],
             "local_refine_saved_review_native_pose_not_verified")
     live = mesh_read(obj)
