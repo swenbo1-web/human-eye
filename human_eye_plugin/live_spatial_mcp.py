@@ -287,6 +287,8 @@ LIVE_MCP_TOOLS_SCHEMA = [
             " For finite active observation use {\"query\":{\"mode\":\"active_observation\"},\"include_image\":true}; add query.objects=[{\"name\":\"Target\"}] for one visual target with scene occluders. Returns brief source-bound region locations, owned-pixel anchors and remaining unknowns with up to six 512px native PNGs. Optional query.task_query supplies one ordered task query over whole objects. Its task_result, requested values, witnesses and source bindings appear in both brief and full. Explicit response_detail=full includes diagnostics."
             " Use query={mode:whole_shape_observe} with include_image=false to review a whole current visible object "
             "without location hints; repeat the mode with its evidence_ref to check that surface again. "
+            "With a current evidence_ref, explicitly set include_image=true for one original local geometry PNG, "
+            "its sampled source point, and a standard source_region region_ref. Retain the whole object for reuse. "
             " A plain image observation that reaches a supported geometry work limit may deliver native_first_look "
             "and a registered original without changing its analytical status or action eligibility. "
             "Use query={mode:native_appearance} for a registered opaque scene-camera Blender original when the current host can prove its geometry, camera and display. "
@@ -309,7 +311,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
                 "goal": copy.deepcopy(_GOAL_SCHEMA),
                 "query": copy.deepcopy(_QUERY_SCHEMA),
                 "include_image": {"type": "boolean", "default": True,
-                    "description": "False returns text evidence without rendering. surface_scan and registered_frame_pick default to false and accept only false. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
+                    "description": "False returns text evidence without rendering. surface_scan and registered_frame_pick default to false and accept only false. whole_shape_observe defaults to false and requires evidence_ref to enable images. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
@@ -322,6 +324,16 @@ LIVE_MCP_TOOLS_SCHEMA = [
                     "required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}}}},
                 "then": {"properties": {"include_image": {"const": False, "default": False}, "task_instruction": {"const": ""},
                     "focal_id": False, "reference_id": False, "goal": False, "scene_delta": False, "task_context": False}}},
+              {"if": {"required": ["query"], "properties": {"query": {
+                    "required": ["mode"], "properties": {"mode": {"const": "whole_shape_observe"}}}}},
+                "then": {"properties": {"include_image": {"default": False},
+                    "focal_id": False, "reference_id": False, "goal": False, "scene_delta": False, "task_context": False},
+                    "allOf": [
+                        {"if": {"required": ["include_image"], "properties": {"include_image": {"const": True}}},
+                         "then": {"properties": {"query": {"required": ["evidence_ref"]}}}},
+                        {"if": {"properties": {"query": {"required": ["evidence_ref"]}}},
+                         "then": {"properties": {"task_instruction": {"const": ""}}}},
+                    ]}},
               {"if": {"required": ["query", "task_instruction"], "properties": {
                     "query": {"required": ["mode"], "properties": {"mode": {"const": "active_observation"}}},
                     "task_instruction": {"minLength": 1}}},
@@ -621,10 +633,11 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
         if selected_query['mode'] == 'whole_shape_observe':
-            if (arguments.get('include_image', False) or any(field in arguments for field in (
-                    'focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))
-                    or ('evidence_ref' in selected_query and arguments.get('task_instruction', ''))):
-                raise ValueError('whole_shape_observe accepts only whole-shape intent or evidence_ref without image output')
+            has_reference = 'evidence_ref' in selected_query
+            if (arguments.get('include_image', False) and not has_reference
+                    or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))
+                    or has_reference and arguments.get('task_instruction', '')):
+                raise ValueError('whole_shape_observe accepts whole-shape intent or its own evidence_ref; image output requires evidence_ref')
         if selected_query['mode'] == 'registered_frame_pick':
             if (arguments.get('include_image', False) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))):
@@ -2150,6 +2163,46 @@ def _source_region_local_image_path(value, frame, image_root):
     return _observation_image_path(Path(frame['image_path']), image_root)
 
 
+def _source_region_evidence_closeup(value, frames, image_root, is_error):
+    """Bind the original geometry PNG and its claimed pixel to the source-region reply."""
+    from .active_observation import fingerprint
+
+    closeup = value['evidence_closeup']
+    if (is_error or value.get('status') != 'complete' or value.get('observation_status') != 'locally_observed'
+            or len(frames) != 1 or image_root is None or type(closeup) is not dict
+            or closeup.get('image_kind') != 'original_geometric_raster'):
+        raise ValueError('evidence_closeup requires one bound original geometry frame')
+    validate_query({'mode': 'whole_shape_observe', 'evidence_ref': closeup.get('evidence_ref')})
+    frame = frames[0]
+    region_ref = value['region_ref']
+    visibility = value['facts']['visibility']
+    anchor = closeup.get('anchor')
+    scale = closeup.get('meters_per_pixel')
+    fields = ('frame_identity', 'image_ref', 'view_name')
+    if (type(anchor) is not dict or any(anchor.get(field) != frame[field]
+                                        or visibility.get(field) != frame[field] for field in fields)
+            or any(type(anchor.get(key)) is not int for key in ('row', 'column', 'width', 'height', 'source_triangle_index'))
+            or (anchor['width'], anchor['height']) != (512, 512)
+            or not (0 <= anchor['row'] < anchor['height'] and 0 <= anchor['column'] < anchor['width'])
+            or anchor['source_triangle_index'] not in region_ref['source_triangle_indices']
+            or anchor['source_triangle_index'] not in visibility['visible_source_triangle_indices']
+            or visibility.get('status') != 'observed_samples'
+            or visibility.get('selected_object_participates') is not True
+            or visibility.get('visibility_scope') != 'actual_frame_source_triangle_samples'
+            or type(visibility.get('selected_surface_pixels')) is not int or visibility['selected_surface_pixels'] <= 0
+            or frame['image_scope'] != visibility['image_scope'] or frame['image_scope'] != value['binding']['image_scope']
+            or type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0):
+        raise ValueError('evidence_closeup anchor does not match its original geometry frame')
+    unsigned_ref = {key: entry for key, entry in region_ref.items() if key != 'region_id'}
+    expected_ref = 'source-region-image:' + fingerprint((
+        region_ref['region_id'], frame['frame_identity'], frame['image_sha256']))
+    local_path = _observation_image_path(Path(frame['image_path']), image_root, strict_spelling=True)
+    if (local_path is None or region_ref['region_id'] != 'source-region:' + fingerprint(unsigned_ref)
+            or frame['image_ref'] != expected_ref):
+        raise ValueError('evidence_closeup original image path or region reference does not match')
+    return {**closeup, 'local_image_path': local_path, 'image_block_index': 1}
+
+
 def _focus_locator_block(value, frame, image_root, audit):
     from .observation_focus import focus_locator_array_signature, validated_focus_locator
 
@@ -2422,6 +2475,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             if key != 'camera_specification'}
     frames = value.get('frames')
     content, dimensions = [], []
+    closeup = None
     try:
         if type(frames) is not list or len(frames) > (1 if source_region else 6):
             raise ValueError('Active observation requires at most six frame references')
@@ -2434,6 +2488,8 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                 rectangular.pop('localized_probe', None)
         if source_region:
             _validate_source_region_projection(value)
+            if 'evidence_closeup' in value:
+                closeup = _source_region_evidence_closeup(value, frames, source_region_image_root, is_error)
         else:
             metadata['frames'] = [{key: copy.deepcopy(frame[key]) for key in (
                 'scene_identity', 'candidate_identity', 'view_name', 'image_ref',
@@ -2532,6 +2588,9 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                 metadata = copy.deepcopy({key: item for key, item in value.items() if key != '_registered_pick_source'})
                 metadata['facts']['visibility'].pop('sampled_pixel', None)
             metadata['image_delivery'] = image_delivery
+        if closeup is not None:
+            metadata.pop('evidence_closeup')
+            metadata = {'evidence_closeup': closeup, 'region_ref': metadata.pop('region_ref'), **metadata}
         if region_task:
             metadata['image_delivery']['selected_image_count'] = len(frames)
             projected = _project_region_task_brief(metadata,
@@ -2948,6 +3007,13 @@ class LiveSpatialMCPServer:
             kind = value.get('result_kind')
             response_detail = args.get('response_detail')
             query = args.get('query')
+            closeup_requested = (isinstance(query, dict) and query.get('mode') == 'whole_shape_observe'
+                                 and args.get('include_image') is True and 'evidence_ref' in query)
+            if ('evidence_closeup' in value or (closeup_requested and kind == 'source_region')) and (
+                    not closeup_requested or kind != 'source_region'
+                    or not isinstance(value.get('evidence_closeup'), dict)
+                    or value['evidence_closeup'].get('evidence_ref') != query['evidence_ref']):
+                raise ValueError('evidence_closeup response does not match its request')
             region_task_evidence = (self.region_task_evidence and not is_error
                 and name == 'human_eye_scene_observe' and kind == 'active_observation'
                 and isinstance(query, dict) and query.get('mode') == 'active_observation'

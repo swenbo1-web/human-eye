@@ -648,6 +648,110 @@ def observe_region(prepared, directory, *, include_image, construction_callback=
     return result
 
 
+def evidence_region_selection(reply, capture, binding, display):
+    """Resolve only saved first-layer witnesses against a second, same-generation capture."""
+    whole = reply['binding']
+    state = whole.get('capture_state')
+    if (whole.get('scope') != 'whole_shape_visible_meshes'
+            or whole.get('document_epoch') != binding['document_epoch']
+            or type(state) is not dict or set(state) != {'instance_id', 'epoch', 'revision', 'selection_key'}
+            or _generation(whole) != _generation(binding)):
+        raise ValueError('whole_shape_closeup_capture_changed')
+    if display['status'] != 'captured' or whole.get('display_sha256') != display['snapshot_sha256']:
+        raise ValueError('whole_shape_closeup_display_changed')
+    source_id, source_uid = reply['source_object_id'], reply['source_uid']
+    index = _object_index(binding, {'id': source_id})
+    if (source_uid != binding['objects'][index]['instance_id']
+            or not display['participation_mask'][index]):
+        raise ValueError('whole_shape_closeup_object_changed')
+    scale, height = reply['scene_units_to_m'], reply['whole_object_height_scene_units']
+    if any(type(value) not in (float, int) or not math.isfinite(value) or value <= 0
+           for value in (scale, height)):
+        raise ValueError('whole_shape_closeup_invalid_source_scale')
+    mesh = capture['meshes'][index]
+    region = reply['region']
+    selected = set()
+    for key in ('witnesses', 'same_surface_other_views'):
+        sources = region.get(key)
+        if type(sources) is not list:
+            raise ValueError('whole_shape_closeup_invalid_witnesses')
+        for witness in sources:
+            if type(witness) is not dict or witness.get('status') != 'verified_visible_native_surface':
+                raise ValueError('whole_shape_closeup_unverified_witness')
+            triangle = witness.get('triangle')
+            if (witness.get('source_object_id') != source_id or witness.get('source_uid') != source_uid
+                    or type(triangle) is not int or not 0 <= triangle < len(mesh['faces'])):
+                raise ValueError('whole_shape_closeup_source_triangle_changed')
+            vertices = mesh['faces'][triangle]
+            if vertices != witness.get('vertices'):
+                raise ValueError('whole_shape_closeup_source_vertices_changed')
+            world = np.asarray([mesh['vertices'][vertex] for vertex in vertices], dtype=np.float64)
+            bary = np.asarray(witness.get('barycentric'), dtype=np.float64)
+            previous_point = np.asarray(witness.get('xyz_world'), dtype=np.float64) * scale
+            if (bary.shape != (3,) or previous_point.shape != (3,) or not np.isfinite(world).all()
+                    or not np.isfinite(bary).all()
+                    or not np.isfinite(previous_point).all() or bary.min() < -.001
+                    or abs(bary.sum() - 1.) > 1e-9
+                    or np.linalg.norm(bary @ world - previous_point) > max(height * 2e-5, 1e-7) * scale):
+                raise ValueError('whole_shape_closeup_world_witness_changed')
+            selected.add(triangle)
+    if not selected:
+        raise ValueError('whole_shape_closeup_verified_samples_required')
+    return {'object': {'id': source_id}, 'source_triangle_indices': sorted(selected)}
+
+
+def evidence_closeup_anchor(prepared, reply, result, check_budget):
+    """Find a current selected owner in the declared full-scene raster."""
+    started = time.perf_counter_ns()
+    visibility = result['facts']['visibility']
+    if visibility['selected_surface_pixels'] <= 0 or len(result['frames']) != 1:
+        return None
+    frame, = result['frames']
+    if (frame['frame_identity'] != visibility['frame_identity'] or frame['image_ref'] != visibility['image_ref']
+            or frame['host_binding_sha256'] != prepared.binding['binding_sha256']):
+        raise ValueError('whole_shape_closeup_frame_source_mismatch')
+    check_budget('before_whole_shape_closeup_anchor')
+    buffers = prepared.images.validate_frame(frame, _diagnostics=result['work'])
+    triangles, owners, depth = (buffers[key] for key in ('triangle_ids', 'owners', 'depth'))
+    offset = int(prepared.images._patch_mapping['arrays']['face_patch_offsets'][prepared.object_index])
+    visible = visibility['visible_source_triangle_indices']
+    if not set(visible).issubset(prepared.source_triangle_indices):
+        raise ValueError('whole_shape_closeup_visible_triangle_outside_region')
+    selected = offset + np.asarray(visible, dtype=np.int32)
+    valid = ((owners == prepared.object_index) & np.isin(triangles, selected)
+             & np.isfinite(depth) & (depth > 0.))
+    if not np.any(valid):
+        return None
+    height, width = valid.shape
+    # Prefer the interior of a single source triangle for independent ray checks.
+    interior = valid[1:-1, 1:-1].copy()
+    middle = triangles[1:-1, 1:-1]
+    for adjacent in (triangles[:-2, 1:-1], triangles[2:, 1:-1],
+                     triangles[1:-1, :-2], triangles[1:-1, 2:]):
+        interior &= middle == adjacent
+    if np.any(interior):
+        row, column = np.unravel_index(np.argmax(interior), interior.shape)
+        row, column = int(row + 1), int(column + 1)
+    else:
+        row, column = (int(i) for i in np.unravel_index(np.argmax(valid), valid.shape))
+    pose = frame['pose']
+    meters_per_pixel = pose['m_per_pixel']
+    source_view = reply['registered_views'][str(reply['region']['yaw'])]
+    whole_meters_per_pixel = source_view['world_step_per_pixel'] * reply['scene_units_to_m']
+    if (pose['size_px'] != [width, height] or not math.isfinite(meters_per_pixel)
+            or not 0 < meters_per_pixel < whole_meters_per_pixel):
+        raise ValueError('whole_shape_closeup_not_finer_than_registered_view')
+    result['stages']['evidence_closeup_anchor'] = _interval(started)
+    check_budget('after_whole_shape_closeup_anchor')
+    return {'evidence_ref': reply['region']['evidence_ref'], 'image_kind': 'original_geometric_raster',
+            'meters_per_pixel': meters_per_pixel, 'whole_shape_meters_per_pixel': whole_meters_per_pixel,
+            'anchor': {'row': row, 'column': column, 'width': width, 'height': height,
+                       'source_triangle_index': int(triangles[row, column]) - offset,
+                       'view_name': visibility['view_name'], 'frame_identity': frame['frame_identity'],
+                       'image_ref': frame['image_ref']}}
+
+
+
 def _subtract(left, right):
     return tuple(a - b for a, b in zip(left, right))
 

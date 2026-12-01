@@ -1095,12 +1095,13 @@ class LiveSpatialService:
             and not self.config.get('focal_name') and not self.config.get('reference_name'))
         query = validate_query(query)
         if query['mode'] == 'whole_shape_observe':
-            if (include_image or focal_id is not None or reference_id is not None or goal is not None
+            if ((include_image and query.get('evidence_ref') is None)
+                    or focal_id is not None or reference_id is not None or goal is not None
                     or scene_delta is not None or task_context is not None
                     or (query.get('evidence_ref') is not None and task_instruction)
                     or len(task_instruction.encode('utf8')) > 2048):
                 raise ValueError('whole_shape_observe requires a read-only whole-shape request or evidence_ref')
-            return self._observe_whole_shape(session_id, query)
+            return self._observe_whole_shape(session_id, query, include_image=include_image)
         if query['mode'] == 'native_appearance':
             if (not include_image or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None or task_context is not None):
@@ -1785,7 +1786,8 @@ class LiveSpatialService:
             return None
         return native if native.get('status') == 'complete' else None
 
-    def _observe_whole_shape(self, session_id, query):
+    def _observe_whole_shape(self, session_id, query, *, include_image=False):
+        closeup_started = time.perf_counter_ns() if include_image else None
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
         observe = getattr(self.host, 'whole_shape_observe', None)
@@ -1797,8 +1799,10 @@ class LiveSpatialService:
             if rejected is not None:
                 return copy.deepcopy(rejected)
             deadline = self._native_appearance_deadline('before_whole_shape_observe')
+            recall_started = time.perf_counter_ns()
             with span('host.whole_shape_observe', kind='host'):
                 reply = observe(deadline_ns=deadline, evidence_ref=reference)
+            recall_closed = time.perf_counter_ns()
             self._check_request_budget('after_whole_shape_observe')
             status = reply.get('status')
             if reference is None:
@@ -1806,6 +1810,17 @@ class LiveSpatialService:
                     raise ValueError('whole_shape_observe_invalid_host_reply')
             elif status != 'observed_current_evidence' or reply.get('region', {}).get('evidence_ref') != reference:
                 raise ValueError('whole_shape_observe_reference_mismatch')
+            if include_image:
+                result = self._observe_source_region(session_id, {'mode': 'source_region'}, include_image=True,
+                                                      _whole_shape_evidence=reply)
+                result['work']['whole_shape_recall_calls'] = 1
+                result['work']['whole_shape_recall_scene_rays'] = reply['work']['reread_scene_rays']
+                result['stages']['whole_shape_recall'] = dict(started_ns=recall_started, closed_ns=recall_closed,
+                                                            elapsed_ns=recall_closed - recall_started)
+                closeup_closed = time.perf_counter_ns()
+                result['stages']['whole_shape_closeup_total'] = dict(
+                    started_ns=closeup_started, closed_ns=closeup_closed, elapsed_ns=closeup_closed - closeup_started)
+                return result
             value = {key: field for key, field in reply.items() if key not in ('_priority_order', '_surface_support_work',
                                              '_local_peak_work', '_local_peak_order')}
             value.update(result_kind='whole_shape_observe', session_id=session_id,
@@ -1901,13 +1916,13 @@ class LiveSpatialService:
             observation_mode='registered_frame_pick', task_work=value['work'])
         return value
 
-    def _observe_source_region(self, session_id, query, *, include_image):
+    def _observe_source_region(self, session_id, query, *, include_image, _whole_shape_evidence=None):
         from .active_observation_host import source_binding
         from .read_context import query_key
         from .scene_cache import _validate_scene
         from .source_region import (prepare_region, validate_region_ref, observe_region,
                                     measure_region, ordered_geometry_identity, display_state,
-                                    resolve_region_selection)
+                                    resolve_region_selection, evidence_region_selection, evidence_closeup_anchor)
 
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
@@ -1938,6 +1953,15 @@ class LiveSpatialService:
             display = display_state(captured, binding)
             self._check_request_budget('after_source_region_display_validation')
             display_closed = time.perf_counter_ns()
+            evidence_source_stage = None
+            if _whole_shape_evidence is not None:
+                evidence_started = time.perf_counter_ns()
+                selection = evidence_region_selection(_whole_shape_evidence, captured, binding, display)
+                query = {**query, 'region': selection}
+                self._check_request_budget('after_whole_shape_closeup_source')
+                evidence_closed = time.perf_counter_ns()
+                evidence_source_stage = dict(started_ns=evidence_started, closed_ns=evidence_closed,
+                                             elapsed_ns=evidence_closed - evidence_started)
             context.activate(captured, 'source_region',
                 {'binding': binding, 'ordered_geometry_sha256': ordered_geometry_sha256,
                  'display_identity': display['identity'], 'display_status': display['status']})
@@ -1994,6 +2018,17 @@ class LiveSpatialService:
                 directory = self.state_path.parent / (self.state_path.name + '.source_region') / uuid.uuid4().hex
                 result = observe_region(prepared, directory, include_image=include_image,
                     construction_callback=before_construction, check_budget=self._check_request_budget)
+                if _whole_shape_evidence is not None:
+                    closeup = evidence_closeup_anchor(prepared, _whole_shape_evidence, result, self._check_request_budget)
+                    result['stages']['whole_shape_closeup_source'] = evidence_source_stage
+                    if closeup is None:
+                        result = dict(result_kind='whole_shape_observe', status='unknown',
+                            reason='whole_shape_closeup_actual_visible_sample_unavailable',
+                            binding=result['binding'], frames=[], work=result['work'], stages=result['stages'],
+                            evidence_ref=_whole_shape_evidence['region']['evidence_ref'],
+                            read_only=True, execution_authority=False)
+                    else:
+                        result['evidence_closeup'] = closeup
                 measurement_work = {}
                 measurement_started = time.perf_counter_ns()
                 task, task_hit = None, False
