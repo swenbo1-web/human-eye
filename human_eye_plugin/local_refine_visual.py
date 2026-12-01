@@ -246,6 +246,26 @@ def _chunk(kind, data):
     return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload))
 
 
+def _without_render_annotations(source, path):
+    # Blender stores the input path, work scene and timing in PNG text
+    # chunks. Leave compressed image data and color profile bytes intact.
+    data = source.read_bytes()
+    with path.open("xb") as out:
+        out.write(PNG)
+        offset = len(PNG)
+        while offset + 12 <= len(data):
+            length, kind = struct.unpack_from(">I4s", data, offset)
+            end = offset + length + 12
+            if end > len(data):
+                break
+            if kind not in {b"tEXt", b"zTXt", b"iTXt", b"tIME"}:
+                out.write(data[offset:end])
+            if kind == b"IEND" and end == len(data):
+                return
+            offset = end
+    raise ValueError("local_refine_visual_invalid_render_png_chunks")
+
+
 def _crop(source, path, crop, size):
     image = bpy.data.images.load(str(source), check_existing=False)
     try:
@@ -299,14 +319,14 @@ def _render(config, source, meshes, folder, roles, guard):
             if complete != {"FINISHED"}:
                 raise ValueError("local_refine_visual_render_incomplete")
             crop = pose["crop"]
-            result = full
-            crop_ns = 0
+            result = folder / (role + ".png")
             source_image = image_pin(full)
-            if crop is not None:
-                result = folder / (role + ".png")
-                start = perf_counter_ns()
+            start = perf_counter_ns()
+            if crop is None:
+                _without_render_annotations(full, result)
+            else:
                 _crop(full, result, crop, config["size"])
-                crop_ns = perf_counter_ns() - start
+            crop_ns = perf_counter_ns() - start
             latest[role] = dict(image_pin(result), camera=camera_receipt, source_image=source_image,
                                 render_ns=render_ns, crop_ns=crop_ns)
     return latest
