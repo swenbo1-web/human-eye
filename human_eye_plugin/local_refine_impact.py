@@ -212,16 +212,3 @@ def inspect(previous, current, config, registration, deadline_ns):
     _, selected = max(ranked, key=lambda row: row[0])
     return {**observed, "status": "review_visible_region", "candidate_regions": len(ranked),
             "additional_regions_not_shown": len(ranked)-1, "window": selected}
-
-
-def original_pixels(path, width):
-    image = bpy.data.images.load(str(Path(path)), check_existing=False)
-    try:
-        if tuple(image.size) != (width, width) or image.channels not in (3, 4):
-            raise ValueError("local_refine_impact_original_dimensions")
-        image.colorspace_settings.name = "Non-Color"
-        flat = np.empty(width*width*4, np.float32)
-        image.pixels.foreach_get(flat)
-        return np.rint(flat.reshape(width,width,4)[::-1,:,:3]*255).astype(np.uint8)
-    finally:
-        bpy.data.images.remove(image)

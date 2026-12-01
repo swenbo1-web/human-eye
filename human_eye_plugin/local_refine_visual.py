@@ -285,6 +285,82 @@ def _crop(source, path, crop, size):
         bpy.data.images.remove(image)
 
 
+def _studio_png_pixels(source, size, crop, deadline_ns):
+    """Decode only the studio's RGB8 PNG, using file bytes and no live Blender IDs."""
+    x0, y0, x1, y1 = crop
+    if not (0 <= x0 < x1 <= size <= 1440 and 0 <= y0 < y1 <= size):
+        raise ValueError("local_refine_impact_png_crop_invalid")
+    with Path(source).open("rb") as stream:
+        data = stream.read(MAX_IMAGE_BYTES + 1)
+    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    if len(data) > MAX_IMAGE_BYTES or not data.startswith(PNG + _chunk(b"IHDR", header)):
+        raise ValueError("local_refine_impact_png_studio_format_required")
+    offset, compressed, color = 33, bytearray(), []
+    while offset + 12 <= len(data):
+        length, kind = struct.unpack_from(">I4s", data, offset)
+        end = offset + length + 12
+        if end > len(data):
+            break
+        if kind == b"IDAT":
+            compressed.extend(data[offset+8:end-4])
+        elif kind in {b"sRGB", b"gAMA", b"cHRM", b"iCCP"}:
+            color.append(data[offset:end])
+        elif kind == b"IEND" and length == 0 and end == len(data):
+            break
+        offset = end
+    else:
+        kind = None
+    if kind != b"IEND" or not compressed or end != len(data) or length != 0:
+        raise ValueError("local_refine_impact_png_chunks_invalid")
+    stride = 3 * size + 1
+    expected = stride * size
+    decoder = zlib.decompressobj()
+    raw = decoder.decompress(compressed, expected + 1)
+    if len(raw) != expected or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
+        raise ValueError("local_refine_impact_png_pixel_count_invalid")
+    columns = 3 * x1
+    previous = bytearray(columns)
+    rows = []
+    for y in range(y1):
+        if y % 16 == 0 and perf_counter_ns() >= deadline_ns:
+            raise ValueError("local_refine_impact_deadline")
+        f = raw[y * stride]
+        row = bytearray(raw[y*stride + 1:y*stride + 1 + columns])
+        if f == 1:
+            row = np.cumsum(np.frombuffer(row, dtype=np.uint8).reshape(-1, 3),
+                            axis=0, dtype=np.uint8).tobytes()
+        elif f == 2:
+            row = (np.frombuffer(row, dtype=np.uint8) + np.frombuffer(previous, dtype=np.uint8)).tobytes()
+        elif f in (3, 4):
+            for i in range(3):
+                row[i] = (row[i] + (previous[i] // 2 if f == 3 else previous[i])) & 255
+            if f == 3:
+                for i in range(3, columns):
+                    row[i] = (row[i] + (row[i-3] + previous[i]) // 2) & 255
+            else:
+                for i in range(3, columns):
+                    left, above, upper_left = row[i-3], previous[i], previous[i-3]
+                    pa, pb, pc = abs(above-upper_left), abs(left-upper_left), abs(left+above-2*upper_left)
+                    predictor = left if pa <= pb and pa <= pc else above if pb <= pc else upper_left
+                    row[i] = (row[i] + predictor) & 255
+        elif f != 0:
+            raise ValueError("local_refine_impact_png_filter_invalid")
+        if y >= y0:
+            rows.append(bytes(row[3*x0:columns]))
+        previous = row
+    return rows, color
+
+
+def _crop_studio_png(source, path, crop, size, deadline_ns):
+    rows, color = _studio_png_pixels(source, size, crop, deadline_ns)
+    x0, y0, x1, y1 = crop
+    header = _chunk(b"IHDR", struct.pack(">IIBBBBB", x1-x0, y1-y0, 8, 2, 0, 0, 0))
+    encoded = zlib.compress(b"".join(b"\x00" + row for row in rows))
+    if perf_counter_ns() >= deadline_ns:
+        raise ValueError("local_refine_impact_deadline")
+    with path.open("xb") as output:
+        output.write(PNG + header + b"".join(color) + _chunk(b"IDAT", encoded) + _chunk(b"IEND", b""))
+
 def image_pin(path):
     size = path.stat().st_size
     if not 0 < size <= MAX_IMAGE_BYTES:
@@ -582,7 +658,7 @@ def _impact_response(prepared, config, baseline, current, result, registration, 
             for name, record in records.items():
                 path = folder / ("impact_" + name + ".png")
                 begin = perf_counter_ns()
-                _crop(Path(record["path"]), path, crop, config["size"])
+                _crop_studio_png(record["path"], path, crop, config["size"], deadline_ns)
                 plots[name] = dict(image_pin(path), camera={**record["camera"], "crop": crop},
                                    source_image=record["source_image"], render_ns=0,
                                    crop_ns=perf_counter_ns()-begin)
@@ -590,8 +666,11 @@ def _impact_response(prepared, config, baseline, current, result, registration, 
                          placement_view="portrait", same_camera_before_and_current=True)
         elif facts["status"] == "zero_source_displacement":
             a, b = (records[x] for x in ("before", "preview"))
-            exact = a["sha256"] == b["sha256"] or np.array_equal(
-                impact.original_pixels(a["path"], config["size"]), impact.original_pixels(b["path"], config["size"]))
+            size = config["size"]
+            full = (0, 0, size, size)
+            exact = a["sha256"] == b["sha256"] or (
+                _studio_png_pixels(a["path"], size, full, deadline_ns)[0] ==
+                _studio_png_pixels(b["path"], size, full, deadline_ns)[0])
             facts.update(portrait_rgb_exact=exact,
                          appearance="identical_pixels" if exact else "pixels_differ_without_native_point_motion")
         cached = (facts, plots)
