@@ -2403,6 +2403,13 @@ def _compare_distance_keys(left, right, checkpoint):
     return (lhs > rhs) - (lhs < rhs)
 
 
+def _valid_surface_rank_key(key):
+    return (type(key) in (list, tuple) and len(key) == 3
+            and all(type(value) is int for value in key)
+            and key[0] >= 0 and key[1] > 0
+            and key[0].bit_length() <= MAX_BITS and key[1].bit_length() <= MAX_BITS)
+
+
 def _rank_surface_results(results_by_id, checkpoint):
     """Rank provided kernel results only; no scene coverage or host assertion."""
     known, unresolved = {}, {}
@@ -2412,10 +2419,7 @@ def _rank_surface_results(results_by_id, checkpoint):
             unresolved[identity] = result.get('reason') or 'surface_measurement_unavailable'
             continue
         key = result.get('_exact_distance_sq')
-        if (type(key) not in (list, tuple) or len(key) != 3
-                or any(type(value) is not int for value in key)
-                or key[0] < 0 or key[1] <= 0
-                or key[0].bit_length() > MAX_BITS or key[1].bit_length() > MAX_BITS):
+        if not _valid_surface_rank_key(key):
             unresolved[identity] = 'surface_exact_rank_key_unavailable'
             continue
         known[identity] = key

@@ -14,6 +14,7 @@ from .measurement_presentation import finite_metric, valid_unrounded_measurement
 from .query_policy import measurement_contract
 from .surface_proximity import (
     MAX_EXACT_SOURCE_BYTES, MAX_FACES, measure_surface_proximity, measure_spatial_relation, _rank_surface_results,
+    _compare_distance_keys, _FAST_COORD_LIMIT, _use_032_surface, _valid_surface_rank_key,
 )
 from .surface_geometry import classify_closed_solids
 from .telemetry import span
@@ -548,6 +549,107 @@ def _task_set_result(scene, meshes, fingerprint, query, cache, checkpoint, bound
     return result
 
 
+class _ReferencedSurfaceBounds:
+    """Referenced vertices of one private, validated capture in an exact dyadic frame."""
+
+    def __init__(self, mesh, checkpoint):
+        import numpy as np
+
+        checkpoint('surface_nearest_referenced_bounds')
+        # Advanced indexing takes a detached copy. The caller has already
+        # admitted the pair to the bounded R3 domain before gathering rows.
+        points = mesh.vertices[np.unique(mesh.faces)]
+        exponents = np.frexp(points)[1]
+        self.scale = 53 - int(np.min(exponents, where=points != 0, initial=53))
+        self.top = int(np.max(exponents, initial=0))
+        self.points = None
+        if self.scale + self.top + 1 >= _FAST_COORD_LIMIT.bit_length():
+            return
+        # Scaling binary64 by this power of two is exact and finite. Every
+        # resulting component is an integer (including the subnormal case).
+        self.points = np.ldexp(points, self.scale)
+        self.low = tuple(map(int, self.points.min(axis=0)))
+        self.high = tuple(map(int, self.points.max(axis=0)))
+
+    def project(self, axis, checkpoint):
+        x, y, z = axis
+        low = high = None
+        for start in range(0, len(self.points), 256):
+            checkpoint('surface_nearest_axis_projection')
+            values = [int(a) * x + int(b) * y + int(c) * z
+                      for a, b, c in self.points[start:start + 256].tolist()]
+            lo, hi = min(values), max(values)
+            low = lo if low is None else min(low, lo)
+            high = hi if high is None else max(high, hi)
+        return low, high
+
+
+class _NearestSeparation:
+    """A measured upper bound and one focal projection, local to this read."""
+
+    def __init__(self, focal, checkpoint):
+        self.focal = focal
+        self.checkpoint = checkpoint
+        self.bounds = self.upper = self.upper_id = self.axis = self.interval = None
+
+    def consider(self, oid, measured):
+        key = measured.get('_exact_distance_sq')
+        if measured.get('measurement_valid') is not True or not _valid_surface_rank_key(key):
+            return
+        if self.upper is not None and _compare_distance_keys(key, self.upper, self.checkpoint) >= 0:
+            return
+        self.upper, self.upper_id = key, oid
+        axis = None
+        direction = measured.get('direction_a_to_b')
+        if direction is not None and measured.get('direction_status') == 'measured':
+            # Any nonzero direction proves a lower bound. Use the published
+            # direction only to pick the axis; all comparisons below are exact.
+            ratios = [value.as_integer_ratio() for value in direction]
+            denom = max(d for _, d in ratios)
+            vector = tuple(n * (denom // d) for n, d in ratios)
+            if sum(bool(x) for x in vector) > 1:  # coordinate axes are covered by the box
+                divisor = math.gcd(*vector)
+                axis = tuple(x // divisor for x in vector)
+        if axis != self.axis:
+            self.axis, self.interval = axis, None
+
+    def exclusion(self, peer):
+        if self.upper is None or _use_032_surface(self.focal, peer):
+            return None
+        if self.bounds is None:
+            self.bounds = _ReferencedSurfaceBounds(self.focal, self.checkpoint)
+        left = self.bounds
+        if left.points is None:
+            return None
+        right = _ReferencedSurfaceBounds(peer, self.checkpoint)
+        scale = max(left.scale, right.scale)
+        if right.points is None or max(left.top, right.top) + scale + 1 >= _FAST_COORD_LIMIT.bit_length():
+            return None
+        dl, dr = scale - left.scale, scale - right.scale
+        gaps = [max((b0 << dr) - (a1 << dl), (a0 << dl) - (b1 << dr), 0)
+                for a0, a1, b0, b1 in zip(left.low, left.high, right.low, right.high)]
+        lower = [sum(g * g for g in gaps), 1, -2 * scale]
+        method = 'referenced_aabb'
+        if _compare_distance_keys(lower, self.upper, self.checkpoint) <= 0:
+            if self.axis is None:
+                return None
+            if self.interval is None:
+                self.interval = left.project(self.axis, self.checkpoint)
+            a0, a1 = self.interval
+            b0, b1 = right.project(self.axis, self.checkpoint)
+            gap = max((b0 << dr) - (a1 << dl), (a0 << dl) - (b1 << dr), 0)
+            # By Cauchy-Schwarz, gap² / |axis|² is a squared-distance lower bound.
+            lower = [gap * gap, sum(x * x for x in self.axis), -2 * scale]
+            if _compare_distance_keys(lower, self.upper, self.checkpoint) <= 0:
+                return None
+            method = 'witness_axis'
+        proof = dict(method=method, lower_sq_key=lower, upper_sq_key=self.upper,
+                     upper_peer_id=self.upper_id)
+        if method == 'witness_axis':
+            proof['axis'] = self.axis
+        return proof
+
+
 def surface_nearest_result(packet, cache, checkpoint, *, diagnostics=None, _normalize=None, _identity=None):
     """Internal same-capture nearest summary; never a history/action entry."""
     from .auto_router import _validated_scene
@@ -622,11 +724,20 @@ def surface_nearest_result(packet, cache, checkpoint, *, diagnostics=None, _norm
             or any(token != full['object_instances'][oid] for oid, token in current['object_instances'].items())):
         raise ValueError('Nearest retained capture/source does not match directory')
     metrics = {} if diagnostics is None else diagnostics
-    metrics.update(pair_calls=0, kernel_calls=0, cache_hits=0, exact_rank_calls=0, pairs={})
+    metrics.update(pair_calls=0, kernel_calls=0, cache_hits=0, exact_rank_calls=0, pairs={},
+                   pretree_exclusions={})
     measurements = {}
     mesh_cache = {'__sealed_query_meshes__': True}
+    separation = _NearestSeparation(by_id[focal], checkpoint)
     for oid in sorted(retained - {focal}):
         checkpoint('before_surface_nearest_pair')
+        proof = separation.exclusion(by_id[oid])
+        if proof is not None:
+            metrics['pretree_exclusions'][oid] = proof
+            excluded.append(dict(object_id=oid, status='not_evaluated_pruned',
+                                 reason='strict_current_' + proof['method']))
+            checkpoint('after_surface_nearest_pair')
+            continue
         work = {}
         measurements[oid] = _surface_pair_measurement(by_id[focal], by_id[oid], cache,
             checkpoint, source=scene['source'], diagnostics=work, retain_exact_rank=True,
@@ -635,6 +746,7 @@ def surface_nearest_result(packet, cache, checkpoint, *, diagnostics=None, _norm
         metrics['kernel_calls'] += work['surface_pair_count']
         metrics['cache_hits'] += int(work['surface_pair_cache_hit'])
         metrics['pairs'][oid] = work
+        separation.consider(oid, measurements[oid])
         checkpoint('after_surface_nearest_pair')
     metrics['exact_rank_calls'] = 1
     ranked = _rank_surface_results(measurements, checkpoint)
