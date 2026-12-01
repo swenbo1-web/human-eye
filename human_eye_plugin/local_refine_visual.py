@@ -38,13 +38,15 @@ def validate(config):
         raise ValueError("local_refine_visual_registration_required")
     size = config["size"]
     for role, pose in config["views"].items():
-        if type(pose) is not dict or set(pose) != {"target", "back", "scale", "crop"}:
+        fields = {"target", "back", "scale", "crop"}
+        if type(pose) is not dict or not fields <= pose.keys() or pose.keys() - fields - {"up"}:
             raise ValueError("local_refine_visual_camera_invalid")
-        for vector in (pose["target"], pose["back"]):
+        up = pose.get("up", [0, 0, 1])
+        for vector in (pose["target"], pose["back"], up):
             if (type(vector) is not list or len(vector) != 3 or not all(type(x) in (int, float)
                     and math.isfinite(x) and abs(x) <= 1000 for x in vector)):
                 raise ValueError("local_refine_visual_camera_invalid")
-        if (math.hypot(*pose["back"][:2]) < 1e-4 or type(pose["scale"]) not in (int, float)
+        if (Vector(up).cross(Vector(pose["back"])).length < 1e-4 or type(pose["scale"]) not in (int, float)
                 or not .001 <= pose["scale"] <= 20):
             raise ValueError("local_refine_visual_camera_invalid")
         crop = pose["crop"]
@@ -217,7 +219,7 @@ def _studio(config, source, meshes):
 
 def _set_camera(scene, camera, pose, size):
     back = Vector(pose["back"]).normalized()
-    right = Vector((0, 0, 1)).cross(back).normalized()
+    right = Vector(pose.get("up", (0, 0, 1))).cross(back).normalized()
     up = back.cross(right)
     camera.location = Vector(pose["target"]) + 3 * back
     camera.rotation_euler = Matrix((right, up, back)).transposed().to_euler()

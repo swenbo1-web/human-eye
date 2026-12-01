@@ -21,6 +21,7 @@ import numpy as np
 
 from . import local_refine_contact as contact
 from . import local_refine_visual as visual
+from .local_refine_dent import solve_dent
 
 
 STORE = "_human_eye_local_refine_v1"
@@ -328,8 +329,8 @@ def start_scope(spec, host, state):
     prior = state["scope"]
     require(prior is None or (prior["active"] is None and prior["session"] == spec["session_id"]),
             "local_refine_scope_in_use")
-    require(spec["layer"] == "shape_key" and spec["goal"] == "lift_dent",
-            "local_refine_only_lift_dent_on_bound_shape_key_layer")
+    require(spec["layer"] == "shape_key" and spec["goal"] in ("lift_dent", "repair_dent"),
+            "local_refine_geometry_intent_on_registered_shape_key_required")
     current, _ = isolated_file(spec)
     require(file_hash(current) == spec["expected_input_sha256"], "local_refine_input_file_changed")
     proof, region = spec["registration"], spec["region_ref"]
@@ -344,6 +345,7 @@ def start_scope(spec, host, state):
     anchor, outward, eligible, hard, metres, radius = registration(before, obj, proof, region, captured)
     weights, edges, lengths = brush(before, anchor, eligible, proof["source_vertices"], radius, metres)
     bound = {"session": spec["session_id"], "ref": token("scope"), "active": None, "original": before,
+             "goal": spec["goal"],
              "before_contact": capture_contact(), "frame": frame_identity(scene), "manifest": scene_manifest(scene),
              "object_uid": str(obj.session_uid), "obj_name": obj.name, "keys": key_state(obj),
              "dirty": False, "writing": False, "anchor": anchor, "direction": outward, "eligible": eligible,
@@ -353,7 +355,7 @@ def start_scope(spec, host, state):
     guard_deadline(spec)
     state["scope"] = bound
     return {"status": "bound", "scope_ref": bound["ref"], "region_ref": region, "object": obj.name,
-            "native_mesh_session_uid": str(obj.data.session_uid), "layer": KEY_NAME, "goal": "lift_dent",
+            "native_mesh_session_uid": str(obj.data.session_uid), "layer": KEY_NAME, "goal": spec["goal"],
             "base_geometry_sha256": before.geometry(), "evaluated_native_control_index_mapping": "identity",
             "vertex_count": len(before.points), "unit": "mm", "metres_per_blender_unit": metres,
             "anchor_world": anchor.tolist(), "outward_world": outward.tolist(), "source_triangle": proof["source_triangle"],
@@ -405,14 +407,31 @@ def owned_key_live(scope, obj):
 
 
 def preview(spec, scope, obj):
-    require(spec["scope_ref"] == scope["ref"] and spec["edit"] == "lift_dent"
-            and spec["direction"] == "surface_outward" and spec["strength"] in STRENGTH_FRACTIONS,
+    require(spec["scope_ref"] == scope["ref"] and spec["edit"] == scope["goal"]
+            and spec.get("direction", "surface_outward") == "surface_outward"
+            and spec["strength"] in STRENGTH_FRACTIONS,
             "local_refine_preview_scope_or_intent_invalid")
     verify_unchanged_context(scope, obj, spec)
     original = scope["original"]
     weights, radius, metres = scope["weights"], scope["radius"], scope["metres"]
-    amount = STRENGTH_FRACTIONS[spec["strength"]] * radius
-    delta = weights[:, None] * scope["direction"] * (amount/metres)
+    fraction = STRENGTH_FRACTIONS[spec["strength"]]
+    amount = fraction * radius
+    estimate = None
+    if spec["edit"] == "repair_dent":
+        delta, estimate = solve_dent(original.world, scope["anchor"], scope["direction"], scope["eligible"],
+                                    weights, scope["edges"], scope["lengths"], radius, metres,
+                                    fraction, faces=original.faces)
+        guard_deadline(spec)
+        if estimate["status"] in {"unchanged", "insufficient_evidence"}:
+            return {"status": "no_repair", "reason": estimate["reason"], "scope_ref": scope["ref"],
+                    "existing_preview_ref": scope["active"], "base_geometry_sha256": original.geometry(),
+                    "wrote_shape_key": False, "surface_estimate": estimate}
+        require(estimate["status"] == "proposed" and delta.shape == original.world.shape
+                and np.isfinite(delta).all() and not np.any(delta[weights == 0])
+                and np.linalg.norm(delta, axis=1).max() * metres <= amount + 1e-10,
+                "local_refine_estimated_displacement_outside_bound")
+    else:
+        delta = weights[:, None] * scope["direction"] * (amount/metres)
     i, j = scope["edges"].T
     maximum = float(np.max(np.linalg.norm(delta[i]-delta[j], axis=1)*metres / np.maximum(scope["lengths"], 1e-12)))
     require(maximum <= MAX_SLOPE, "local_refine_slope_limit_reduce_strength")
@@ -480,6 +499,9 @@ def preview(spec, scope, obj):
             "shape_key_coordinate_sha256": scope["write_digest"], "evaluated_geometry_sha256": scope["evaluated"],
             "max_edge_gradient": maximum, "base_geometry_sha256": original.geometry(),
             "outward_world": scope["direction"].tolist(),
+            **({"surface_estimate": estimate, "actual_peak_source_vertex": int(distance.argmax()),
+                "actual_displacement_centroid_world": np.average(original.world, axis=0, weights=distance).tolist()}
+               if estimate is not None else {}),
             **({"visual_before": baseline} if baseline is not None else {})}
 
 

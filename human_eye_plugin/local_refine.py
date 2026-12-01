@@ -17,22 +17,26 @@ TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 
 _FIELDS = {
     "bind": {"region_ref", "evidence_ref", "layer", "goal", "protect"},
-    "preview": {"scope_ref", "edit", "direction", "strength"},
+    "preview": {"scope_ref", "edit", "strength"},
     "review": {"preview_ref"},
     "revert": {"preview_ref"},
     "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
     "view_preview": {"preview_ref"},
     "verify_delivery": {"operation_id"},
 }
-_OPTIONAL_FIELDS = {"view_preview": {"view_set"}}
+_OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"}}
+_EDIT_INTENTS = ("repair_dent", "lift_dent")
 _VIEW_LIMIT = 2 * 1024 * 1024
 
 TOOL_SCHEMA = {
     "name": TOOL_NAME,
     "description": (
         "Edit one approved patch in the configured editable Blender copy. Verify the visible main skin "
-        "with scene_observe first. Bind the current full region_ref and evidence, then preview lift_dent "
-        "with surface_outward and light. Review the exact preview. If needed try subtle on the same scope "
+        "with scene_observe first. To repair a geometric dent, bind the current full region_ref, evidence, "
+        "and registered protection names with goal=repair_dent. Preview edit=repair_dent with strength=light. "
+        "The plugin estimates the local surface from connected surrounding skin and may keep the original if "
+        "the evidence is insufficient. lift_dent with direction=surface_outward is also available for a fixed lift. "
+        "Review the exact preview. If needed try subtle on the same scope "
         "from the original geometry or revert that preview. Commit only after the exact review has passed, "
         "with a stable operation_id and delivery=save_copy_and_reopen. Keep the surface or request a clearer "
         "observation when layer, visibility or direction is unknown. Expression is a visual judgment."
@@ -44,10 +48,11 @@ TOOL_SCHEMA = {
             "session_id": {"type": "string", "description": "Explicit session for the configured editable copy."},
             "region_ref": {"type": "object", "description": "Complete current source_region reference."},
             "evidence_ref": {"type": "string", "description": "Use the region_id from the same current observation."},
-            "layer": {"const": "shape_key"}, "goal": {"const": "lift_dent"},
+            "layer": {"const": "shape_key"}, "goal": {"enum": list(_EDIT_INTENTS)},
             "protect": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string"}},
             "scope_ref": {"type": "string"}, "preview_ref": {"type": "string"}, "review_ref": {"type": "string"},
-            "edit": {"const": "lift_dent"}, "direction": {"const": "surface_outward"},
+            "edit": {"enum": list(_EDIT_INTENTS)}, "direction": {"const": "surface_outward",
+                "description": "Required for lift_dent. The adaptive repair uses the registered visible surface."},
             "strength": {"enum": ["subtle", "light", "moderate"]},
             "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
             "delivery": {"const": "save_copy_and_reopen"},
@@ -176,7 +181,7 @@ class LocalRefinement:
                 raise ValueError("local_refine_" + key + "_invalid")
         if op == "bind":
             protect = args["protect"]
-            if (args["layer"] != "shape_key" or args["goal"] != "lift_dent"
+            if (args["layer"] != "shape_key" or args["goal"] not in _EDIT_INTENTS
                     or type(protect) is not list or not protect
                     or any(type(name) is not str or len(name) > 80 for name in protect)
                     or len(set(protect)) != len(protect)):
@@ -187,7 +192,9 @@ class LocalRefinement:
             if set(protect) != set(self.spec["registration"]["hard_regions"]):
                 raise ValueError("local_refine_protection_names_must_match_registered_hard_features")
         elif op == "preview":
-            if (args["edit"] != "lift_dent" or args["direction"] != "surface_outward"
+            direction = args.get("direction")
+            if (args["edit"] not in _EDIT_INTENTS or direction not in (None, "surface_outward")
+                    or (args["edit"] == "lift_dent" and direction is None)
                     or args["strength"] not in ("subtle", "light", "moderate")):
                 raise ValueError("local_refine_preview_intent_direction_or_strength_unsupported")
         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
