@@ -1,0 +1,1300 @@
+diff --git a/human_eye_plugin/blender_mcp_host.py b/human_eye_plugin/blender_mcp_host.py
+index 385c86002..61a485f88 100644
+--- a/human_eye_plugin/blender_mcp_host.py
++++ b/human_eye_plugin/blender_mcp_host.py
+@@ -196,6 +196,31 @@ class BlenderMCPHost:
+         self._native_observation_caps = _OBSERVATION_UNPROBED
+         self._observation_depth = 0
+         self._observation_document_epoch = _OBSERVATION_UNPROBED
++        self._local_refine_bundle = None
++
++    def enable_local_refine(self):
++        sources = {}
++        hashes = []
++        for name in ('_surface_geometry_032', 'local_refine_contact', 'local_refine_native'):
++            path = self.source.with_name(name + '.py').resolve(strict=True)
++            if path.parent != self.source.parent:
++                raise ValueError('local_refine_trusted_blender_source_required')
++            with path.open('rb') as stream:
++                data = stream.read(128 * 1024 + 1)
++            if len(data) > 128 * 1024:
++                raise ValueError('local_refine_blender_source_limit')
++            hashes.append(hashlib.sha256(data).hexdigest())
++            sources[name] = (str(path), base64.b64encode(zlib.compress(data)).decode('ascii'))
++        tag = hashlib.sha256(''.join(hashes).encode('ascii')).hexdigest()
++        self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources)
++
++    def local_refine(self, spec):
++        if self._local_refine_bundle is None or type(spec) is not dict:
++            raise ValueError('local_refine_not_enabled_on_fixed_host')
++        deadline = spec.get('deadline_ns')
++        if type(deadline) is not int or time.perf_counter_ns() >= deadline:
++            raise ValueError('local_refine_native_deadline')
++        return self._request('local_refine', {'spec': spec})
+ 
+     @property
+     def is_alive(self) -> bool:
+@@ -574,6 +599,8 @@ class BlenderMCPHost:
+             return self._observation_code(command, params, request_id)
+         if command in {'capture_evidence', 'motion_begin', 'motion_status', 'motion_end'}:
+             return self._supervision_code(command, params, request_id)
++        if command == 'local_refine' and self._local_refine_bundle is not None:
++            return self._resident_code(command, params, request_id, 128 * 1024)
+         if command not in {'capture', 'apply'}:
+             raise ValueError('Unsupported fixed host command')
+         return self._resident_code(command, params, request_id, 4096)
+@@ -626,7 +653,33 @@ class BlenderMCPHost:
+         baseline = None
+         if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
+             baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
+-        if command == 'native_observation_capabilities':
++        if command == 'local_refine':
++            package, sources = self._local_refine_bundle
++            lines += [
++                '    import types as _types, base64 as _b64, zlib as _zl',
++                '    _package_name = ' + repr(package),
++                '    if _package_name not in _sys.modules:',
++                '        _bundle = {}',
++                '        _package = _types.ModuleType(_package_name)',
++                '        _package.__path__ = []',
++                '        _sys.modules[_package_name] = _package',
++                '        try:',
++                '            for _n, (_filename, _blob) in ' + repr(sources) + '.items():',
++                '                _m = _types.ModuleType(_package_name + "." + _n)',
++                '                _m.__package__, _m.__file__ = _package_name, _filename',
++                '                _bundle[_m.__name__] = _m',
++                '                _sys.modules[_m.__name__] = _m',
++                '                setattr(_package, _n, _m)',
++                '                exec(compile(_zl.decompress(_b64.b64decode(_blob)), _filename, "exec", dont_inherit=True), _m.__dict__)',
++                '        except Exception:',
++                '            for _name in _bundle: _sys.modules.pop(_name, None)',
++                '            _sys.modules.pop(_package_name, None)',
++                '            raise',
++                '    _worker = _sys.modules[_package_name + ".local_refine_native"]',
++                '    with _cl.redirect_stdout(_io.StringIO()):',
++                '        _result = _worker.dispatch(_request["params"]["spec"], _host)',
++            ]
++        elif command == 'native_observation_capabilities':
+             lines.append("    _result = _host.native_observation_capabilities() if getattr(_host, 'native_observation_protocol', None) == " + repr(NATIVE_OBSERVATION_PROTOCOL) + " else {'supported': False}")
+         elif command == 'capture':
+             lines += ['    with _cl.redirect_stdout(_io.StringIO()):',
+@@ -640,7 +693,7 @@ class BlenderMCPHost:
+         lines += [
+             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
+             'except Exception as _exc:',
+-            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply'}}",
++            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply' or (_request['command'] == 'local_refine' and not isinstance(_exc, ValueError))}}",
+             'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
+         ]
+         return '\n'.join(lines)
+@@ -703,6 +756,7 @@ class BlenderMCPHost:
+             payload = json.dumps({"type": "execute_code", "params": {"code": code}},
+                                  allow_nan=False, separators=(",", ":")).encode("utf-8")
+             request_limit = (_MAX_RESIDENT_INIT_BYTES if not self._resident_ready or command == 'observe_arm_twist' else
++                             256 * 1024 if command == 'local_refine' else
+                              64 * 1024 if command in {'capture', 'capture_task', 'capture_nearest_candidates', 'capture_surface_scan'} else _MAX_REQUEST_BYTES)
+             if len(payload) > request_limit:
+                 raise ValueError("BlenderMCP request exceeds the transport size limit")
+@@ -710,6 +764,8 @@ class BlenderMCPHost:
+                 if command == _SELECTIVE_SOURCE_REGION:
+                     outer = self._exchange(payload, deadline_ns=params['deadline_ns'],
+                                            max_response_bytes=params['max_response_bytes'])
++                elif command == 'local_refine':
++                    outer = self._exchange(payload, deadline_ns=params['spec']['deadline_ns'])
+                 else:
+                     outer = self._exchange(payload)
+                 if (not isinstance(outer, dict) or outer.get("status") != "success"
+diff --git a/human_eye_plugin/live_service.py b/human_eye_plugin/live_service.py
+index 069c7b9f0..833d5fa61 100644
+--- a/human_eye_plugin/live_service.py
++++ b/human_eye_plugin/live_service.py
+@@ -346,6 +346,20 @@ class LiveSpatialService:
+         self._read_context = ReadContext()
+         self._read_generation = None
+         self._read_source_identity()
++        self.local_refinement = None
++        if 'local_refine' in self.config:
++            from .blender_mcp_host import BlenderMCPHost
++            from .local_refine import LocalRefinement
++            if not isinstance(self.host, BlenderMCPHost):
++                raise ValueError('local_refine_requires_fixed_blender_host')
++            self.local_refinement = LocalRefinement(self, self.config['local_refine'])
++
++    def local_refine(self, arguments, default_session_id):
++        if self.local_refinement is None:
++            raise ValueError('local_refine_not_enabled')
++        if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
++            raise ValueError('local_refine_loaded_configuration_or_identity_changed')
++        return self.local_refinement.execute(arguments, default_session_id)
+ 
+     def _read_source_identity(self):
+         generation = (self._identity['source_sha256'], id(self.host), self.production_mode)
+diff --git a/human_eye_plugin/live_spatial_mcp.py b/human_eye_plugin/live_spatial_mcp.py
+index a6461aefe..715c42676 100644
+--- a/human_eye_plugin/live_spatial_mcp.py
++++ b/human_eye_plugin/live_spatial_mcp.py
+@@ -2714,6 +2714,7 @@ class LiveSpatialMCPServer:
+                       'human_eye_surface_nearest': 'mcp.observe',
+                       'human_eye_arm_twist_observe': 'mcp.arm_twist_observe',
+                       'human_eye_transform': 'mcp.transform',
++                      'human_eye_local_refine': 'mcp.local_refine',
+                       'human_eye_clearance_segment': 'mcp.clearance_segment',
+                       'human_eye_connection_status': 'mcp.status'}
+         args = arguments if isinstance(arguments, dict) else {}
+@@ -2773,6 +2774,11 @@ class LiveSpatialMCPServer:
+         return _tool_result(metadata, is_error=True)
+ 
+     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
++        if name == 'human_eye_local_refine':
++            if self.spatial_task_only or getattr(self.service, 'local_refinement', None) is None:
++                raise ValueError('local_refine_not_enabled')
++            value = self.service.local_refine(arguments, self.default_session_id)
++            return _tool_result(value, is_error=value.get('status') in ('rejected', 'unknown', 'failed'))
+         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
+         if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
+             raise ValueError('Tool not exposed by this server mode: ' + name)
+@@ -2936,6 +2942,13 @@ class LiveSpatialMCPServer:
+             schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
+                       [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])
+             tools = copy.deepcopy(schema)
++            editor = getattr(self.service, 'local_refinement', None)
++            if not self.spatial_task_only and editor is not None:
++                from .local_refine import TOOL_SCHEMA
++                edit = copy.deepcopy(TOOL_SCHEMA)
++                edit['inputSchema']['required'].append('session_id')
++                edit['inputSchema']['properties']['session_id']['const'] = editor.session_id
++                tools.append(edit)
+             if self.source_region_measurement:
+                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
+                 _enable_scoped_measurement_schema(observe)
+diff --git a/human_eye_plugin/local_refine.py b/human_eye_plugin/local_refine.py
+new file mode 100644
+index 000000000..e6e7612c3
+--- /dev/null
++++ b/human_eye_plugin/local_refine.py
+@@ -0,0 +1,140 @@
++"""Opt-in local shape refinement bound to a trusted, editable Blender copy."""
++from __future__ import annotations
++
++from hashlib import file_digest
++from pathlib import Path
++import re
++import time
++
++from .active_observation_host import source_binding
++from .source_region import validate_region_ref
++
++TOOL_NAME = "human_eye_local_refine"
++TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
++
++_FIELDS = {
++    "bind": {"region_ref", "evidence_ref", "layer", "goal", "protect"},
++    "preview": {"scope_ref", "edit", "direction", "strength"},
++    "review": {"preview_ref"},
++    "revert": {"preview_ref"},
++    "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
++}
++
++TOOL_SCHEMA = {
++    "name": TOOL_NAME,
++    "description": (
++        "Edit one approved patch in the configured editable Blender copy. Verify the visible main skin "
++        "with scene_observe first. Bind the current full region_ref and evidence, then preview lift_dent "
++        "with surface_outward and light. Review the exact preview. If needed try subtle on the same scope "
++        "from the original geometry or revert that preview. Commit only after the exact review has passed, "
++        "with a stable operation_id and delivery=save_copy_and_reopen. Keep the surface or request a clearer "
++        "observation when layer, visibility or direction is unknown. Expression is a visual judgment."
++    ),
++    "inputSchema": {
++        "type": "object", "additionalProperties": False, "required": ["op"],
++        "properties": {
++            "op": {"type": "string", "enum": list(_FIELDS)},
++            "session_id": {"type": "string", "description": "Explicit session for the configured editable copy."},
++            "region_ref": {"type": "object", "description": "Complete current source_region reference."},
++            "evidence_ref": {"type": "string", "description": "Use the region_id from the same current observation."},
++            "layer": {"const": "shape_key"}, "goal": {"const": "lift_dent"},
++            "protect": {"type": "array", "minItems": 1, "uniqueItems": True, "items": {"type": "string"}},
++            "scope_ref": {"type": "string"}, "preview_ref": {"type": "string"}, "review_ref": {"type": "string"},
++            "edit": {"const": "lift_dent"}, "direction": {"const": "surface_outward"},
++            "strength": {"enum": ["subtle", "light", "moderate"]},
++            "operation_id": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$"},
++            "delivery": {"const": "save_copy_and_reopen"},
++        },
++    },
++}
++
++
++def _inside(path, root):
++    resolved = Path(path).resolve(strict=True)
++    if not resolved.is_relative_to(root) or resolved == root:
++        raise ValueError("local_refine_path_outside_owned_workspace")
++    return resolved
++
++
++class LocalRefinement:
++    def __init__(self, service, settings):
++        expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
++        if not service.production_mode or type(settings) is not dict or set(settings) != expected:
++            raise ValueError("local_refine_requires_trusted_owned_live_configuration")
++        self.service = service
++        self.session_id = settings["session_id"]
++        if type(self.session_id) is not str or not TOKEN.fullmatch(self.session_id):
++            raise ValueError("local_refine_configuration_requires_one_editable_session")
++        workspace = Path(settings["workspace"]).resolve(strict=True)
++        if not workspace.is_dir() or not service.config_path.is_relative_to(workspace):
++            raise ValueError("local_refine_requires_config_under_private_workspace")
++        source = _inside(settings["input_blend"], workspace)
++        output = _inside(settings["output_root"], workspace)
++        if not output.is_dir() or not source.is_file() or source.suffix != ".blend" or source.is_relative_to(output):
++            raise ValueError("local_refine_input_and_delivery_must_be_separate")
++        with source.open("rb") as stream:
++            digest = file_digest(stream, "sha256").hexdigest()
++        if digest != settings["input_sha256"]:
++            raise ValueError("local_refine_armed_input_digest_mismatch")
++        registration = settings["registration"]
++        if type(registration) is not dict:
++            raise ValueError("local_refine_approved_native_registration_required")
++        self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
++                     "armed_input": str(source), "expected_input_sha256": digest}
++        service.host.enable_local_refine()
++
++    def _request(self, args, default_session):
++        if type(args) is not dict or type(args.get("op")) is not str or args["op"] not in _FIELDS:
++            raise ValueError("local_refine_choose_bind_preview_review_commit_or_revert")
++        op = args["op"]
++        if set(args) - {"op", "session_id"} != _FIELDS[op]:
++            raise ValueError("local_refine_operation_arguments_invalid")
++        if args.get("session_id", default_session) != self.session_id:
++            raise ValueError("local_refine_session_is_not_editable")
++        for key in _FIELDS[op] - {"region_ref", "protect"}:
++            val = args[key]
++            if type(val) is not str or not val.strip() or len(val.encode("utf8")) > 256:
++                raise ValueError("local_refine_" + key + "_invalid")
++        if op == "bind":
++            protect = args["protect"]
++            if (args["layer"] != "shape_key" or args["goal"] != "lift_dent"
++                    or type(protect) is not list or not protect
++                    or any(type(name) is not str or len(name) > 80 for name in protect)
++                    or len(set(protect)) != len(protect)):
++                raise ValueError("local_refine_bind_requires_registered_shape_key_and_protections")
++            region = args["region_ref"]
++            if type(region) is not dict or args["evidence_ref"] != region.get("region_id"):
++                raise ValueError("local_refine_evidence_must_match_current_source_region_id")
++            if set(protect) != set(self.spec["registration"]["hard_regions"]):
++                raise ValueError("local_refine_protection_names_must_match_registered_hard_features")
++        elif op == "preview":
++            if (args["edit"] != "lift_dent" or args["direction"] != "surface_outward"
++                    or args["strength"] not in ("subtle", "light", "moderate")):
++                raise ValueError("local_refine_preview_intent_direction_or_strength_unsupported")
++        elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
++                                 or args["delivery"] != "save_copy_and_reopen"):
++            raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
++        return {**args, **self.spec}
++
++    def execute(self, args, default_session):
++        spec = self._request(args, default_session)
++        service = self.service
++        if not service.config.get("enabled", True):
++            raise ValueError("local_refine_service_disabled")
++        rejected, _ = service._read_source_identity()
++        if rejected is not None:
++            raise ValueError("local_refine_source_identity_unverified")
++        with service.host.transaction():
++            service._check_request_budget("before_local_refine_read")
++            if spec["op"] == "bind":
++                capture = service.host.capture_scene()
++                binding = source_binding(capture)
++                validate_region_ref(capture, spec["region_ref"], service._check_request_budget, _binding=binding)
++                if binding["capture_state"] is None:
++                    raise ValueError("local_refine_current_capture_generation_required")
++                spec["capture_revision"] = capture["revision"]
++            service._check_request_budget("before_local_refine_native")
++            remaining = service._remaining_request_budget()
++            seconds = min(service.host.timeout_s, remaining) if remaining is not None else service.host.timeout_s
++            spec["deadline_ns"] = time.perf_counter_ns() + int(seconds * 1e9)
++            return service.host.local_refine(spec)
+diff --git a/human_eye_plugin/local_refine_contact.py b/human_eye_plugin/local_refine_contact.py
+new file mode 100644
+index 000000000..ddced7955
+--- /dev/null
++++ b/human_eye_plugin/local_refine_contact.py
+@@ -0,0 +1,322 @@
++"""Endpoint contact and orientation checks for the actual evaluated scene meshes.
++
++Pruning uses outward bounds on the exact dyadic Blender affine transform.
++Admitted pairs reuse the product's exact closed triangle intersection and
++legal shared-simplex predicates. The check is evaluated-view and endpoint
++specific. It does not estimate solid penetration depth or certify swept paths.
++"""
++from __future__ import annotations
++
++from collections import Counter
++from fractions import Fraction
++import time
++
++import numpy as np
++
++from . import _surface_geometry_032 as exact
++
++MAX_OBJECTS = 256
++MAX_VERTICES = 500_000
++MAX_TRIANGLES = 750_000
++MAX_BOX_ROWS = 30_000_000
++MAX_CANDIDATES = 12_000
++MAX_COORDINATE_BITS = 512
++MAX_EXAMPLES = 24
++NON_SURFACES = frozenset({"EMPTY", "CAMERA", "LIGHT", "LIGHT_PROBE", "ARMATURE", "LATTICE", "SPEAKER"})
++MESH_CONVERTIBLE = frozenset({"MESH", "CURVE", "SURFACE", "FONT", "META"})
++EXTRA = frozenset({"transverse_crossing", "coplanar_overlap", "boundary_contact"})
++PENETRATION = frozenset({"transverse_crossing", "coplanar_overlap"})
++
++
++class _Budget:
++    """Keep fractional clipping bounded separately from broad phase work."""
++
++    def __init__(self):
++        self.work = 0
++
++    def consume(self, units, _stage):
++        self.work += units
++        if self.work > 200_000:
++            raise ValueError("contact_exact_work_limit")
++
++
++def _rows(items, prop, width, dtype):
++    array = np.empty((len(items), width), dtype=dtype)
++    items.foreach_get(prop, array.ravel())
++    return array
++
++
++def _boxes(points, matrix, triangles):
++    # Blender supplies binary32 coordinates and affine coefficients. Their
++    # products are exact binary64, or enclose them too if arrays are supplied
++    # by a test/replay or a later host exposes a wider representation.
++    with np.errstate(over="raise", invalid="raise"):
++        lo = np.broadcast_to(matrix[:3, 3], points.shape).copy()
++        hi = lo.copy()
++        for axis in range(3):
++            term = points[:, axis:axis + 1] * matrix[:3, axis]
++            lo = np.nextafter(lo + np.nextafter(term, -np.inf), -np.inf)
++            hi = np.nextafter(hi + np.nextafter(term, np.inf), np.inf)
++        return lo[triangles].min(axis=1), hi[triangles].max(axis=1)
++
++
++def _geometry(points, matrix, triangles, loops, polygons):
++    if (points.ndim != 2 or points.shape[1] != 3 or matrix.shape != (4, 4)
++            or not np.isfinite(points).all() or not np.isfinite(matrix).all()
++            or not np.array_equal(matrix[3], (0, 0, 0, 1))
++            or triangles.ndim != 2 or triangles.shape[1] != 3 or loops.shape != triangles.shape
++            or polygons.shape != (len(triangles),) or np.any(triangles < 0)
++            or np.any(triangles >= len(points))):
++        raise ValueError("contact_invalid_evaluated_mesh")
++    lower, upper = _boxes(points, matrix, triangles)
++    return {"points": points, "matrix": matrix, "triangles": triangles, "loops": loops, "polygons": polygons,
++            "lower": lower, "upper": upper}
++
++
++def snapshot(depsgraph):
++    """Detach actual evaluated triangles, including separate mesh instances."""
++    began = time.perf_counter_ns()
++    meshes, issues, non_surfaces = {}, [], Counter()
++    vertices = triangles = instances = 0
++    for occurrence in depsgraph.object_instances:
++        obj = occurrence.object
++        identity = ("object", obj.original.name_full)
++        if occurrence.is_instance:
++            parent = occurrence.parent
++            identity = ("instance", obj.original.name_full, parent.original.name_full if parent else "",
++                        *(int(i) for i in occurrence.persistent_id))
++        if obj.type in NON_SURFACES:
++            non_surfaces[obj.type] += 1
++            continue
++        instances += 1
++        if instances > MAX_OBJECTS:
++            issues.append({"reason": "contact_object_limit", "object": identity})
++            break
++        if obj.type not in MESH_CONVERTIBLE:
++            issues.append({"reason": "contact_unsupported_geometry", "type": obj.type, "object": identity})
++            continue
++        if identity in meshes:
++            issues.append({"reason": "contact_ambiguous_evaluated_instance", "object": identity})
++            continue
++        temporary = obj.type != "MESH"
++        mesh = None
++        try:
++            mesh = obj.to_mesh() if temporary else obj.data
++            if mesh is None:
++                raise ValueError("contact_evaluated_mesh_unavailable")
++            vertices += len(mesh.vertices)
++            if vertices > MAX_VERTICES:
++                issues.append({"reason": "contact_vertex_limit", "object": identity})
++                break
++            mesh.calc_loop_triangles()
++            triangles += len(mesh.loop_triangles)
++            if triangles > MAX_TRIANGLES:
++                issues.append({"reason": "contact_triangle_limit", "object": identity})
++                break
++            points = _rows(mesh.vertices, "co", 3, np.float32).astype(np.float64)
++            faces = _rows(mesh.loop_triangles, "vertices", 3, np.int32)
++            loops = _rows(mesh.loop_triangles, "loops", 3, np.int32)
++            polygons = _rows(mesh.loop_triangles, "polygon_index", 1, np.int32)[:, 0]
++            meshes[identity] = _geometry(points, np.array(occurrence.matrix_world, dtype=np.float64), faces, loops, polygons)
++        except (AttributeError, RuntimeError, ValueError, FloatingPointError) as error:
++            issues.append({"reason": "contact_evaluated_mesh_unavailable", "object": identity, "error": str(error)})
++        finally:
++            if temporary and mesh is not None:
++                obj.to_mesh_clear()
++    return {"meshes": meshes, "issues": issues, "mode": depsgraph.mode, "ignored_non_surfaces": dict(non_surfaces),
++            "vertex_count": vertices, "triangle_count": triangles, "wall_ns": time.perf_counter_ns() - began}
++
++
++class _World:
++    """Convert only the admitted source vertices to exact world coordinates."""
++
++    def __init__(self, meshes):
++        self.meshes = meshes
++        self.matrices = {}
++        self.cache = {}
++
++    def triangle(self, identity, row):
++        mesh = self.meshes[identity]
++        if identity not in self.matrices:
++            self.matrices[identity] = [tuple(map(Fraction, xyz)) for xyz in mesh["matrix"][:3]]
++        matrix = self.matrices[identity]
++        points = []
++        for native_id in mesh["triangles"][row].tolist():
++            key = identity, native_id
++            if key not in self.cache:
++                point = tuple(map(Fraction, mesh["points"][native_id]))
++                world = tuple(sum(m[i] * point[i] for i in range(3)) + m[3] for m in matrix)
++                if any(max(abs(x.numerator).bit_length(), x.denominator.bit_length()) > MAX_COORDINATE_BITS for x in world):
++                    raise ValueError("contact_exact_coordinate_limit")
++                self.cache[key] = world
++            points.append(self.cache[key])
++        return tuple(points)
++
++
++def _key(identity, mesh, row):
++    return {"object": identity, "triangle": int(row), "polygon": int(mesh["polygons"][row]),
++            "loops": mesh["loops"][row].tolist(), "vertices": mesh["triangles"][row].tolist()}
++
++
++def _overlaps(low, high, other_low, other_high):
++    return (np.all(low <= other_high, axis=1) & np.all(other_low <= high, axis=1))
++
++
++def _orientation(before, after, mesh, subject, changed):
++    fail, unknown = [], []
++    for row in changed:
++        native = _key(subject, mesh, row)
++        try:
++            initial = exact.normal(before.triangle(subject, row))
++            final = exact.normal(after.triangle(subject, row))
++            if not any(initial):
++                unknown.append({"face": native, "reason": "baseline_degenerate"})
++            elif not any(final):
++                fail.append({"face": native, "reason": "collapsed"})
++            elif exact.dot(initial, final) <= 0:
++                fail.append({"face": native, "reason": "orthogonal_or_reversed_face_orientation"})
++        except ValueError as error:
++            unknown.append({"face": native, "reason": str(error)})
++    return {"status": "fail" if fail else "unknown" if unknown else "pass", "checked": len(changed),
++            "fail_count": len(fail), "unknown_count": len(unknown),
++            "failed": fail[:MAX_EXAMPLES], "unknown": unknown[:MAX_EXAMPLES]}
++
++
++def _relation(world, first, second, details, shared, budget):
++    a, b = world.triangle(*first), world.triangle(*second)
++    if not any(exact.normal(a)) or not any(exact.normal(b)):
++        return "unknown", (), "degenerate_triangle_needs_contact_classification"
++    witness = exact.intersection(a, b, budget)
++    if not witness:
++        return "empty", (), None
++    if shared and exact.legal_simplex(witness, shared, dict(zip(details[0]["vertices"], a, strict=True))):
++        return "legal_shared_simplex", (), None
++    return exact.relation(witness, a, b), witness, None
++
++
++def _witness_xyz(points):
++    return [[str(component) for component in point] for point in points]
++
++
++def _record_example(examples, category, details, old, current):
++    if len(examples[category]) < MAX_EXAMPLES:
++        examples[category].append({"triangles": details, "before": old[0], "after": current[0],
++                                   "before_exact_world_source_units": _witness_xyz(old[1]),
++                                   "after_exact_world_source_units": _witness_xyz(current[1]),
++                                   "reason": old[2] or current[2]})
++
++
++def _examine(before, after, subject, changed, work):
++    base, current = before.meshes, after.meshes
++    old_skin, skin = base[subject], current[subject]
++    changed_set = set(changed)
++    total = sum(len(mesh["triangles"]) for mesh in current.values())
++    domain = len(changed) * (total - 1) - len(changed) * (len(changed) - 1) // 2
++    summary = {"status": "unknown", "eligible_pairs": domain, "all_evaluated_triangles": total,
++               "box_rows": 0, "narrow_pairs": 0, "new_penetration_count": 0, "new_boundary_touch_count": 0,
++               "retained_contact_count": 0, "removed_contact_count": 0, "unknown_pair_count": 0,
++               "pair_classes_before": {}, "pair_classes_after": {}, "examples": {}}
++    if not changed:
++        return {**summary, "status": "pass", "completed": True, "aabb_excluded_pairs": 0}
++    a_lo, a_hi = old_skin["lower"][changed], old_skin["upper"][changed]
++    b_lo, b_hi = skin["lower"][changed], skin["upper"][changed]
++    # The endpoint union of all changed faces gives a first conservative
++    # per-object admission mask. Inclusive per-triangle comparisons follow.
++    relevant = {}
++    for identity, mesh in current.items():
++        previous = base[identity]
++        test_old = _overlaps(a_lo.min(axis=0), a_hi.max(axis=0), previous["lower"], previous["upper"])
++        test_new = _overlaps(b_lo.min(axis=0), b_hi.max(axis=0), mesh["lower"], mesh["upper"])
++        indices = np.flatnonzero(test_old | test_new)
++        if len(indices):
++            relevant[identity] = (indices, previous["lower"][indices], previous["upper"][indices],
++                                  mesh["lower"][indices], mesh["upper"][indices])
++    box_rows = len(changed) * sum(len(item[0]) for item in relevant.values())
++    summary.update(box_rows=box_rows, domain_triangles_after_roi=sum(len(a[0]) for a in relevant.values()))
++    if box_rows > MAX_BOX_ROWS:
++        return {**summary, "reason": "contact_box_work_limit", "completed": False}
++    counts, old_classes, new_classes = Counter(), Counter(), Counter()
++    examples = {key: [] for key in ("new_penetration", "new_boundary_touch", "retained_contact", "removed_contact", "unknown_pair")}
++    completed, stop_reason = True, None
++    try:
++        for position, row in enumerate(changed):
++            for identity, (indices, old_lo, old_hi, low, high) in relevant.items():
++                old_hits = _overlaps(a_lo[position], a_hi[position], old_lo, old_hi)
++                new_hits = _overlaps(b_lo[position], b_hi[position], low, high)
++                for k in np.flatnonzero(old_hits | new_hits):
++                    other = int(indices[k])
++                    if identity == subject and (row == other or other in changed_set and other < row):
++                        continue
++                    if counts["narrow"] >= MAX_CANDIDATES:
++                        raise ValueError("contact_narrow_work_limit")
++                    counts["narrow"] += 1
++                    first, second = (subject, row), (identity, other)
++                    details = (_key(subject, skin, row), _key(identity, current[identity], other))
++                    shared = sorted(set(details[0]["vertices"]) & set(details[1]["vertices"])) if identity == subject else []
++                    empty = ("empty", (), None)
++                    old = _relation(before, first, second, details, shared, work) if old_hits[k] else empty
++                    new = _relation(after, first, second, details, shared, work) if new_hits[k] else empty
++                    old_classes[old[0]] += 1
++                    new_classes[new[0]] += 1
++                    if "unknown" in (old[0], new[0]):
++                        category = "unknown_pair"
++                    elif new[0] in PENETRATION and old[0] != new[0]:
++                        category = "new_penetration"
++                    elif new[0] == "boundary_contact" and old[0] not in EXTRA:
++                        category = "new_boundary_touch"
++                    elif new[0] in EXTRA and old[0] in EXTRA:
++                        category = "retained_contact"
++                    elif new[0] not in EXTRA and old[0] in EXTRA:
++                        category = "removed_contact"
++                    else:
++                        continue
++                    counts[category] += 1
++                    _record_example(examples, category, details, old, new)
++    except ValueError as error:
++        completed, stop_reason = False, str(error)
++    return {**summary, "status": "fail" if counts["new_penetration"] else
++            "unknown" if not completed or counts["unknown_pair"] else "pass",
++            "completed": completed, "reason": stop_reason, "narrow_pairs": counts["narrow"],
++            "aabb_excluded_pairs": domain - counts["narrow"] if completed else None,
++            **{key + "_count": counts[key] for key in examples},
++            "pair_classes_before": dict(old_classes), "pair_classes_after": dict(new_classes),
++            "exact_clipping_work": work.work, "examples": examples}
++
++
++def verify(before, after, target_name):
++    """Compare endpoints on one stable triangulation and a proven changed subject."""
++    began = time.perf_counter_ns()
++    base, current = before["meshes"], after["meshes"]
++    subject = ("object", target_name)
++    reasons = {"baseline": before["issues"], "candidate": after["issues"]}
++    scope = {"evaluation": "active_evaluated_dependency_graph", "mode": after["mode"],
++             "coverage": "all_changed_faces_vs_all_evaluated_endpoints_including_same_object_and_instances",
++             "endpoint_only": True, "unit": "scene_world_source_units", "numeric_rule": "exact_dyadic_affine_zero_contact_tolerance",
++             "candidate_rule": "new_strict_crossing_or_coplanar_area_blocks_boundary_touch_reported_separately",
++             "not_covered": ["swept_motion", "other_poses_or_view_layers", "penetration_depth_of_retained_overlaps",
++                             "non_geometric_and_shader_displacement"], "ignored_non_surfaces": after["ignored_non_surfaces"],
++             "objects": len(current), "vertices": after["vertex_count"], "triangles": after["triangle_count"]}
++    unknown = {"status": "unknown", "reason": None, "scope": scope,
++               "flips": {"status": "unknown"}, "contacts": {"status": "unknown"}}
++    if any(reasons.values()):
++        return {**unknown, "reason": "contact_evaluated_surface_coverage_incomplete", "issues": reasons}
++    if before["mode"] != after["mode"] or base.keys() != current.keys() or subject not in current:
++        return {**unknown, "reason": "contact_evaluated_object_identity_changed"}
++    for identity, mesh in current.items():
++        previous = base[identity]
++        if (previous["points"].shape != mesh["points"].shape
++                or any(not np.array_equal(previous[key], mesh[key]) for key in ("triangles", "loops", "polygons", "matrix"))):
++            return {**unknown, "reason": "contact_evaluated_topology_or_frame_changed", "object": identity}
++        if identity != subject and not np.array_equal(previous["points"], mesh["points"]):
++            return {**unknown, "reason": "contact_other_evaluated_surface_moved", "object": identity}
++    skin = current[subject]
++    moved = np.any(base[subject]["points"] != skin["points"], axis=1)
++    changed = np.flatnonzero(moved[skin["triangles"]].any(axis=1)).tolist()
++    old_world, new_world = _World(base), _World(current)
++    flips = _orientation(old_world, new_world, skin, subject, changed)
++    contacts = _examine(old_world, new_world, subject, changed, _Budget())
++    statuses = {flips["status"], contacts["status"]}
++    status = "fail" if "fail" in statuses else "unknown" if "unknown" in statuses else "pass"
++    return {"status": status, "reason": None, "scope": scope, "changed_vertex_count": int(moved.sum()),
++            "changed_face_count": len(changed), "changed_face_rows": changed,
++            "flips": flips, "contacts": contacts, "wall_ns": time.perf_counter_ns() - began}
+diff --git a/human_eye_plugin/local_refine_native.py b/human_eye_plugin/local_refine_native.py
+new file mode 100644
+index 000000000..8b1b37eb1
+--- /dev/null
++++ b/human_eye_plugin/local_refine_native.py
+@@ -0,0 +1,618 @@
++"""A typed, one-shape-key local repair in the armed Blender scene.
++
++All mutable references live in the current Blender session. The connector
++validates the public schema and supplies the trusted registration and file
++scope. This worker rechecks the native source before any write.
++"""
++from __future__ import annotations
++
++from dataclasses import dataclass
++from hashlib import file_digest, sha256
++from heapq import heappop, heappush
++import json
++from pathlib import Path
++import re
++from time import perf_counter_ns
++from uuid import uuid4
++
++import bpy
++from mathutils import Vector
++import numpy as np
++
++from . import local_refine_contact as contact
++
++
++STORE = "_human_eye_local_refine_v1"
++KEY_NAME = "Human Eye · Local Lift"
++STRENGTH_FRACTIONS = {"subtle": .036, "light": .08, "moderate": .12}
++MAX_SLOPE = .55
++MAX_NONZERO_VERTICES = 256
++POSITION_TOLERANCE_M = 2e-6
++REF_SCHEMA = "human-eye-source-region-ref-v1"
++REF_KEYS = {"schema", "region_id", "document_epoch", "host_id", "instance_id",
++            "capture_generation", "ordered_geometry_sha256", "source_triangle_indices"}
++
++
++class RefineRefused(ValueError):
++    """The operation was not qualified under the scoped native contract."""
++
++
++def require(condition, reason):
++    if not condition:
++        raise RefineRefused(reason)
++
++
++def fingerprint(value):
++    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf8")).hexdigest()
++
++
++def file_hash(path):
++    with path.open("rb") as stream:
++        return file_digest(stream, "sha256").hexdigest()
++
++
++def token(kind):
++    return "local-refine-" + kind + ":" + uuid4().hex
++
++
++def guard_deadline(spec):
++    require(type(spec["deadline_ns"]) is int and perf_counter_ns() < spec["deadline_ns"],
++            "local_refine_deadline")
++
++
++def coordinates(data, member, width, dtype):
++    flat = np.empty(len(data) * width, dtype=dtype)
++    data.foreach_get(member, flat)
++    return flat if width == 1 else flat.reshape(-1, width)
++
++
++def arrays_digest(*arrays):
++    state = sha256()
++    for array in arrays:
++        if array is None:
++            state.update(b"<none>")
++        else:
++            state.update(repr((array.dtype.str, array.shape)).encode("ascii"))
++            state.update(array.tobytes())
++    return state.hexdigest()
++
++
++@dataclass
++class Mesh:
++    points: np.ndarray
++    base: np.ndarray
++    faces: np.ndarray
++    loops: np.ndarray
++    polygons: np.ndarray
++    normals: np.ndarray
++    authored: np.ndarray | None
++    matrix: np.ndarray
++
++    @property
++    def world(self):
++        return self.points @ self.matrix[:3, :3].T + self.matrix[:3, 3]
++
++    def geometry(self):
++        return arrays_digest(self.points, self.base, self.faces, self.loops, self.polygons, self.normals,
++                             self.authored, self.matrix)
++
++
++def mesh_read(obj):
++    require(obj.type == "MESH" and obj.mode == "OBJECT" and not obj.modifiers
++            and obj.library is None and obj.data.library is None and obj.data.users == 1,
++            "local_refine_native_control_mapping_unproven")
++    require(not obj.show_only_shape_key and (obj.data.shape_keys is None or obj.data.shape_keys.use_relative),
++            "local_refine_relative_shape_key_evaluation_required")
++    base = obj.data
++    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
++    mesh = evaluated.data
++    require((len(base.vertices), len(base.loops), len(base.polygons)) ==
++            (len(mesh.vertices), len(mesh.loops), len(mesh.polygons)), "local_refine_native_indices_changed")
++    native_loop_vertices = coordinates(base.loops, "vertex_index", 1, np.int32)
++    evaluated_loop_vertices = coordinates(mesh.loops, "vertex_index", 1, np.int32)
++    require(np.array_equal(native_loop_vertices, evaluated_loop_vertices), "local_refine_loop_mapping_changed")
++    base.calc_loop_triangles()
++    mesh.calc_loop_triangles()
++    faces = coordinates(mesh.loop_triangles, "vertices", 3, np.int32)
++    loops = coordinates(mesh.loop_triangles, "loops", 3, np.int32)
++    polys = coordinates(mesh.loop_triangles, "polygon_index", 1, np.int32)
++    require(np.array_equal(evaluated_loop_vertices[loops], faces)
++            and np.array_equal(coordinates(base.loop_triangles, "loops", 3, np.int32), loops)
++            and np.array_equal(coordinates(base.loop_triangles, "polygon_index", 1, np.int32), polys),
++            "local_refine_native_triangles_do_not_correspond")
++    authored = base.attributes.get("custom_normal")
++    if authored:
++        authored = np.asarray([tuple(row.value) for row in authored.data], dtype=np.int16)
++    matrix = np.asarray(evaluated.matrix_world, dtype=np.float64)
++    require(np.isfinite(matrix).all() and abs(np.linalg.det(matrix[:3, :3])) > 1e-12,
++            "local_refine_world_transform_invalid")
++    return Mesh(coordinates(mesh.vertices, "co", 3, np.float32),
++                coordinates(base.vertices, "co", 3, np.float32), faces, loops, polys,
++                coordinates(mesh.corner_normals, "vector", 3, np.float32), authored, matrix)
++
++
++def key_state(obj, skip=()):
++    key = obj.data.shape_keys
++    if key is None:
++        return []
++    return [(block.name, block.value, block.mute, block.vertex_group, block.relative_key.name,
++             block.slider_min, block.slider_max, arrays_digest(coordinates(block.data, "co", 3, np.float32)))
++            for block in key.key_blocks if block.name not in skip]
++
++
++def frame_identity(scene):
++    return (str(scene.session_uid), scene.frame_current, scene.frame_subframe,
++            float(scene.unit_settings.scale_length), str(bpy.context.view_layer.name))
++
++
++def scene_manifest(scene):
++    def props(id_block):
++        return {name: id_block[name] for name in id_block.keys()}
++    objects = [(str(o.session_uid), o.name_full, o.type, [list(r) for r in o.matrix_world],
++                o.hide_render, o.hide_get(), props(o)) for o in sorted(scene.objects, key=lambda o: o.name_full)]
++    return fingerprint([props(scene), objects])
++
++
++def isolated_file(spec):
++    original = Path(spec["armed_input"]).resolve(strict=True)
++    current = Path(bpy.data.filepath).resolve(strict=True)
++    destination = Path(spec["output_root"]).resolve(strict=True)
++    require(current == original and destination.is_dir() and not current.is_relative_to(destination)
++            and not bpy.context.preferences.filepaths.use_auto_save_temporary_files,
++            "local_refine_armed_scene_or_output_scope_mismatch")
++    return current, destination
++
++
++def ref_target(region, host, expected_revision):
++    require(host is not None and type(region) is dict and set(region) == REF_KEYS and region["schema"] == REF_SCHEMA,
++            "local_refine_current_region_reference_required")
++    unsigned = {k: v for k, v in region.items() if k != "region_id"}
++    require(region["region_id"] == "source-region:" + fingerprint(unsigned), "local_refine_region_ref_identity")
++    capture = host.capture_scene()
++    require(capture["revision"] == expected_revision, "local_refine_region_capture_revision_changed")
++    identity = capture["host_identity"]
++    instances = identity["object_instances"]
++    state = capture.get("capture_state")
++    generation = None if state is None else {k: state[k] for k in ("instance_id", "epoch", "revision")}
++    require(identity["capture_scope"] == "complete_scene_meshes" and capture["unit"] == "m"
++            and capture["coordinate_frame"] == "world"
++            and region["document_epoch"] == identity["document_epoch"]
++            and region["instance_id"] == instances.get(region["host_id"])
++            and region["capture_generation"] == generation, "local_refine_region_ref_expired_reobserve")
++    ordered = [{"host_id": m["object_id"], "instance_id": instances[m["object_id"]],
++                "vertices": m["vertices"], "faces": m["faces"]} for m in capture["meshes"]]
++    require(fingerprint(ordered) == region["ordered_geometry_sha256"], "local_refine_region_geometry_changed")
++    item, = [m for m in capture["meshes"] if m["object_id"] == region["host_id"]]
++    return item
++
++
++def vector(value):
++    v = np.asarray(value, dtype=np.float64)
++    require(v.shape == (3,) and np.isfinite(v).all(), "local_refine_vector_invalid")
++    return v
++
++
++def unit(value):
++    v = vector(value)
++    n = np.linalg.norm(v)
++    require(n > 1e-10, "local_refine_outward_direction_unknown")
++    return v / n
++
++
++def mask(ids, count, reason):
++    require(type(ids) is list and ids and all(type(i) is int and 0 <= i < count for i in ids)
++            and len(set(ids)) == len(ids), reason)
++    result = np.zeros(count, dtype=bool)
++    result[ids] = True
++    return result
++
++
++def registration(mesh, obj, proof, region, capture):
++    scene = bpy.context.scene
++    metres = float(scene.unit_settings.scale_length)
++    require(metres > 0 and metres == proof["units_m"] and
++            [scene.frame_current, scene.frame_subframe] == proof["frame"],
++            "local_refine_registered_frame_or_unit_changed")
++    face = proof["source_triangle"]
++    require(type(face) is int and 0 <= face < len(mesh.faces) and region["source_triangle_indices"] == [face]
++            and capture["faces"][face] == mesh.faces[face].tolist() == proof["source_vertices"]
++            and mesh.loops[face].tolist() == proof["source_corner_loops"]
++            and int(mesh.polygons[face]) == proof["source_polygon"], "local_refine_approved_source_face_mismatch")
++    world = mesh.world
++    captured = np.asarray(capture["vertices"], dtype=np.float64)
++    require(captured.shape == world.shape and np.max(np.abs(captured-world*metres)) <= POSITION_TOLERANCE_M
++            and np.array_equal(np.asarray(capture["faces"]), mesh.faces), "local_refine_captured_control_mapping_unproven")
++    weights = vector(proof["barycentric"])
++    anchor = vector(proof["point_world"])
++    require(weights.min() >= -1e-5 and abs(weights.sum()-1) <= 1e-5
++            and np.linalg.norm(weights @ world[mesh.faces[face]] - anchor) * metres <= POSITION_TOLERANCE_M,
++            "local_refine_approved_anchor_no_longer_on_source_face")
++    ray = proof["visibility_ray"]
++    hit, location, normal, polygon, hit_obj, _ = scene.ray_cast(bpy.context.evaluated_depsgraph_get(),
++                    Vector(vector(ray["origin_world"])), Vector(unit(ray["direction_world"])),
++                    distance=float(ray["max_distance_world"]))
++    outward = unit(proof["view_direction_outward"])
++    require(hit and hit_obj.original == obj and polygon == proof["source_polygon"]
++            and np.linalg.norm(np.asarray(location) - anchor)*metres <= POSITION_TOLERANCE_M
++            and np.dot(np.asarray(normal), outward) >= .25,
++            "local_refine_principal_surface_occluded_unresolved_or_wrong_orientation")
++    hard = {label: mask(ids, len(mesh.points), "local_refine_hard_protection_indices_invalid")
++            for label, ids in proof["hard_regions"].items()}
++    require(set(hard) == {"lower_lid", "contralateral_eye"} and not np.any(hard["lower_lid"] & hard["contralateral_eye"]),
++            "local_refine_independent_protected_regions_required")
++    eligible = mask(proof["transition_vertices"], len(mesh.points), "local_refine_transition_indices_invalid")
++    radius = float(proof["max_radius_m"])
++    require(.0015 <= radius <= .0085 and eligible[mesh.faces[face]].all()
++            and not np.any(eligible & (hard["lower_lid"] | hard["contralateral_eye"])),
++            "local_refine_transition_touches_hard_protection")
++    return anchor, outward, eligible, hard, metres, radius
++
++
++def distances(graph, start, limit):
++    queue, result = [], {}
++    for i, distance in start:
++        if distance < limit and distance < result.get(i, limit):
++            result[i] = distance
++            heappush(queue, (distance, i))
++    while queue:
++        d, i = heappop(queue)
++        if d != result[i]:
++            continue
++        for j, length in graph[i]:
++            candidate = d + length
++            if candidate < result.get(j, limit):
++                result[j] = candidate
++                heappush(queue, (candidate, j))
++    return result
++
++
++def brush(mesh, anchor, eligible, indices, radius, scale):
++    points = mesh.world
++    edges = np.unique(np.sort(mesh.faces[:, [[0, 1], [1, 2], [2, 0]]].reshape(-1, 2), axis=1), axis=0)
++    lengths = np.linalg.norm(points[edges[:, 0]]-points[edges[:, 1]], axis=1) * scale
++    graph, boundary = [[] for _ in points], set()
++    for (i, j), length in zip(edges, lengths, strict=True):
++        if eligible[i] and eligible[j]:
++            graph[i].append((j, length))
++            graph[j].append((i, length))
++        elif eligible[i] != eligible[j]:
++            boundary.add(i if eligible[i] else j)
++    local = distances(graph, ((i, np.linalg.norm(points[i]-anchor)*scale) for i in indices), radius)
++    cutoff = min(radius/2, .0018)
++    margin = distances(graph, ((i, 0.) for i in boundary), cutoff)
++    weights = np.zeros(len(points), dtype=np.float64)
++    for i, distance in local.items():
++        x = distance/radius
++        fade = margin.get(i, cutoff)/cutoff
++        weights[i] = (1-x)**4 * (4*x+1) * fade**2 * (3-2*fade)
++    active = int(np.count_nonzero(weights))
++    require(0 < active <= MAX_NONZERO_VERTICES, "local_refine_native_support_empty_or_too_large")
++    return weights, edges, lengths
++
++
++def mutation_update(scope, obj, action):
++    scope["writing"] = True
++    try:
++        action()
++        obj.data.update()
++        bpy.context.view_layer.update()
++    finally:
++        scope["writing"] = False
++
++
++def graph_notice(scene, graph):
++    saved = bpy.app.driver_namespace.get(STORE)
++    if saved and (scope := saved.get("scope")) and not scope["writing"] and graph.updates:
++        if str(scene.session_uid) == scope["frame"][0]:
++            scope["dirty"] = True
++
++
++def state_for():
++    namespace = bpy.app.driver_namespace
++    if STORE not in namespace:
++        namespace[STORE] = {"scope": None, "commits": {}}
++    if graph_notice not in bpy.app.handlers.depsgraph_update_post:
++        bpy.app.handlers.depsgraph_update_post.append(graph_notice)
++    return namespace[STORE]
++
++
++def capture_contact():
++    try:
++        return contact.snapshot(bpy.context.evaluated_depsgraph_get())
++    except (ValueError, RuntimeError) as error:
++        return {"local_refine_capture_unknown": str(error)[:220]}
++
++
++def start_scope(spec, host, state):
++    prior = state["scope"]
++    require(prior is None or (prior["active"] is None and prior["session"] == spec["session_id"]),
++            "local_refine_scope_in_use")
++    require(spec["layer"] == "shape_key" and spec["goal"] == "lift_dent",
++            "local_refine_only_lift_dent_on_bound_shape_key_layer")
++    current, _ = isolated_file(spec)
++    require(file_hash(current) == spec["expected_input_sha256"], "local_refine_input_file_changed")
++    proof, region = spec["registration"], spec["region_ref"]
++    captured = ref_target(region, host, spec["capture_revision"])
++    scene = bpy.context.scene
++    obj = scene.objects.get(proof["object_name"])
++    require(obj is not None and obj.name == captured["name"] and obj.visible_get(),
++            "local_refine_registered_main_surface_missing")
++    require(obj.data.shape_keys is None or obj.data.shape_keys.key_blocks.get(KEY_NAME) is None,
++            "local_refine_named_layer_already_exists")
++    before = mesh_read(obj)
++    anchor, outward, eligible, hard, metres, radius = registration(before, obj, proof, region, captured)
++    weights, edges, lengths = brush(before, anchor, eligible, proof["source_vertices"], radius, metres)
++    bound = {"session": spec["session_id"], "ref": token("scope"), "active": None, "original": before,
++             "before_contact": capture_contact(), "frame": frame_identity(scene), "manifest": scene_manifest(scene),
++             "object_uid": str(obj.session_uid), "obj_name": obj.name, "keys": key_state(obj),
++             "dirty": False, "writing": False, "anchor": anchor, "direction": outward, "eligible": eligible,
++             "hard": hard, "metres": metres, "radius": radius, "weights": weights, "edges": edges,
++             "lengths": lengths, "review": None, "basis_owned": False, "key": None,
++             "active_index_before": obj.active_shape_key_index}
++    guard_deadline(spec)
++    state["scope"] = bound
++    return {"status": "bound", "scope_ref": bound["ref"], "region_ref": region, "object": obj.name,
++            "native_mesh_session_uid": str(obj.data.session_uid), "layer": KEY_NAME, "goal": "lift_dent",
++            "base_geometry_sha256": before.geometry(), "evaluated_native_control_index_mapping": "identity",
++            "vertex_count": len(before.points), "unit": "mm", "metres_per_blender_unit": metres,
++            "anchor_world": anchor.tolist(), "outward_world": outward.tolist(), "source_triangle": proof["source_triangle"],
++            "source_vertices": proof["source_vertices"], "source_corner_loops": proof["source_corner_loops"],
++            "hard_guard_tolerance_mm": 0., "hard_protected_vertices": {k: np.flatnonzero(m).tolist() for k, m in hard.items()},
++            "core_vertices": np.flatnonzero(weights >= .5).tolist(),
++            "transition_vertices": np.flatnonzero(eligible & (weights < .5)).tolist(),
++            "radius_mm": radius*1000, "strength_caps_mm": {k: v*radius*1000 for k,v in STRENGTH_FRACTIONS.items()},
++            "visual_scope": "current_pose_only_visual_preference_unresolved"}
++
++
++def bound_scope(state, spec):
++    scope = state["scope"]
++    require(scope is not None and scope["session"] == spec["session_id"], "local_refine_unknown_scope")
++    scene = bpy.context.scene
++    obj = scene.objects.get(scope["obj_name"])
++    require(obj is not None and str(obj.session_uid) == scope["object_uid"], "local_refine_bound_object_changed")
++    return scope, obj
++
++
++def verify_unchanged_context(scope, obj, spec):
++    guard_deadline(spec)
++    bpy.context.view_layer.update()
++    live = mesh_read(obj)
++    own_key = scope["key"]
++    skip = () if own_key is None else (own_key.name,)
++    if scope["basis_owned"]:
++        skip += (scope["basis_name"],)
++    asked = scope["original"].geometry() if scope["active"] is None else scope["evaluated"]
++    native_keys = key_state(obj, skip)
++    scene = bpy.context.scene
++    require(not scope["dirty"] and frame_identity(scene) == scope["frame"]
++            and scene_manifest(scene) == scope["manifest"] and live.geometry() == asked
++            and obj.active_shape_key_index == scope["active_index_before"]
++            and native_keys == scope["keys"], "local_refine_external_edit_reobserve_or_revert")
++    if own_key is not None:
++        owned_key_live(scope, obj)
++    return live
++
++
++def owned_key_live(scope, obj):
++    blocks = obj.data.shape_keys.key_blocks if obj.data.shape_keys else None
++    key = blocks.get(KEY_NAME) if blocks is not None else None
++    require(key is not None and key == scope["key"] and key.value == 1 and not key.mute
++            and key.relative_key == blocks[0] and not key.vertex_group
++            and arrays_digest(coordinates(key.data, "co", 3, np.float32)) == scope["write_digest"],
++            "local_refine_owned_shape_key_externally_changed")
++    return key
++
++
++def preview(spec, scope, obj):
++    require(spec["scope_ref"] == scope["ref"] and spec["edit"] == "lift_dent"
++            and spec["direction"] == "surface_outward" and spec["strength"] in STRENGTH_FRACTIONS,
++            "local_refine_preview_scope_or_intent_invalid")
++    verify_unchanged_context(scope, obj, spec)
++    original = scope["original"]
++    weights, radius, metres = scope["weights"], scope["radius"], scope["metres"]
++    amount = STRENGTH_FRACTIONS[spec["strength"]] * radius
++    delta = weights[:, None] * scope["direction"] * (amount/metres)
++    i, j = scope["edges"].T
++    maximum = float(np.max(np.linalg.norm(delta[i]-delta[j], axis=1)*metres / np.maximum(scope["lengths"], 1e-12)))
++    require(maximum <= MAX_SLOPE, "local_refine_slope_limit_reduce_strength")
++    guard_deadline(spec)
++    old_key = scope["key"]
++    old_co = coordinates(old_key.data, "co", 3, np.float32) if old_key is not None else None
++    basis, key = None, old_key
++    write_coordinates = None
++    def write():
++        nonlocal basis,key,write_coordinates
++        if obj.data.shape_keys is None:
++            basis = obj.shape_key_add(name="Basis", from_mix=False)
++        if key is None:
++            key = obj.shape_key_add(name=KEY_NAME, from_mix=False)
++        root_key = obj.data.shape_keys.key_blocks[0]
++        original_key = coordinates(root_key.data, "co", 3, np.float32)
++        write_coordinates = (original_key + delta @ np.linalg.inv(original.matrix[:3, :3]).T).astype(np.float32)
++        key.relative_key = root_key
++        key.vertex_group = ""
++        key.data.foreach_set("co", write_coordinates.ravel())
++        key.value = 1.
++        obj.active_shape_key_index = scope["active_index_before"]
++    try:
++        mutation_update(scope, obj, write)
++        after = mesh_read(obj)
++        distance = np.linalg.norm(after.world-original.world, axis=1)*metres
++        moved = np.any(after.points != original.points, axis=1)
++        shadow = np.linalg.norm(after.world-original.world-delta, axis=1)*metres
++        require(np.any(distance > 4e-7) and not moved[~(weights > 0)].any()
++                and shadow.max() <= POSITION_TOLERANCE_M and np.array_equal(after.base, original.base)
++                and np.array_equal(after.authored, original.authored),
++                "local_refine_actual_evaluated_displacement_or_authored_source_failed")
++    except Exception:
++        def rollback():
++            if key is not None and old_key is None:
++                obj.shape_key_remove(key)
++            elif old_key is not None:
++                old_key.data.foreach_set("co", old_co.ravel())
++            if basis is not None:
++                obj.shape_key_remove(basis)
++            obj.active_shape_key_index = scope["active_index_before"]
++        mutation_update(scope, obj, rollback)
++        raise
++    if basis is not None:
++        scope.update(basis_owned=True, basis_name=basis.name)
++    reference = token("preview")
++    scope.update(active=reference, key=key, write_digest=arrays_digest(write_coordinates),
++                 evaluated=after.geometry(), review=None, strength=spec["strength"])
++    return {"status": "previewed", "scope_ref": scope["ref"], "preview_ref": reference, "layer": KEY_NAME,
++            "strength": spec["strength"], "maximum_displacement_mm": float(distance.max()*1000),
++            "affected_control_vertices": int(moved.sum()), "independent_shape_key": True,
++            "shape_key_coordinate_sha256": scope["write_digest"], "evaluated_geometry_sha256": scope["evaluated"],
++            "max_edge_gradient": maximum, "base_geometry_sha256": original.geometry(),
++            "outward_world": scope["direction"].tolist()}
++
++
++def review(spec, scope, obj):
++    require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
++    live = verify_unchanged_context(scope, obj, spec)
++    base = scope["original"]
++    changed = np.any(live.points != base.points, axis=1)
++    hard = {label: int(np.count_nonzero(changed[mask])) for label, mask in scope["hard"].items()}
++    unowned = int(np.count_nonzero(changed & ~(scope["weights"] > 0)))
++    steps = np.linalg.norm(live.world-base.world, axis=1)*scope["metres"]*1000
++    # Normals are separately evaluated even where positions stay fixed.
++    a, b = base.normals, live.normals
++    exact = np.any(a != b, axis=1)
++    corner_to_vertex = np.zeros(len(a), dtype=np.int32)
++    corner_to_vertex[live.loops] = live.faces
++    affected_fixed = exact & ~changed[corner_to_vertex]
++    cross = np.linalg.norm(np.cross(a.astype(np.float64), b.astype(np.float64)), axis=1)
++    dot = np.einsum("ij,ij->i", a.astype(np.float64), b.astype(np.float64))
++    angle = np.rad2deg(np.arctan2(cross, dot))
++    scope["review"] = None
++    before, after = scope["before_contact"], capture_contact()
++    if (isinstance(before, dict) and "local_refine_capture_unknown" in before
++            or isinstance(after, dict) and "local_refine_capture_unknown" in after):
++        contact_report = {"status": "unknown", "reason": "one_or_more_contact_scene_captures_unavailable"}
++    else:
++        try:
++            contact_report = contact.verify(before, after, scope["obj_name"])
++        except (ValueError, RuntimeError) as exc:
++            contact_report = {"status": "unknown", "reason": str(exc)[:220]}
++    facts = {"status": "pass" if (not any(hard.values()) and not unowned and contact_report["status"] == "pass")
++             else "fail" if (any(hard.values()) or unowned or contact_report["status"] == "fail") else "unknown",
++             "hard_position_changes": hard, "outside_support_changes": unowned,
++             "transition_max_mm": float(steps[scope["eligible"] & (scope["weights"] < .5)].max(initial=0)),
++             "actual_max_mm": float(steps.max()), "actual_changed_vertices": int(changed.sum()),
++             "unchanged_position_changed_corner_normals": int(affected_fixed.sum()),
++             "max_evaluated_normal_delta_deg_on_fixed_positions": float(angle[affected_fixed].max(initial=0)),
++             "authored_corner_normals_unchanged": np.array_equal(base.authored, live.authored),
++             "contact_and_face_orientation": contact_report,
++             "visual_preference": "unresolved_needs_same_pose_pictures_and_human_choice"}
++    guard_deadline(spec)
++    review_ref = token("review")
++    scope["review"] = (review_ref, scope["active"], facts)
++    return {"status": "reviewed", "preview_ref": scope["active"], "review_ref": review_ref, "checks": facts,
++            "evaluated_geometry_sha256": live.geometry()}
++
++
++def revert(spec, scope, obj):
++    require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
++    key = owned_key_live(scope, obj)
++    guard_deadline(spec)
++    saved_active = obj.active_shape_key_index
++    scope["review"] = None
++    def remove():
++        obj.shape_key_remove(key)
++        if scope["basis_owned"] and len(obj.data.shape_keys.key_blocks) == 1:
++            basis = obj.data.shape_keys.key_blocks[0]
++            if basis.name == scope["basis_name"] and np.array_equal(
++                    coordinates(basis.data, "co", 3, np.float32), scope["original"].base):
++                obj.shape_key_remove(basis)
++        obj.active_shape_key_index = min(saved_active, len(obj.data.shape_keys.key_blocks)-1) if obj.data.shape_keys else 0
++    mutation_update(scope, obj, remove)
++    actual = mesh_read(obj)
++    exact = actual.geometry() == scope["original"].geometry()
++    scope.update(active=None, key=None, basis_owned=False)
++    if not exact:
++        scope["dirty"] = True
++    return {"status": "reverted", "preview_ref": spec["preview_ref"], "owned_key_removed": True,
++            "base_evaluated_geometry_exact": exact, "evaluated_geometry_sha256": actual.geometry(),
++            "external_rebind_required": scope["dirty"]}
++
++
++def result_identity(spec):
++    return fingerprint([spec[k] for k in ("session_id", "operation_id", "preview_ref", "review_ref", "delivery")])
++
++
++def prior_commit(state, spec, root):
++    op = spec["operation_id"]
++    require(isinstance(op, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", op) is not None
++            and spec["delivery"] == "save_copy_and_reopen", "local_refine_commit_operation_identity_invalid")
++    file = root / ("lift-" + op + ".blend")
++    receipt = file.with_suffix(".json")
++    if op in state["commits"]:
++        identity, result = state["commits"][op]
++    elif receipt.is_file():
++        row = json.loads(receipt.read_bytes())
++        identity, result = row["identity"], row["result"]
++    else:
++        require(not file.exists(), "local_refine_existing_delivery_needs_explicit_reconciliation")
++        return file, receipt, None
++    require(identity == result_identity(spec), "local_refine_operation_id_reused_with_other_candidate")
++    require(file.is_file() and file_hash(file) == result["saved_sha256"], "local_refine_existing_delivery_changed")
++    return file, receipt, result
++
++
++def commit(state, spec, path, receipt, original):
++    scope, obj = bound_scope(state, spec)
++    require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
++    record = scope["review"]
++    require(record is not None and record[:2] == (spec["review_ref"], spec["preview_ref"]),
++            "local_refine_review_is_not_for_this_preview")
++    require(record[2]["status"] == "pass",
++            "local_refine_required_checks_" + record[2]["status"])
++    verify_unchanged_context(scope, obj, spec)
++    require(file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
++    staged = path.with_name("." + uuid4().hex + ".blend")
++    guard_deadline(spec)
++    try:
++        result = bpy.ops.wm.save_as_mainfile(filepath=str(staged), copy=True, check_existing=False, relative_remap=False)
++        require(result == {"FINISHED"} and staged.is_file() and Path(bpy.data.filepath).resolve() == original,
++                "local_refine_native_copy_save_failed")
++        digest = file_hash(staged)
++        guard_deadline(spec)
++        # Publish the owned staged file without replacing an existing delivery.
++        # Keeping both paths on this volume makes the link atomic.
++        import os
++        os.link(staged, path)
++    finally:
++        staged.unlink(missing_ok=True)
++    result = {"status": "saved", "preview_ref": spec["preview_ref"], "review_ref": spec["review_ref"],
++              "operation_id": spec["operation_id"], "layer": KEY_NAME, "path": str(path),
++              "saved_sha256": digest, "bytes": path.stat().st_size,
++              "base_geometry_sha256": scope["original"].geometry(), "evaluated_geometry_sha256": scope["evaluated"],
++              "shape_key_coordinate_sha256": scope["write_digest"], "native_setter_reapplied_on_commit": False,
++              "reopen": "requires_independent_blender_readback"}
++    identity = result_identity(spec)
++    state["commits"][spec["operation_id"]] = (identity, result)
++    with receipt.open("x", encoding="utf8") as output:
++        json.dump({"identity": identity, "result": result}, output, ensure_ascii=False, separators=(",", ":"))
++    state["scope"] = None
++    return result
++
++
++def dispatch(spec, host=None):
++    """Handle a finite request from the fixed, armed normal BlenderMCP host."""
++    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "commit", "revert"},
++            "local_refine_operation_invalid")
++    guard_deadline(spec)
++    original, root = isolated_file(spec)
++    state = state_for()
++    op = spec["op"]
++    if op == "bind":
++        return start_scope(spec, host, state)
++    if op == "commit":
++        path, receipt, returned = prior_commit(state, spec, root)
++        if returned is not None:
++            return returned
++        return commit(state, spec, path, receipt, original)
++    scope, obj = bound_scope(state, spec)
++    handlers = {"preview": preview, "review": review, "revert": revert}
++    return handlers[op](spec, scope, obj)
+diff --git a/human_eye_plugin/local_refine_skill.md b/human_eye_plugin/local_refine_skill.md
+new file mode 100644
+index 000000000..528bf93cb
+--- /dev/null
++++ b/human_eye_plugin/local_refine_skill.md
+@@ -0,0 +1,8 @@
++# Local refinement in an editable copy
++
++Use the ordinary scene observation first. Request a clearer view when another surface hides the main skin or when the available facts cannot distinguish surface, shading and lighting. Keep shape when the observed issue is lighting alone.
++
++1. Call `human_eye_local_refine` with the editable `session_id`, `op=bind`, the complete current `region_ref`, `evidence_ref`, `layer=shape_key`, `goal=lift_dent` and the registered `protect` names.
++2. Preview `edit=lift_dent`, `direction=surface_outward` and `strength=light` with the returned `scope_ref`. Use `subtle` on the same scope to try a smaller change from the original shape.
++3. Review the returned `preview_ref`. Check the measured lift and its surroundings, the fixed features and the current view. Decide whether the expression looks right in the inspected pose.
++4. Revert the specific preview if the result should be dropped. To keep it, commit the exact `preview_ref` and passing `review_ref` with a stable `operation_id` and `delivery=save_copy_and_reopen`. After an interrupted response, reuse that same operation identity and arguments. Reopen the saved copy to verify the visible shape and editable key.
+diff --git a/pyproject.toml b/pyproject.toml
+index b253b5a83..5d4225d7c 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
+ 
+ [project]
+ name = "human-eye-spatial-plugin"
+-version = "9.7.2+m4activeobservationdesktopintegration001"
++version = "9.7.2+m6localrefine021"
+ description = "Human-Eye (人类之眼) 3D Foveated Spatial Intelligence, Low-Token MCP Scene Bridge & 6-DoF Closed-Loop Control Plugin for LLMs/VLMs"
+ readme = "README.md"
+ requires-python = ">=3.10"
+@@ -32,4 +32,4 @@ py-modules = [
+ ]
+ 
+ [tool.setuptools.package-data]
+-human_eye_plugin = ["plugin.json", "mcp_config.json"]
++human_eye_plugin = ["plugin.json", "mcp_config.json", "local_refine_skill.md"]
