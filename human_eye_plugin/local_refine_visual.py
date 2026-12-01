@@ -35,7 +35,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
             or config.keys() - {"size", "views", "first_view_set", "sides"}
-            or config.get("first_view_set", "detail") not in ("detail", "complete")
+            or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
         raise ValueError("local_refine_visual_registration_required")
@@ -285,14 +285,14 @@ def _crop(source, path, crop, size):
         bpy.data.images.remove(image)
 
 
-def _studio_png_pixels(source, size, crop, deadline_ns):
+def _rgb8_png_pixels(source, width, height, crop, deadline_ns):
     """Decode only the studio's RGB8 PNG, using file bytes and no live Blender IDs."""
     x0, y0, x1, y1 = crop
-    if not (0 <= x0 < x1 <= size <= 1440 and 0 <= y0 < y1 <= size):
+    if not (0 <= x0 < x1 <= width <= 1440 and 0 <= y0 < y1 <= height <= 1440):
         raise ValueError("local_refine_impact_png_crop_invalid")
     with Path(source).open("rb") as stream:
         data = stream.read(MAX_IMAGE_BYTES + 1)
-    header = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    header = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
     if len(data) > MAX_IMAGE_BYTES or not data.startswith(PNG + _chunk(b"IHDR", header)):
         raise ValueError("local_refine_impact_png_studio_format_required")
     offset, compressed, color = 33, bytearray(), []
@@ -312,8 +312,8 @@ def _studio_png_pixels(source, size, crop, deadline_ns):
         kind = None
     if kind != b"IEND" or not compressed or end != len(data) or length != 0:
         raise ValueError("local_refine_impact_png_chunks_invalid")
-    stride = 3 * size + 1
-    expected = stride * size
+    stride = 3 * width + 1
+    expected = stride * height
     decoder = zlib.decompressobj()
     raw = decoder.decompress(compressed, expected + 1)
     if len(raw) != expected or not decoder.eof or decoder.unused_data or decoder.unconsumed_tail:
@@ -349,6 +349,10 @@ def _studio_png_pixels(source, size, crop, deadline_ns):
             rows.append(bytes(row[3*x0:columns]))
         previous = row
     return rows, color
+
+
+def _studio_png_pixels(source, size, crop, deadline_ns):
+    return _rgb8_png_pixels(source, size, size, crop, deadline_ns)
 
 
 def _crop_studio_png(source, path, crop, size, deadline_ns):
@@ -591,7 +595,7 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
         raise ValueError("local_refine_visual_registration_changed")
     initial = preview_ref not in prepared["viewed"]
     view_set = _resolved_view_set(config, view_set, initial)
-    roles = PORTRAIT if view_set == "impact" else VIEW_SETS[view_set]
+    roles = _capture_roles(view_set)
     _, appearance, signal = context(source, obj, geometry_sha)
     if appearance != prepared["appearance"]:
         raise ValueError("local_refine_visual_appearance_changed_rebind_required")
@@ -619,12 +623,20 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
 def _resolved_view_set(config, choice, initial):
     view_set = choice if choice is not None else (config.get("first_view_set", "detail") if initial else "detail")
     if view_set not in VIEW_SETS:
-        if view_set != "impact":
+        if view_set not in {"impact", "visible_change"}:
             raise ValueError("local_refine_visual_view_set_invalid")
     return view_set
 
 
-def _impact_response(prepared, config, baseline, current, result, registration, deadline_ns):
+def _capture_roles(view_set):
+    if view_set == "impact":
+        return PORTRAIT
+    if view_set == "visible_change":
+        return DETAIL + PORTRAIT
+    return VIEW_SETS[view_set]
+
+
+def _impact_response(prepared, config, baseline, current, result, registration, deadline_ns, *, outside_only=False):
     from . import local_refine_impact as impact
     records = {"before": baseline, "preview": current}
     if baseline["camera"] != current["camera"] or registration is None:
@@ -645,13 +657,13 @@ def _impact_response(prepared, config, baseline, current, result, registration, 
             raise ValueError("local_refine_impact_native_geometry_pin_changed")
         digest = result["base_geometry_sha256" if name == "before" else "evaluated_geometry_sha256"]
         decoded[name] = impact.load_snapshot(path, digest)
-    key = _stamp([record["sha256"] for record in records.values()] + [x["impact_geometry"]["pin"] for x in records.values()])
+    key = _stamp([outside_only, [record["sha256"] for record in records.values()], [x["impact_geometry"]["pin"] for x in records.values()]])
     cached = prepared.setdefault("impact_cache", {}).get(key)
     reused = cached is not None
     if cached is None:
-        facts = impact.inspect(decoded["before"], decoded["preview"], config, registration, deadline_ns)
+        facts = impact.inspect(decoded["before"], decoded["preview"], config, registration, deadline_ns, prefer_outside=outside_only)
         plots = {}
-        if facts["status"] == "review_visible_region":
+        if facts["status"] == "review_visible_region" and (not outside_only or facts["window"]["outside_both_local_frames"]):
             folder = prepared["root"] / uuid4().hex
             folder.mkdir()
             crop = facts["window"]["crop_xyxy"]
@@ -688,6 +700,66 @@ def _impact_response(prepared, config, baseline, current, result, registration, 
     return result
 
 
+def _same_view_pixels(before, current, deadline_ns):
+    if (before["view"], before["camera"], before["width"], before["height"]) != (
+            current["view"], current["camera"], current["width"], current["height"]):
+        return False
+    # Both files were independently pinned before this comparison. Byte
+    # equality implies equal pixels and color interpretation.
+    if before["sha256"] == current["sha256"]:
+        return True
+    width, height = before["width"], before["height"]
+    crop = (0, 0, width, height)
+    old = _rgb8_png_pixels(before["path"], width, height, crop, deadline_ns)
+    new = _rgb8_png_pixels(current["path"], width, height, crop, deadline_ns)
+    return old == new
+
+
+def _visible_change(prepared, config, cache, result, registration, deadline_ns):
+    began = perf_counter_ns()
+    pairs = dict(zip(DETAIL + PORTRAIT, zip(result["images"][::2], result["images"][1::2], strict=True), strict=True))
+    equal = {role: _same_view_pixels(*pair, deadline_ns) for role, pair in pairs.items()}
+    result["images"] = []
+    _impact_response(prepared, config, prepared["baseline"]["portrait"], cache["portrait"],
+                     result, registration, deadline_ns, outside_only=True)
+    impact = result["impact"]
+    outside = bool(result["images"])
+    still = impact["status"] == "zero_source_displacement"
+    same_geometry = result["base_geometry_sha256"] == result["evaluated_geometry_sha256"]
+    full_studio_match = still and same_geometry and all(equal.values())
+    if outside:
+        classification = "outside_local_frames_witnessed"
+    elif full_studio_match:
+        classification = "same_in_registered_studio_views"
+    elif still:
+        classification = "appearance_or_geometry_comparison_unresolved"
+    elif impact["status"] == "review_visible_region":
+        classification = "source_motion_witnessed_in_local_frames"
+    else:
+        classification = "source_motion_or_visibility_unresolved"
+
+    # The source-backed outside window goes first. A full-frame original is
+    # useful when the supported statement is about the entire registered view.
+    shown = (*PORTRAIT, *DETAIL) if still else DETAIL
+    result["images"].extend(row for role in shown for row in pairs[role])
+    result["visible_change"] = {
+        "classification": classification,
+        "view_order": (["impact"] if outside else []) + list(shown),
+        "equal_pixels_and_color": equal,
+        "coalesced_views": [role for role in shown if equal[role]],
+        "same_registered_subject_geometry_digest": same_geometry,
+        "appearance_basis": "same_pinned_materials_and_fixed_studio_render",
+        "scope_limits": ["unregistered_views_and_hidden_surfaces_unresolved",
+                         "original_scene_lighting_and_other_appearance_conditions_unresolved",
+                         "source_motion_does_not_classify_visual_quality"],
+        "analysis_ns": perf_counter_ns() - began,
+    }
+    if outside and not impact["window"]["entire_component_projected_inside_crop_with_visible_centres"]:
+        result["visible_change"]["scope_limits"].append("outside_crop_contains_the_witnessed_portion_only")
+    return result
+
+
+
 def _response(prepared, config, cache, roles, preview_ref, view_set, initial, appearance, geometry_sha, signal,
               registration, deadline_ns):
     images = []
@@ -710,6 +782,8 @@ def _response(prepared, config, cache, roles, preview_ref, view_set, initial, ap
         result.update(status="impact_view", images=[])
         return _impact_response(prepared, config, prepared["baseline"]["portrait"], cache["portrait"],
                                 result, registration, deadline_ns)
+    if view_set == "visible_change":
+        return _visible_change(prepared, config, cache, result, registration, deadline_ns)
     return result
 
 
@@ -752,7 +826,7 @@ def archive_view(spec, state, source, obj, mesh, current_file):
         raise ValueError("local_refine_visual_saved_review_state_changed")
     initial = not prepared["viewed"]
     view_set = _resolved_view_set(config, spec.get("view_set"), initial)
-    roles = PORTRAIT if view_set == "impact" else VIEW_SETS[view_set]
+    roles = _capture_roles(view_set)
     workers = {}
     for name, key in (("before", "baseline"), ("preview", "preview")):
         cache = prepared[key]

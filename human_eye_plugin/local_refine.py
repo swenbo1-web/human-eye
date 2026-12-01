@@ -206,7 +206,17 @@ class LocalRefinement:
         view_set = args.get("view_set")
         if view_set is None:
             view_set = self.visual.get("first_view_set", "detail") if value["initial_view"] is True else "detail"
-        views = _VIEW_SETS[view_set]
+        coalesced = ()
+        if view_set == "visible_change":
+            summary = value["visible_change"]
+            views, coalesced = summary["view_order"], summary["coalesced_views"]
+            orders = (["front", "target_angle"], ["impact", "front", "target_angle"],
+                      ["portrait", "front", "target_angle"])
+            expected = [view for view in views if view != "impact" and summary["equal_pixels_and_color"][view] is True]
+            if views not in orders or coalesced != expected:
+                raise ValueError("local_refine_visible_change_roles_unverified")
+        else:
+            views = _VIEW_SETS[view_set]
         roles = [(view, state) for view in views for state in ("before", "preview")]
         if view_set == "impact" and rows == []:
             roles = []
@@ -225,12 +235,15 @@ class LocalRefinement:
         if view_set != "impact":
             hints["view_impact"] = {"op": "view_preview", "session_id": self.session_id,
                                     "preview_ref": value["preview_ref"], "view_set": "impact"}
+        if view_set == "visible_change":
+            for name in ("detail", "portrait", "complete"):
+                hints["view_" + name] = {**hints["view_impact"], "view_set": name}
         if rows:
             root = self.visual_root.resolve(strict=True)
             if root != self.visual_root or not root.is_dir():
                 raise ValueError("local_refine_visual_root_identity_changed")
         blocks, metadata = [], []
-        total_bytes = 0
+        total_bytes = omitted_bytes = 0
         for row in rows:
             source = _inside(row["path"], root)
             if not source.is_file() or source.suffix != ".png":
@@ -241,14 +254,32 @@ class LocalRefinement:
                     or len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
                     or unpack(">II", data[16:24]) != (row["width"], row["height"])):
                 raise ValueError("local_refine_visual_artifact_bytes_unverified")
-            total_bytes += len(data)
-            if total_bytes > _VIEW_TOTAL_LIMIT:
-                raise ValueError("local_refine_visual_comparison_payload_too_large")
             source_image = row["source_image"]
             public = {k: v for k, v in row.items() if k not in {"path", "source_image"}}
             public["native_full_render"] = {key: source_image[key] for key in ("sha256", "bytes", "width", "height")}
+            shared = row["view"] in coalesced
+            if shared:
+                binding = {key: public[key] for key in ("sha256", "bytes", "evaluated_geometry_sha256", "native_full_render")}
+                if row["state"] == "preview":
+                    first = metadata[-1]
+                    if (row["width"], row["height"]) != (first["width"], first["height"]):
+                        raise ValueError("local_refine_visible_change_shared_dimensions_unverified")
+                    first["state_bindings"]["preview"] = binding
+                    omitted_bytes += len(data)
+                    continue
+                public.update(state="shared", role=row["view"] + "_shared", states=["before", "preview"],
+                              state_bindings={"before": binding})
+                del public["evaluated_geometry_sha256"]
+            total_bytes += len(data)
+            if total_bytes > _VIEW_TOTAL_LIMIT:
+                raise ValueError("local_refine_visual_comparison_payload_too_large")
             metadata.append({**public, "content_index": len(blocks) + 1})
             blocks.append({"type":"image", "mimeType":"image/png", "data":b64encode(data).decode("ascii")})
+        if view_set == "visible_change":
+            value = {**value, "image_transmission": {
+                "delivered_png_bytes": total_bytes, "omitted_duplicate_png_bytes": omitted_bytes,
+                "delivered_blocks": len(blocks), "rendered_or_reused_view_roles": ["front", "target_angle", "portrait"],
+            }}
         return {**value, "images": metadata, "next_requests": hints}, blocks
 
     def _request(self, args, default_session):

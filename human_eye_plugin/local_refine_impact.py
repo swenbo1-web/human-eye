@@ -146,7 +146,7 @@ def crop_box(points, size):
     return [int(begin[0]), int(begin[1]), int(end[0]), int(end[1])]
 
 
-def inspect(previous, current, config, registration, deadline_ns):
+def inspect(previous, current, config, registration, deadline_ns, *, prefer_outside=False):
     if not matching_geometry(previous, current):
         return {"status": "unresolved", "reason": "independent_endpoints_not_same_native_mesh"}
     count = int(previous["subject_vertices"])
@@ -200,7 +200,14 @@ def inspect(previous, current, config, registration, deadline_ns):
         out = outside_local(np.concatenate([old[verts], new[verts]]), config)
         x, y = project(np.vstack([old[ids], new[ids]]), pose, size).mean(axis=0)
         priority = (bool(hard[ids].any()), bool((~allowed[ids]).any()), out, len(visible_rows), -int(visible_rows[0]))
+        footprint_complete = bool((projected[:, 0] >= crop[0]).all() and (projected[:, 0] < crop[2]).all()
+                                  and (projected[:, 1] >= crop[1]).all() and (projected[:, 1] < crop[3]).all()
+                                  and len(visible_rows) == len(component))
+        if prefer_outside:
+            priority = (out, footprint_complete, *priority)
         ranked.append((priority, {"source_triangle_count": len(component),
+                                  **({"entire_component_projected_inside_crop_with_visible_centres": footprint_complete}
+                                     if prefer_outside else {}),
                                   "witness_samples": [
                                       {"source_triangle": int(t), "source_polygon": int(previous["polygons"][t])}
                                       for t in visible_rows[:8]],
