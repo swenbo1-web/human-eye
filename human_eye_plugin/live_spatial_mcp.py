@@ -2754,6 +2754,9 @@ class LiveSpatialMCPServer:
         metadata = {'status': 'error', 'error': str(exc),
             'tool_outcome': 'unknown', 'automatic_retry': False,
             **self.request_error_fields(exc)}
+        from .local_refine import RefineArgumentsError
+        if isinstance(exc, RefineArgumentsError):
+            metadata.update(exc.to_error_fields())
         from .live_service import StateBindingError, RequestBudgetError
         if isinstance(exc, (StateBindingError, RequestBudgetError)):
             metadata.update(exc.to_error_fields())

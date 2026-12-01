@@ -24,6 +24,9 @@ from . import local_refine_visual as visual
 from .local_refine_dent import solve_dent
 from .local_refine_measure import compensate as compensate_target
 from .local_refine_measure import measure as measure_target
+from .local_refine_sparse import infer_sparse_targets
+from .local_refine_sparse_profile import propose as propose_sparse
+from .local_refine_sparse_profile import target_residuals
 
 
 STORE = "_human_eye_local_refine_v1"
@@ -343,8 +346,11 @@ def start_scope(spec, host, state):
     prior = state["scope"]
     require(prior is None or (prior["active"] is None and prior["session"] == spec["session_id"]),
             "local_refine_scope_in_use")
-    require(spec["layer"] == "shape_key" and spec["goal"] in ("lift_dent", "repair_dent", "repair_measured"),
+    require(spec["layer"] == "shape_key"
+            and spec["goal"] in ("lift_dent", "repair_dent", "repair_measured", "repair_sparse"),
             "local_refine_geometry_intent_on_registered_shape_key_required")
+    if spec["goal"] == "repair_sparse":
+        require(spec.get("measurement") is None, "local_refine_sparse_full_reference_not_permitted")
     current, _ = isolated_file(spec)
     require(file_hash(current) == spec["expected_input_sha256"], "local_refine_input_file_changed")
     proof, region = spec["registration"], spec["region_ref"]
@@ -366,6 +372,8 @@ def start_scope(spec, host, state):
              "hard": hard, "metres": metres, "radius": radius, "weights": weights, "edges": edges,
              "lengths": lengths, "review": None, "basis_owned": False, "key": None,
              "active_index_before": obj.active_shape_key_index}
+    if bound["goal"] == "repair_sparse":
+        bound.update(sparse_registration=proof, sparse_visual=spec.get("visual"))
     guard_deadline(spec)
     state["scope"] = bound
     return {"status": "bound", "scope_ref": bound["ref"], "region_ref": region, "object": obj.name,
@@ -420,6 +428,36 @@ def owned_key_live(scope, obj):
     return key
 
 
+def sparse_evidence(spec, scope, obj, live):
+    require(spec.get("measurement") is None, "local_refine_sparse_full_reference_not_permitted")
+    require(spec.get("preview_ref") == scope["active"], "local_refine_sparse_current_preview_reference_required")
+    guides = (spec.get("sparse_targets") or {}).get("guides", [])
+    target_id = spec.get("target_id")
+    guide = next((row for row in guides if row["target_id"] == target_id), None)
+    if guide is None:
+        return {"status": "insufficient_evidence",
+                "reason": "sparse_target_required" if target_id is None else "sparse_target_unknown",
+                "registered_target_ids": [row["target_id"] for row in guides], "projection_wall_ns": 0}
+    return infer_sparse_targets(scope, obj, guide, live_mesh=live, guard=lambda: guard_deadline(spec))
+
+
+def measure_sparse(spec, scope, obj):
+    require(spec["scope_ref"] == scope["ref"] and scope["goal"] == "repair_sparse",
+            "local_refine_preview_scope_or_intent_invalid")
+    live = verify_unchanged_context(scope, obj, spec)
+    original = scope["original"]
+    evidence = sparse_evidence(spec, scope, obj, live)
+    status = evidence["status"]
+    points = [row for row in evidence.get("points", ()) if "interval_mm" in row]
+    measured = target_residuals(points, original.world, live.world, scope["direction"], scope["metres"])
+    guard_deadline(spec)
+    return {"status": "measured" if status in {"qualified", "unchanged"} else status,
+            "scope_ref": scope["ref"], "preview_ref": scope["active"],
+            "base_geometry_sha256": original.geometry(), "evaluated_geometry_sha256": live.geometry(),
+            "measurement_basis": "distance_to_registered_design_target", "target_evidence": evidence,
+            "marked_target_measurement": measured, "wrote_shape_key": False}
+
+
 def preview(spec, scope, obj):
     if (limits := spec.get("trial_limits")) is not None:
         require(spec["strength"] in limits["strengths"], "local_refine_trial_strength_outside_authorized_limits")
@@ -429,7 +467,7 @@ def preview(spec, scope, obj):
             and spec.get("direction", "surface_outward") == "surface_outward"
             and spec["strength"] in STRENGTH_FRACTIONS,
             "local_refine_preview_scope_or_intent_invalid")
-    verify_unchanged_context(scope, obj, spec)
+    live = verify_unchanged_context(scope, obj, spec)
     if limits is not None:
         scope["bounded_trial_attempts"] = attempts + 1
     original = scope["original"]
@@ -446,6 +484,11 @@ def preview(spec, scope, obj):
                                             obj.name, obj.data.name, scope["keys"], original.geometry(),
                                             weights, scope["edges"], scope["lengths"], amount, MAX_SLOPE,
                                             POSITION_TOLERANCE_M)
+    elif spec["edit"] == "repair_sparse":
+        evidence = sparse_evidence(spec, scope, obj, live)
+        delta, estimate = propose_sparse(evidence, original.world, scope["direction"], weights,
+                                         scope["edges"], scope["lengths"], metres, amount, MAX_SLOPE,
+                                         POSITION_TOLERANCE_M)
     else:
         delta = weights[:, None] * scope["direction"] * (amount/metres)
     if estimate is not None:
@@ -504,12 +547,22 @@ def preview(spec, scope, obj):
                 and shadow.max() <= POSITION_TOLERANCE_M and np.array_equal(after.base, original.base)
                 and np.array_equal(after.authored, original.authored),
                 "local_refine_actual_evaluated_displacement_or_authored_source_failed")
-        if spec["edit"] == "repair_measured":
+        if spec["edit"] in {"repair_measured", "repair_sparse"}:
             actual_slope = float(np.max(np.linalg.norm(actual_delta[i]-actual_delta[j], axis=1) * metres
                                         / np.maximum(scope["lengths"], 1e-12)))
             require(actual_slope <= MAX_SLOPE and distance.max() <= amount,
                     "local_refine_measured_native_rounding_outside_actual_bound")
             estimate.update(actual_max_edge_gradient=actual_slope)
+        if spec["edit"] == "repair_sparse":
+            marked = target_residuals(evidence["points"], original.world, after.world,
+                                      scope["direction"], metres)
+            require(all(row["axial_change_mm"] <= max(0., row["interval_mm"][0]) + POSITION_TOLERANCE_M * 1000
+                        for row in marked)
+                    and distance.sum() <= amount * weights.sum(),
+                    "local_refine_sparse_actual_displacement_outside_target_or_dose")
+            estimate.update(actual_marked_target_measurement=marked,
+                            actual_total_displacement_mm=float(distance.sum() * 1000),
+                            actual_fixed_lift_match_mm=float(distance.sum() * 1000 / weights.sum()))
     except Exception:
         def rollback():
             if key is not None and old_key is None:
@@ -773,7 +826,8 @@ def measure_live(spec, host, original):
 
 def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
-    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview", "commit", "revert", "measure"},
+    require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",
+            "commit", "revert", "measure", "measure_sparse"},
             "local_refine_operation_invalid")
     guard_deadline(spec)
     original, root = isolated_file(spec)
@@ -792,5 +846,6 @@ def dispatch(spec, host=None):
             return returned
         return commit(state, spec, path, receipt, original)
     scope, obj = bound_scope(state, spec)
-    handlers = {"preview": preview, "review": review, "view_preview": view_preview, "revert": revert}
+    handlers = {"preview": preview, "review": review, "view_preview": view_preview, "revert": revert,
+                "measure_sparse": measure_sparse}
     return handlers[op](spec, scope, obj)

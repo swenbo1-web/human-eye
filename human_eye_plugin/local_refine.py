@@ -25,8 +25,10 @@ _FIELDS = {
     "view_preview": {"preview_ref"},
     "verify_delivery": {"operation_id"},
     "measure": set(),
+    "measure_sparse": {"scope_ref"},
 }
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
+                    "measure_sparse": {"target_id", "preview_ref"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
 _VIEW_LIMIT = 3 * 1024 * 1024
@@ -75,6 +77,45 @@ TOOL_SCHEMA = {
 }
 
 
+class RefineArgumentsError(ValueError):
+    """A rejected local request whose recovery steps need no geometry writes."""
+
+    def __init__(self, args, session, allowed_required, allowed_optional):
+        super().__init__("local_refine_operation_arguments_invalid")
+        op = args["op"]
+        self.fields = {"operation": op, "required_arguments": sorted(allowed_required),
+                       "optional_arguments": sorted(allowed_optional), "writes": 0}
+        def token_field(key):
+            value = args.get(key)
+            if type(value) is str and value.strip() and len(value.encode("utf8")) <= 256:
+                return value
+            return None
+
+        base = {"session_id": session}
+        draft, scope = token_field("preview_ref"), token_field("scope_ref")
+        follow = {}
+        # Keep any received draft identity. Native reads check whether it is still current.
+        if op == "view_preview" and draft and token_field("view_set") in (*_VIEW_SETS, None):
+            follow["view_draft"] = {**base, "op": op, "preview_ref": draft}
+            if token_field("view_set") is not None:
+                follow["view_draft"]["view_set"] = args["view_set"]
+        elif draft:
+            follow["review_draft"] = {**base, "op": "review", "preview_ref": draft}
+        elif scope:
+            read = "measure_sparse" if args.get("edit") == "repair_sparse" else "measure"
+            follow["measure_bound_original"] = {**base, "op": read, "scope_ref": scope}
+            if read == "measure_sparse" and (goal := token_field("target_id")):
+                follow["measure_bound_original"]["target_id"] = goal
+        if follow:
+            self.fields["next_requests"] = follow
+        self.fields["guidance"] = (
+            "Check the supplied draft reference before changing it. Only send the arguments for the chosen operation. "
+            "A reference from a different draft must be refreshed by the caller.")
+
+    def to_error_fields(self):
+        return self.fields
+
+
 def _inside(path, root):
     resolved = Path(path).resolve(strict=True)
     if not resolved.is_relative_to(root) or resolved == root:
@@ -86,7 +127,7 @@ class LocalRefinement:
     def __init__(self, service, settings):
         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
         if (not service.production_mode or type(settings) is not dict
-                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits"}):
+                or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits", "sparse_targets"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -132,6 +173,13 @@ class LocalRefinement:
                     or len(json.dumps(self.visual, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384):
                 raise ValueError("local_refine_trusted_registered_cameras_required")
             self.spec["visual"] = deepcopy(self.visual)
+        self.sparse_targets = settings.get("sparse_targets")
+        if "sparse_targets" in settings:
+            from .local_refine_sparse import validate_sparse_targets
+            if self.visual is None or "review_file" in settings or "measurement" in settings:
+                raise ValueError("local_refine_sparse_requires_separate_registered_edit_scope")
+            validate_sparse_targets(self.sparse_targets)
+            self.spec["sparse_targets"] = deepcopy(self.sparse_targets)
         self.review_file = settings.get("review_file")
         if "review_file" in settings:
             if (self.visual is None or type(self.review_file) is not dict
@@ -161,6 +209,21 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if self.sparse_targets is None:
+            schema["properties"]["op"]["enum"].remove("measure_sparse")
+        else:
+            for name in ("goal", "edit"):
+                schema["properties"][name]["enum"].append("repair_sparse")
+            guides = [{k: row[k] for k in ("target_id", "provenance")} for row in self.sparse_targets["guides"]]
+            schema["properties"]["target_id"] = {"type": "string", "description":
+                "Registered visual target for measure_sparse or repair_sparse. Available: " +
+                json.dumps(guides, ensure_ascii=False, separators=(",", ":"))}
+            tool["description"] += (
+                " For an authorized image goal, bind goal=repair_sparse. Call measure_sparse with scope_ref "
+                "and the registered target_id before preview. Only proceed when the evidence qualifies. Call preview "
+                "with edit=repair_sparse, strength and that target_id, plus the exact preview_ref if a draft is active. "
+                "Measure the same target against that preview_ref after editing. The result describes the supplied "
+                "visual goal. The guide alone cannot establish healthy anatomy.")
         if self.visual is None:
             schema["properties"]["op"]["enum"].remove("view_preview")
             del schema["properties"]["view_set"]
@@ -290,18 +353,28 @@ class LocalRefinement:
             raise ValueError("local_refine_saved_review_is_read_only")
         if self.review_file is not None and op in {"view_preview", "review"} and args.get("preview_ref") != "current":
             raise ValueError("local_refine_saved_review_use_preview_ref_current")
-        fields = set(args) - {"op", "session_id"}
-        if not _FIELDS[op] <= fields or fields - _FIELDS[op] - _OPTIONAL_FIELDS.get(op, set()):
-            raise ValueError("local_refine_operation_arguments_invalid")
         if args.get("session_id", default_session) != self.session_id:
             raise ValueError("local_refine_session_is_not_editable")
+        if op == "measure_sparse" and self.sparse_targets is None:
+            raise ValueError("local_refine_sparse_targets_not_configured")
+        fields = set(args) - {"op", "session_id"}
+        required, optional = _FIELDS[op], _OPTIONAL_FIELDS.get(op, set())
+        sparse_preview = (op == "preview" and args.get("edit") == "repair_sparse"
+                          and self.sparse_targets is not None)
+        if sparse_preview:
+            optional = {"target_id", "preview_ref"}
+        if not required <= fields or fields - required - optional:
+            if op in {"preview", "view_preview"}:
+                raise RefineArgumentsError(args, self.session_id, required, optional)
+            raise ValueError("local_refine_operation_arguments_invalid")
         for key in fields - {"region_ref", "protect"}:
             val = args[key]
             if type(val) is not str or not val.strip() or len(val.encode("utf8")) > 256:
                 raise ValueError("local_refine_" + key + "_invalid")
+        intents = _EDIT_INTENTS + (("repair_sparse",) if self.sparse_targets is not None else ())
         if op == "bind":
             protect = args["protect"]
-            if (args["layer"] != "shape_key" or args["goal"] not in _EDIT_INTENTS
+            if (args["layer"] != "shape_key" or args["goal"] not in intents
                     or type(protect) is not list or not protect
                     or any(type(name) is not str or len(name) > 80 for name in protect)
                     or len(set(protect)) != len(protect)):
@@ -326,7 +399,7 @@ class LocalRefinement:
                 raise ValueError("local_refine_measurement_saved_operation_summary_unavailable")
         elif op == "preview":
             direction = args.get("direction")
-            if (args["edit"] not in _EDIT_INTENTS or direction not in (None, "surface_outward")
+            if (args["edit"] not in intents or direction not in (None, "surface_outward")
                     or (args["edit"] == "lift_dent" and direction is None)
                     or args["strength"] not in ("subtle", "light", "moderate")):
                 raise ValueError("local_refine_preview_intent_direction_or_strength_unsupported")
