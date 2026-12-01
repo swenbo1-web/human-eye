@@ -22,7 +22,7 @@ import numpy as np
 from .agent_hooks import _atomic_write, _path, _read_object, _state_lock, StateLockTimeoutError
 from .auto_router import _validated_scene, _ValidatedObservation, _trace_span, _trace_annotate as annotate
 from .host_runtime import GuardedHostRuntime, _bound_goal, _goal_fields, _capability_rejection
-from .scene_rendering import render_scene_canvas
+from .scene_rendering import RenderWorkLimitError, render_scene_canvas
 from .runtime_identity import IMPLEMENTATION_REVISION, runtime_identity, validate_expected_identity, check_source_drift, check_task_source
 from .telemetry import best_effort_trace, current_trace, set_image_request, record_image_artifact
 from .result_contract import scoped_result
@@ -40,6 +40,46 @@ _REQUEST_BUDGET = ContextVar('human_eye_live_request_budget', default=None)
 _STATE_WRITE_BUFFER_LIMIT = 512 * 1024
 _STATE_COMPARE_STREAM_CHUNKS = 2048
 _REQUEST_BUDGET_SCOPE = 'cooperative_service_entry_through_mcp_prewrite_checkpoints'
+
+# An optional visual adjunct can be unavailable without suppressing the
+# original analysis. Unexpected host, renderer and deadline errors still fail.
+_NATIVE_FIRST_LOOK_REFUSALS = frozenset({
+    'native_first_look_scene_changed',
+    'native_appearance_canvas_budget',
+    'native_appearance_display_unproved',
+    'native_appearance_evaluated_visibility_unsupported',
+    'native_appearance_geometry_budget',
+    'native_appearance_image_pipeline_unsupported',
+    'native_appearance_material_output_unsupported',
+    'native_appearance_material_surface_unsupported',
+    'native_appearance_material_unsupported',
+    'native_appearance_non_mesh_render_source_unsupported',
+    'native_appearance_opacity_unproved',
+    'native_appearance_orthographic_rgb_camera_required',
+    'native_appearance_render_configuration_unsupported',
+    'native_appearance_render_display_disagrees',
+    'native_appearance_scene_changed_during_render',
+    'native_appearance_single_sided_material_unsupported',
+    'native_appearance_single_view_layer_required',
+    'native_appearance_versioned_source_required',
+    'native_appearance_volume_or_displacement_unsupported',
+    'native_appearance_world_volume_unsupported',
+})
+
+
+def _same_first_look_source(expected, reply, current):
+    from .read_context import capture_key
+
+    start = capture_key(expected)
+    before = capture_key({'capture_state': reply['capture_state_before']})
+    after = capture_key(current)
+    # The stock render can advance the resident revision as Blender updates
+    # its depsgraph. The raw ordered meshes, display and document stay exact.
+    return (start is not None and before is not None and after is not None
+        and start[:2] == before[:2] == after[:2]
+        and start[3] == before[3] == after[3] and start[2] <= before[2] <= after[2]
+        and expected.keys() == current.keys()
+        and all(value == current[key] for key, value in expected.items() if key != 'capture_state'))
 
 _DIAGNOSTIC_MANIFEST_LIMIT = 64
 _DIAGNOSTIC_MANIFEST_BYTES = 256 * 1024
@@ -219,7 +259,8 @@ def _request(operation):
                     route = result.get('routing') or {}
                     record_image_artifact('service_result', image_present=(route.get('image') is not None
                         or bool(route.get('images'))
-                        or result.get('result_kind') in ('active_observation', 'source_region') and bool(result.get('frames'))))
+                        or result.get('result_kind') in ('active_observation', 'source_region') and bool(result.get('frames'))
+                        or result.get('_native_first_look') is not None))
                     for key in ('observation_id', 'scene_revision', 'cache_hit',
                                 'measurement_cache_hit', 'engine_invoked', 'requires_reobserve'):
                         if key in route:
@@ -1012,6 +1053,7 @@ class LiveSpatialService:
             scene_fingerprint=fingerprint, object_ids=[mesh.object_id for mesh in meshes[:8]])
         facts['scene_capabilities'] = capabilities
         picture = None
+        render_work_limited = False
         try:
             if not include_image:
                 raise ValueError("image_not_requested_by_text_only_host")
@@ -1026,6 +1068,7 @@ class LiveSpatialService:
                            "data": base64.b64encode(stream.getvalue()).decode("ascii")}
             facts["canvas"] = visual_metadata
         except ValueError as exc:
+            render_work_limited = isinstance(exc, RenderWorkLimitError)
             facts["canvas"] = {"omitted": "text_only_host_delivery" if not include_image
                                else "rendering_resource_or_numeric_limit", "detail": str(exc)}
         return {"schema_version": "1.0", "event": "before_model", "session_id": session_id,
@@ -1035,7 +1078,7 @@ class LiveSpatialService:
                 "allow_action": None, "measurement_valid": None, "axes_valid": None,
                 "context_text": json.dumps(facts, ensure_ascii=True), "image": picture,
                 'scene_capabilities': capabilities,
-                "requires_reobserve": True, "execution_scope": "scene_overview_only"}
+                "requires_reobserve": True, "execution_scope": "scene_overview_only"}, render_work_limited
 
     @_request('observe')
     def observe(self, session_id, task_instruction="", focal_id=None, reference_id=None, *, include_image=True,
@@ -1046,6 +1089,10 @@ class LiveSpatialService:
             raise ValueError("task_instruction must be text")
         if type(include_image) is not bool:
             raise ValueError("include_image must be boolean")
+        ordinary_first_look = (include_image and not task_instruction and query is None
+            and focal_id is None and reference_id is None and goal is None
+            and task_context is None and scene_delta is None
+            and not self.config.get('focal_name') and not self.config.get('reference_name'))
         query = validate_query(query)
         if query['mode'] == 'native_appearance':
             if (not include_image or task_instruction or focal_id is not None or reference_id is not None
@@ -1153,6 +1200,7 @@ class LiveSpatialService:
             goal = _bound_goal(goal, focal_id, reference_id)
             visual_delivery, native_caps = self._native_visual_policy(query,include_image,focal_id,reference_id)
             projection_requested=include_image and native_caps is None
+            render_work_limited = False
             if focal_id and reference_id:
                 prepared = runtime._before_model_on_captured_scene(scene=scene,
                     session_id=session_id, task_instruction=task_instruction,
@@ -1176,7 +1224,8 @@ class LiveSpatialService:
                     routing['context_text'] = json.dumps(facts, ensure_ascii=True, allow_nan=False)
             else:
                 observation_capture = None
-                routing = self._overview(scene, meshes, fingerprint, session_id, projection_requested)
+                routing, render_work_limited = self._overview(
+                    scene, meshes, fingerprint, session_id, projection_requested)
                 facts = json.loads(routing['context_text'])
                 facts['scene_memory'] = runtime.router.scene_cache.record_scene(scene)
                 facts['attention'] = {'decision': 'hold', 'reason_codes': ['contact_pair_not_established']}
@@ -1288,6 +1337,18 @@ class LiveSpatialService:
                             'execution_authority': False}
         self.record_event("observe", session_id=session_id, status=status,
             scene_revision=routing["scene_revision"], engine_invoked=routing["engine_invoked"])
+        if ordinary_first_look and routing.get('image') is None and not routing.get('images'):
+            work = routing.get('geometry_work_budget', {})
+            reason = None
+            if status == 'overview' and render_work_limited:
+                reason = 'overview_render_work_limit'
+            elif (status == 'blocked' and routing.get('reason_codes') == ['geometry_resource_limit']
+                    and work.get('within_budget') is False and work.get('purpose') == 'mesh_validation'):
+                reason = 'geometry_resource_limit'
+            if reason is not None:
+                native = self._try_native_first_look(session_id, captured)
+                if native is not None:
+                    result['_native_first_look'] = {**native, 'reason': reason}
         return result
 
     @_request('arm_twist_observe')
@@ -1695,7 +1756,29 @@ class LiveSpatialService:
         duration = min(30., getattr(self.host, 'timeout_s', 30.))
         return time.perf_counter_ns() + int(min(duration, remaining if remaining is not None else duration) * 1e9)
 
-    def _observe_native_appearance(self, session_id):
+    def _try_native_first_look(self, session_id, expected_capture):
+        from .blender_process import HostRemoteError
+        from .read_context import capture_key
+
+        if (capture_key(expected_capture) is None
+                or not callable(getattr(self.host, 'render_native_appearance', None))
+                or not callable(getattr(self.host, 'pick_native_appearance', None))):
+            return None
+        try:
+            native = self._observe_native_appearance(session_id, expected_capture=expected_capture)
+        except (ValueError, HostRemoteError) as exc:
+            reason = str(exc)
+            if isinstance(exc, HostRemoteError):
+                if exc.error['type'] != 'ValueError' or exc.error['mutation_uncertain'] is not False:
+                    raise
+                reason = exc.error['message']
+            if reason not in _NATIVE_FIRST_LOOK_REFUSALS:
+                raise
+            self.record_event('native_first_look_refused', session_id=session_id, reason=reason)
+            return None
+        return native if native.get('status') == 'complete' else None
+
+    def _observe_native_appearance(self, session_id, *, expected_capture=None):
         from .active_observation_host import source_binding
         from .registered_frame_pick import prepare_native_appearance
 
@@ -1717,6 +1800,8 @@ class LiveSpatialService:
             with span('host.capture', kind='host'):
                 capture = self.host.capture_scene()
             self._check_request_budget('after_native_appearance_capture')
+            if expected_capture is not None and not _same_first_look_source(expected_capture, reply, capture):
+                raise ValueError('native_first_look_scene_changed')
             binding = source_binding(capture)
             directory = self.state_path.with_name(self.state_path.name + '.active_observation')
             card, frame = prepare_native_appearance(reply, capture, binding, directory)

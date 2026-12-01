@@ -281,7 +281,9 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "object-table references, original distance_m and derived distance_mm. Explicit full returns detailed current "
             "evidence with witnesses. Combine observations using their scene/source binding."
             " For finite active observation use {\"query\":{\"mode\":\"active_observation\"},\"include_image\":true}; add query.objects=[{\"name\":\"Target\"}] for one visual target with scene occluders. Returns brief source-bound region locations, owned-pixel anchors and remaining unknowns with up to six 512px native PNGs. Optional query.task_query supplies one ordered task query over whole objects. Its task_result, requested values, witnesses and source bindings appear in both brief and full. Explicit response_detail=full includes diagnostics."
-            " Use query={mode:native_appearance} for a registered opaque scene-camera Blender original when the current host can prove its geometry, camera and display. "
+            " A plain image observation that reaches a supported geometry work limit may deliver native_first_look "
+            "and a registered original without changing its analytical status or action eligibility. "
+            "Use query={mode:native_appearance} for a registered opaque scene-camera Blender original when the current host can prove its geometry, camera and display. "
             " Originals carrying a registered_frame_pick entry can be inspected with "
             "query={mode:registered_frame_pick,frame:<entry.frame>,pixel:{row,column,width,height}}. "
             "Use zero-based row and column in the original PNG with the issued width and height. "
@@ -2663,7 +2665,9 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                          surface_scan_display_error=type(error).__name__)
         record_image_artifact('mcp_content', native_block_count=0)
         return {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
-    metadata = copy.deepcopy(value)
+    native_first_look = value.get('_native_first_look')
+    metadata = copy.deepcopy({key: item for key, item in value.items() if key != '_native_first_look'}
+                             if native_first_look is not None else value)
     _project_capability_aliases(metadata)
     _project_support_plane_discovery_aliases(metadata)
     routing = metadata.get("routing")
@@ -2731,6 +2735,20 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
         except Exception:
             # Encoding can only fall back to the unchanged complete payload.
             pass
+    if native_first_look is not None:
+        if content:
+            raise ValueError('First-look evidence requires an empty original image packet')
+        image_result = _active_observation_content(native_first_look, is_error=False,
+            audit={} if active_delivery_audit is None else active_delivery_audit,
+            frame_pick_offer=frame_pick_offer)
+        visual = json.loads(image_result['content'][0]['text'])
+        # Keep the point-check token near the start of the public text. The
+        # MCP call delivered evidence even if the analytical route was blocked.
+        text = json.dumps({'registered_frame_pick': visual.pop('registered_frame_pick'),
+            'native_first_look': {'reason': native_first_look['reason'], **visual},
+            **json.loads(text)}, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+        content.extend(image_result['content'][1:])
+        is_error = False
     content.insert(0, {"type": "text", "text": text})
     if metadata.get('result_kind') in ('structure_task','surface_task') and 'task_budget' in metadata:
         budget=metadata['task_budget']
@@ -2931,7 +2949,8 @@ class LiveSpatialMCPServer:
                 and args.get('include_image', True) is True and _complete_source_measurement(value))
             if (region_task_evidence or source_region_measurement_evidence) and response_detail == 'full':
                 response_detail = 'brief'
-            delivery_audit = {} if kind in ('active_observation', 'source_region') else None
+            first_look = value.get('_native_first_look')
+            delivery_audit = {} if kind in ('active_observation', 'source_region') or first_look is not None else None
             image_root, target_image_root = None, None
             if delivery_audit is not None:
                 state_path = getattr(self.service, 'state_path', None)
@@ -2943,7 +2962,8 @@ class LiveSpatialMCPServer:
                               'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
             frame_pick_offer = None
-            if value.get('_registered_pick_source') is not None and callable(register_frames):
+            registered_value = value if first_look is None else first_look
+            if registered_value.get('_registered_pick_source') is not None and callable(register_frames):
                 state_path = self.service.state_path
                 suffix = '.source_region' if kind == 'source_region' else '.active_observation'
                 root = state_path.with_name(state_path.name + suffix)
@@ -2980,8 +3000,9 @@ class LiveSpatialMCPServer:
                     recorder('source_region_mcp_content' if value.get('result_kind') == 'source_region'
                         else 'active_observation_mcp_content', session_id=session_id,
                         image_delivery=delivery_audit)
-        if value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory',
-                                        'active_observation', 'source_region', 'registered_frame_pick'):
+        if value.get('_native_first_look') is not None or value.get('result_kind') in (
+                'task_query', 'surface_nearest', 'surface_scan', 'scene_directory',
+                'active_observation', 'source_region', 'registered_frame_pick'):
             self.service._check_request_budget('before_task_publication')
         if frame_pick_cards:
             register_frames(frame_pick_cards)
