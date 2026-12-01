@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在同一模型、相同首笔和权限下，让模型看见实际形变和邻域核验结果，能否帮助它决定保留、减弱或撤回，并交出用户更愿保留的成品？"
+    "next_research_question": "在同一已确认皮肤区域内，插件根据局部形状计算的修复候选，能否比固定笔触调力度更接近目标，并保住睑缘和正常皮肤？"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
@@ -48,7 +48,8 @@
     "candidate_deployed": false,
     "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "user_appearance_judgment": "not_recorded_for_this_stroke",
+    "user_appearance_judgment": "还行，但是眼周的皮肤没有完全修复",
+    "user_decision_to_keep": null,
     "model_comparison": "proposed_not_started"
   },
   "prior_plugin_local_refine_entry_021": {
@@ -1000,7 +1001,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "021-R1 engineering review complete on one Fengchi pose. The ordinary client received verified pre-save comparison images and recovered the verified saved-copy result after disconnect. A separate reviewer reopened the actual editable delivery. Desktop 006 remains active. Model comparisons and appearance judgments are pending.",
+  "last_observed_status": "User reviewed the 021-R1 Fengchi file. Appearance was acceptable but the eye-area skin repair was incomplete. Residual location, cause and final retention remain unscored. The next engineering question is a reusable repair method executed by the plugin.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {

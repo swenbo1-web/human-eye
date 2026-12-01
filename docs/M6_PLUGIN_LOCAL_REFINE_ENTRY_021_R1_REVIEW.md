@@ -17,3 +17,7 @@
 单次工程流程从准备到收尾 33.54 秒。首次准备修前图 4.74 秒，每档首次取两视角对照约 3.74 秒，重复看图 0.44–0.52 秒。重复读取省掉渲染，每次仍传约 0.81 MB 的局部图片。提交写盘 0.35 秒，首次独立重开核验 1.21 秒。六次取图累计传送 PNG 7,613,104 字节，含一次按需全脸。以上为真实工程请求用时，模型试用会话为零。
 
 候选具备开展真实模型对照的工程条件。下一项决策依据应是同一模型面对相同首笔时，反馈能否帮助它保留、减弱或撤回，能否交出经独立重开且用户愿意保留的成品。本轮独立核验了 1,042 份原件、11 个提交文件，以及候选源码和按补丁复现的源码各 158 个文件。首次同进程取景触发保护的失败记录已保留。[复算程序](../verification/m6_plugin_local_refine_entry_021_r1_review/recheck_r1.py) · [实施报告](D:/CodexStorage/worktrees/m6-model-selection/hefe/verification/m6_plugin_local_refine_entry_021_r1/REPORT.md) · [原件清单](D:/HumanEye/runs/M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1/RAW_INVENTORY.json)
+
+## 用户看过文件后的反馈
+
+用户评价选存的轻微档为“还行，但是眼周的皮肤没有完全修复”。记录为外观仍有残留。具体残留位置、成因及最终保留意愿没有单独判定。原客户端第 7 条和第 22 条回复分别核验较强试笔与选稿，两档均通过当时的接触及保护检查，实际各动同一组 59 点，最大位移分别为 0.55135 和 0.24811 毫米。此项核对说明工具的力度范围，无法给出理想皮肤形状。用户要求优先把修复算法做在插件内部，后续先验证插件自身能否生成更合适的笔形。[真正发出的工具请求](D:/HumanEye/runs/M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1/runtime/primary_002/ordinary/TX.jsonl) · [插件计算位移的位置](D:/HumanEye/runs/M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1/candidate/src/human_eye_plugin/local_refine_native.py:407)
