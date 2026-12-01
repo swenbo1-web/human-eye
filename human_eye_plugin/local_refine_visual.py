@@ -26,7 +26,8 @@ import numpy as np
 
 DETAIL = ("front", "target_angle")
 PORTRAIT = ("portrait",)
-VIEW_SETS = {"detail": DETAIL, "portrait": PORTRAIT, "complete": DETAIL + PORTRAIT}
+CLOSEUP = ("closeup",)
+VIEW_SETS = {"detail": DETAIL, "portrait": PORTRAIT, "complete": DETAIL + PORTRAIT, "closeup": CLOSEUP}
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 NO_GEOMETRY = {"CAMERA", "LIGHT", "EMPTY", "ARMATURE", "LATTICE", "LIGHT_PROBE", "SPEAKER"}
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -34,7 +35,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
-            or config.keys() - {"size", "views", "first_view_set", "sides"}
+            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup"}
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
@@ -65,7 +66,42 @@ def validate(config):
               or not 0 <= crop[0] < crop[2] <= size or not 0 <= crop[1] < crop[3] <= size
               or not 64 <= crop[2]-crop[0] <= size or not 64 <= crop[3]-crop[1] <= size):
             raise ValueError("local_refine_visual_crop_invalid")
+    if "closeup" in config:
+        _validate_closeup(config["closeup"], config["views"]["target_angle"]["scale"])
     return config
+
+
+def _validate_closeup(closeup, original_scale):
+    keys = {"center_triangle", "target", "scale", "markers", "outward"}
+    if type(closeup) is not dict or closeup.keys() != keys:
+        raise ValueError("local_refine_closeup_registration_invalid")
+
+    def point(value):
+        return (type(value) is list and len(value) == 3
+                and all(type(v) in (int, float) and math.isfinite(v) and abs(v) <= 1000 for v in value))
+
+    def index(value):
+        return type(value) is int and value >= 0
+
+    scale = closeup["scale"]
+    markers = closeup["markers"]
+    if (not index(closeup["center_triangle"]) or not point(closeup["target"])
+            or not point(closeup["outward"]) or np.linalg.norm(closeup["outward"]) <= 1e-8
+            or type(scale) not in (int, float) or not .001 <= scale < original_scale
+            or type(markers) is not list or not 1 <= len(markers) <= 2):
+        raise ValueError("local_refine_closeup_registration_invalid")
+    fields = {"triangle", "polygon", "vertices", "corner_loops", "barycentric"}
+    for row in markers:
+        if (type(row) is not dict or row.keys() != fields
+                or not index(row["triangle"]) or not index(row["polygon"])
+                or any(type(row[key]) is not list or len(row[key]) != 3
+                       or not all(index(v) for v in row[key]) for key in ("vertices", "corner_loops"))
+                or not point(row["barycentric"]) or min(row["barycentric"]) <= 0
+                or abs(sum(row["barycentric"])-1) > 1e-6):
+            raise ValueError("local_refine_closeup_marker_invalid")
+    ids = {row["triangle"] for row in markers}
+    if len(ids) != len(markers) or closeup["center_triangle"] not in ids:
+        raise ValueError("local_refine_closeup_marker_invalid")
 
 
 def _stamp(appearance):
@@ -74,7 +110,8 @@ def _stamp(appearance):
 
 
 def _camera_signature(config):
-    return _stamp({key: value for key, value in config.items() if key != "first_view_set"})
+    # The optical view is an observational supplement to the original registration.
+    return _stamp({key: value for key, value in config.items() if key not in {"first_view_set", "closeup"}})
 
 
 def _packed_image(image):
@@ -391,7 +428,11 @@ def _render(config, source, meshes, folder, roles, guard):
     with _studio(config, source, meshes) as (scene, camera):
         for role in roles:
             guard()
-            pose = config["views"][role]
+            pose = config["views"].get(role)
+            if role == "closeup":
+                closeup = config["closeup"]
+                pose = {**config["views"]["target_angle"], "target": closeup["target"],
+                        "scale": closeup["scale"], "crop": None}
             camera_receipt = _set_camera(scene, camera, pose, config["size"])
             full = folder / (role + "_full.png")
             scene.render.filepath = str(full)
@@ -517,6 +558,53 @@ def _visual_root(directory):
 
 
 
+def _mark_closeup(source, obj, mesh, meshes, config, frame, sparse, guard):
+    """Project unchanged native marker identities in the close-up actually rendered."""
+    closeup = config["closeup"]
+    camera = frame["camera"]
+    original = sparse.camera_receipts(config)["target_angle"]
+    if not np.array_equal(np.asarray(camera["world_camera"])[:3, :3],
+                          np.asarray(original["world_camera"])[:3, :3]):
+        raise ValueError("local_refine_closeup_view_direction_changed")
+    metres = float(source.unit_settings.scale_length)
+    if not math.isfinite(metres) or metres <= 0:
+        raise ValueError("local_refine_closeup_units_invalid")
+    span_mm = float(np.float32(camera["scale"]))*metres*1000
+    outward = np.asarray(closeup["outward"], dtype=np.float64)
+    outward /= np.linalg.norm(outward)
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    view_layer = bpy.context.view_layer
+    visible = {item for item in source.objects if item.type not in NO_GEOMETRY
+               and item.visible_get(view_layer=view_layer)}
+    rays_qualified = visible == set(meshes) and not any(
+        item.is_instance and item.object.type not in NO_GEOMETRY for item in depsgraph.object_instances)
+    marks = []
+    world = mesh.world
+    for row in closeup["markers"]:
+        guard()
+        index = row["triangle"]
+        if (index >= len(mesh.faces) or mesh.faces[index].tolist() != row["vertices"]
+                or mesh.loops[index].tolist() != row["corner_loops"]
+                or int(mesh.polygons[index]) != row["polygon"]):
+            raise ValueError("local_refine_closeup_source_triangle_changed")
+        point = np.asarray(row["barycentric"]) @ world[mesh.faces[index]]
+        _, full_xy = sparse.project_pixel(camera, point)
+        _, angle_xy = sparse.project_pixel(original, point)
+        if not all(0 <= v < size for v, size in zip(full_xy, camera["full_resolution"], strict=True)):
+            ray = "marker_outside_frame"
+        elif not rays_qualified:
+            ray = "native_visibility_unqualified"
+        elif sparse._visibility(source, depsgraph, obj, camera, point, outward, row["polygon"], metres*1000):
+            ray = "same_open_triangle"
+        else:
+            ray = "occluded_or_unresolved"
+        marks.append({**row, "full_xy": full_xy, "original_angle_full_xy": angle_xy,
+                      "point_world": point.tolist(), "native_source_ray": ray})
+    frame["closeup_marker_sampling"] = {"marks": marks, "optical_span_mm": span_mm,
+        "sampling_px_per_mm": [size/span_mm for size in camera["full_resolution"]]}
+    return frame
+
+
 def _worker(request_path):
     """Independent Blender main thread. Load the copy and recheck source state."""
     import importlib
@@ -532,7 +620,8 @@ def _worker(request_path):
         raise ValueError("local_refine_visual_independent_snapshot_mismatch")
     config = validate(job["config"])
     roles = tuple(job["roles"])
-    if not roles or len(set(roles)) != len(roles) or not set(roles) <= set(DETAIL + PORTRAIT):
+    available = DETAIL + PORTRAIT + (CLOSEUP if "closeup" in config else ())
+    if not roles or len(set(roles)) != len(roles) or not set(roles) <= set(available):
         raise ValueError("local_refine_visual_view_set_invalid")
     package = types.ModuleType("_local_refine_visual_worker")
     package.__path__ = [str(Path(__file__).resolve(strict=True).parent)]
@@ -560,6 +649,9 @@ def _worker(request_path):
             raise ValueError("local_refine_visual_background_deadline")
 
     frames = _render(config, source, meshes, folder, roles, guard)
+    if "closeup" in roles:
+        sparse = importlib.import_module(package.__name__ + ".local_refine_sparse")
+        _mark_closeup(source, obj, mesh, meshes, config, frames["closeup"], sparse, guard)
     if "portrait" in roles:
         impact = importlib.import_module(package.__name__ + ".local_refine_impact")
         sidecar = impact.snapshot(mesh, meshes, obj, folder)
@@ -586,15 +678,20 @@ def prepare(config, source, obj, scope, directory, geometry_sha, deadline_ns):
     before.mkdir()
     actual, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, before,
                                      DETAIL + PORTRAIT, deadline_ns)
+    closeup_state = ({"closeup_signature": _stamp(config["closeup"]),
+                     "original_snapshot": _file_pin(before / "render_snapshot.blend")} if "closeup" in config else {})
+    if closeup_state and closeup_state["original_snapshot"]["sha256"] != worker["snapshot_sha256"]:
+        raise ValueError("local_refine_visual_independent_snapshot_mismatch")
     return {"config": config, "signature": _camera_signature(config), "appearance": appearance, "scope": scope,
-            "root": owned, "baseline": actual, "base_geometry": geometry_sha,
+            "root": owned, "baseline": actual, "base_geometry": geometry_sha, **closeup_state,
             "baseline_signal": signal, "baseline_wall_ns": perf_counter_ns() - begin,
             "baseline_worker": worker, "preview_cache": {}, "viewed": set()}
 
 
 def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_set, deadline_ns, *, registration=None):
     begin = perf_counter_ns()
-    if _camera_signature(config) != prepared["signature"]:
+    closeup_signature = _stamp(config["closeup"]) if "closeup" in config else None
+    if _camera_signature(config) != prepared["signature"] or closeup_signature != prepared.get("closeup_signature"):
         raise ValueError("local_refine_visual_registration_changed")
     initial = preview_ref not in prepared["viewed"]
     view_set = _resolved_view_set(config, view_set, initial)
@@ -602,6 +699,19 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
     _, appearance, signal = context(source, obj, geometry_sha)
     if appearance != prepared["appearance"]:
         raise ValueError("local_refine_visual_appearance_changed_rebind_required")
+    before_work = {}
+    if "closeup" in roles and "closeup" not in prepared["baseline"]:
+        folder = prepared["root"] / uuid4().hex
+        folder.mkdir()
+        original = prepared["root"] / "before" / "render_snapshot.blend"
+        facts, original_worker = _independent_render(config, original, prepared["original_snapshot"],
+            obj.name, prepared["base_geometry"], appearance, folder, CLOSEUP, deadline_ns)
+        prepared["baseline"].update(facts["frames"])
+        before_frame = facts["frames"]["closeup"]
+        before_work = {"baseline_closeup_worker": original_worker,
+                       "new_baseline_closeup_render_ns": before_frame["render_ns"],
+                       "new_baseline_closeup_pack_ns": before_frame["crop_ns"]}
+
     cache = prepared["preview_cache"].setdefault(signal, {})
     missing = [role for role in roles if role not in cache]
     worker = None
@@ -615,8 +725,10 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
                        geometry_sha, signal, registration, deadline_ns)
     prepared["viewed"].add(preview_ref)
     new = len(missing)
-    result["work"] = {"baseline_renders_this_request": 0, "preview_renders_this_request": new,
-                      "image_reuses": 2 * len(roles) - new, "wall_ns": perf_counter_ns() - begin,
+    before_count = int(bool(before_work))
+    result["work"] = {"baseline_renders_this_request": before_count, "preview_renders_this_request": new,
+                      "image_reuses": 2 * len(roles) - new - before_count, "wall_ns": perf_counter_ns() - begin,
+                      **before_work,
                       "baseline_first_capture_ns": prepared["baseline_wall_ns"], "baseline_first_renders": 3,
                       "new_preview_render_ns": sum(cache[role]["render_ns"] for role in missing),
                       "new_preview_crop_ns": sum(cache[role]["crop_ns"] for role in missing), "worker": worker}
@@ -625,6 +737,8 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
 
 def _resolved_view_set(config, choice, initial):
     view_set = choice if choice is not None else (config.get("first_view_set", "detail") if initial else "detail")
+    if view_set == "closeup" and "closeup" not in config:
+        raise ValueError("local_refine_closeup_registration_required")
     if view_set not in VIEW_SETS:
         if view_set not in {"impact", "visible_change"}:
             raise ValueError("local_refine_visual_view_set_invalid")
@@ -781,6 +895,25 @@ def _response(prepared, config, cache, roles, preview_ref, view_set, initial, ap
             "base_render_state_sha256": prepared["baseline_signal"], "preview_render_state_sha256": signal,
             "camera_registration_sha256": prepared["signature"], "images": images,
             "side_guide": config.get("sides", {"orientation": "Use screen-left and screen-right as shown."})}
+    if view_set == "closeup":
+        before, current = (row["closeup_marker_sampling"] for row in images)
+        center_triangle = config["closeup"]["center_triangle"]
+        center = next(mark["full_xy"] for mark in before["marks"] if mark["triangle"] == center_triangle)
+        if np.max(np.abs(np.asarray(center)-config["size"]/2)) > .05:
+            raise ValueError("local_refine_closeup_original_marker_not_centered")
+        marks = []
+        for start, end in zip(before["marks"], current["marks"], strict=True):
+            if start["triangle"] != end["triangle"]:
+                raise ValueError("local_refine_closeup_source_triangle_changed")
+            image_motion = np.asarray(end["full_xy"])-start["full_xy"]
+            angle_motion = np.asarray(end["original_angle_full_xy"])-start["original_angle_full_xy"]
+            marks.append({"triangle": start["triangle"], "before": start, "preview": end,
+                          "motion_px": image_motion.tolist(), "original_angle_motion_px": angle_motion.tolist()})
+        result["closeup_sampling"] = {"closeup_rerender": True, "optical_view_from": "target_angle",
+              "center_triangle": center_triangle,
+              "optical_span_mm": before["optical_span_mm"],
+              "sampling_px_per_mm": before["sampling_px_per_mm"], "marks": marks,
+              "notice": "Native series at the original oblique direction. Pair with the registered full view."}
     if view_set == "impact":
         result.update(status="impact_view", images=[])
         return _impact_response(prepared, config, prepared["baseline"]["portrait"], cache["portrait"],

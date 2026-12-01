@@ -27,7 +27,9 @@ from .local_refine_measure import compensate as compensate_target
 from .local_refine_measure import measure as measure_target
 from .local_refine_sparse import infer_sparse_targets
 from .local_refine_sparse_profile import propose as propose_sparse
-from .local_refine_sparse_profile import dose_lower_bound, target_residuals
+from .local_refine_sparse_profile import (
+    dose_lower_bound, half_stroke_eligible, half_stroke_progress, target_residuals,
+)
 
 
 STORE = "_human_eye_local_refine_v1"
@@ -458,7 +460,7 @@ def sparse_strengths(spec):
     return configured, requested, allowed
 
 
-def native_forecast(spec, scope, evidence, original_key, amount):
+def native_forecast(spec, scope, evidence, original_key, amount, *, half_step=False):
     """Run the existing proposal and native-coordinate checks without Blender writes."""
     original = scope["original"]
     metres, weights = scope["metres"], scope["weights"]
@@ -467,7 +469,7 @@ def native_forecast(spec, scope, evidence, original_key, amount):
     world = original.world
     guard_deadline(spec)
     delta, estimate = propose_sparse(evidence, world, direction, weights, edges, lengths, metres,
-                                     amount, MAX_SLOPE, POSITION_TOLERANCE_M)
+                                     amount, MAX_SLOPE, POSITION_TOLERANCE_M, half_step=half_step)
     guard_deadline(spec)
     result = {"solver_calls": 1, "solver_wall_ns": estimate["solve_wall_ns"]}
     if delta is None:
@@ -488,8 +490,9 @@ def native_forecast(spec, scope, evidence, original_key, amount):
     marked = target_residuals(evidence["points"], world, world_after, direction, metres)
     tolerance_mm = POSITION_TOLERANCE_M*1000
     conservative = estimate["joint"]["conservative_target_mm"]
+    half_progress = not half_step or half_stroke_progress(estimate["half_stroke"], marked, tolerance_mm)
     guard_deadline(spec)
-    if (not np.isfinite(calculated).all() or not np.any(distance > 4e-7)
+    if (not half_progress or not np.isfinite(calculated).all() or not np.any(distance > 4e-7)
             or moved[weights == 0].any() or shadow.max() > POSITION_TOLERANCE_M
             or slope > MAX_SLOPE or distance.max() > amount
             or distance.sum() > amount*weights.sum()
@@ -507,7 +510,36 @@ def native_forecast(spec, scope, evidence, original_key, amount):
                   markers=[{k: row[k] for k in ("triangle", "axial_change_mm", "lateral_change_mm",
                            "remaining_target_interval_mm", "target_interval_within_arrival_tolerance")}
                            for row in marked], requires_preview_and_review=True)
+    if half_step:
+        result.update(half_stroke=estimate["half_stroke"],
+                      estimated_total_displacement_mm=estimate["estimated_total_displacement_mm"])
     return result
+
+
+def sparse_forecast_key(scope, obj):
+    original = scope["original"]
+    keys = obj.data.shape_keys
+    original_key = original.base if keys is None else coordinates(keys.key_blocks[0].data, "co", 3, np.float32)
+    mixing = keys is not None and any(k != scope["key"] and k.value != 0 and not k.mute
+                                     for k in keys.key_blocks[1:])
+    return original_key if not mixing and np.array_equal(original_key, original.points) else None
+
+
+def sparse_full_strength(spec, scope, evidence, original_key, strength, proof):
+    started = perf_counter_ns()
+    guard_deadline(spec)
+    amount = STRENGTH_FRACTIONS[strength]*scope["radius"]
+    cap_mm = float(amount*scope["weights"].sum()*1000)
+    if proof["required_native_total_at_least_mm"] > nextafter(cap_mm, inf):
+        result = {"status": "budget_insufficient", "reason": "sparse_joint_native_dose_lower_bound_exceeds_cap",
+                  "solver_calls": 0, "solver_wall_ns": 0}
+    elif original_key is not None:
+        result = native_forecast(spec, scope, evidence, original_key, amount)
+    else:
+        result = {"status": "insufficient_evidence", "reason": "local_refine_projected_native_key_mix_unverified",
+                  "solver_calls": 0, "solver_wall_ns": 0}
+    return {"strength": strength, "total_displacement_cap_mm": cap_mm, "peak_displacement_cap_mm": amount*1000,
+            **result, "wall_ns": perf_counter_ns()-started}
 
 
 def sparse_strength_feasibility(spec, scope, obj, evidence):
@@ -529,31 +561,30 @@ def sparse_strength_feasibility(spec, scope, obj, evidence):
             reason = evidence.get("reason", "sparse_target_unqualified")
         receipt["reason"] = reason
     else:
-        original = scope["original"]
-        keys = obj.data.shape_keys
-        original_key = original.base if keys is None else coordinates(keys.key_blocks[0].data, "co", 3, np.float32)
-        mixing = keys is not None and any(k != scope["key"] and k.value != 0 and not k.mute
-                                         for k in keys.key_blocks[1:])
-        exact_pose = not mixing and np.array_equal(original_key, original.points)
+        original_key = sparse_forecast_key(scope, obj)
         proof = dose_lower_bound(evidence["points"], POSITION_TOLERANCE_M)
         receipt["dose_lower_bound"] = proof
         for strength in allowed:
-            guard_deadline(spec)
-            t0 = perf_counter_ns()
-            amount = STRENGTH_FRACTIONS[strength]*scope["radius"]
-            cap_mm = float(amount*scope["weights"].sum()*1000)
-            if proof["required_native_total_at_least_mm"] > nextafter(cap_mm, inf):
-                result = {"status": "budget_insufficient", "reason": "sparse_joint_native_dose_lower_bound_exceeds_cap",
-                          "solver_calls": 0, "solver_wall_ns": 0}
-            elif exact_pose:
-                result = native_forecast(spec, scope, evidence, original_key, amount)
-            else:
-                result = {"status": "insufficient_evidence", "reason": "local_refine_projected_native_key_mix_unverified",
-                          "solver_calls": 0, "solver_wall_ns": 0}
+            result = sparse_full_strength(spec, scope, evidence, original_key, strength, proof)
             receipt["solver_calls"] += result["solver_calls"]
-            receipt["options"].append({"strength": strength, "total_displacement_cap_mm": cap_mm,
-                                       "peak_displacement_cap_mm":amount*1000,
-                                       **result, "wall_ns": perf_counter_ns()-t0})
+            receipt["options"].append(result)
+        light = next((row for row in receipt["options"] if row["strength"] == "light"), None)
+        half_available = bool(spec.get("partial_light") and light is not None
+                              and light["status"] != "calculable"
+                              and original_key is not None and half_stroke_eligible(evidence))
+        if spec.get("partial_light") and spec.get("target_completion") != "full_only":
+            receipt["can_assess_half_light"] = half_available
+        if half_available and spec.get("target_completion") == "allow_half":
+            t0 = perf_counter_ns()
+            amount = STRENGTH_FRACTIONS["light"]*scope["radius"]
+            result = native_forecast(spec, scope, evidence, original_key, amount, half_step=True)
+            receipt["solver_calls"] += result["solver_calls"]
+            receipt["half_light"] = {"strength": "light", "stroke_mode": "half",
+                                     "total_displacement_cap_mm": light["total_displacement_cap_mm"],
+                                     "peak_displacement_cap_mm": light["peak_displacement_cap_mm"],
+                                     **result, "wall_ns": perf_counter_ns()-t0}
+    if spec.get("partial_light") and "target_completion" in spec:
+        receipt.update(target_completion=spec["target_completion"], extra_scene_captures=0, extra_renders=0)
     guard_deadline(spec)
     receipt["wall_ns"] = perf_counter_ns() - began
     receipt["response_bytes"] = len(json.dumps(receipt, separators=(",", ":"), allow_nan=False).encode("utf8"))
@@ -577,10 +608,18 @@ def measure_sparse(spec, scope, obj):
               "marked_target_measurement": measured, "wrote_shape_key": False}
     if spec.get("guided_sparse_actions") is True:
         result["strength_feasibility"] = sparse_strength_feasibility(spec, scope, obj, evidence)
+    if scope["active"] is not None and scope.get("stroke_mode") == "half":
+        result["draft_stroke"] = {"stroke_mode": "half", "original_target_complete": False,
+                                  "fraction_of_original_conservative_target": .5}
     return result
 
 
 def preview(spec, scope, obj):
+    half_step = spec.get("stroke_mode") == "half"
+    if half_step:
+        require(spec.get("partial_light") is True and spec.get("target_completion") == "allow_half"
+                and spec["edit"] == "repair_sparse" and spec["strength"] == "light",
+                "local_refine_half_requires_explicit_light_and_partial_permission")
     if spec.get("guided_sparse_actions") is True and "allowed_strengths" in spec:
         require(spec["edit"] == "repair_sparse" and spec["strength"] in sparse_strengths(spec)[2],
                 "local_refine_preview_outside_requested_strengths")
@@ -611,9 +650,26 @@ def preview(spec, scope, obj):
                                             POSITION_TOLERANCE_M)
     elif spec["edit"] == "repair_sparse":
         evidence = sparse_evidence(spec, scope, obj, live)
+        full_light = None
+        if half_step and half_stroke_eligible(evidence):
+            original_key = sparse_forecast_key(scope, obj)
+            require(original_key is not None, "local_refine_projected_native_key_mix_unverified")
+            proof = dose_lower_bound(evidence["points"], POSITION_TOLERANCE_M)
+            full_light = sparse_full_strength(spec, scope, evidence, original_key, "light", proof)
+            require(full_light["status"] != "calculable", "local_refine_full_light_preferred")
         delta, estimate = propose_sparse(evidence, original.world, scope["direction"], weights,
                                          scope["edges"], scope["lengths"], metres, amount, MAX_SLOPE,
-                                         POSITION_TOLERANCE_M)
+                                         POSITION_TOLERANCE_M, half_step=half_step)
+        if full_light is not None:
+            estimate["full_light_recheck"] = full_light
+        if half_step and delta is not None:
+            rounded = shape_key_write_coordinates(original_key, delta, original.matrix)
+            rounded_world = rounded @ original.matrix[:3, :3].T + original.matrix[:3, 3]
+            proposed_marks = target_residuals(evidence["points"], original.world, rounded_world,
+                                             scope["direction"], metres)
+            if not half_stroke_progress(estimate["half_stroke"], proposed_marks, POSITION_TOLERANCE_M*1000):
+                delta = None
+                estimate.update(status="unchanged", reason="sparse_half_at_or_below_coordinate_resolution")
     else:
         delta = weights[:, None] * scope["direction"] * (amount/metres)
     if estimate is not None:
@@ -687,6 +743,9 @@ def preview(spec, scope, obj):
                     and np.min(actual_delta @ scope["direction"]) * metres >= -POSITION_TOLERANCE_M
                     and distance.sum() <= amount * weights.sum(),
                     "local_refine_sparse_actual_displacement_outside_target_or_dose")
+            if half_step:
+                require(half_stroke_progress(estimate["half_stroke"], marked, POSITION_TOLERANCE_M*1000),
+                        "local_refine_native_half_stroke_progress_unverified")
             estimate.update(actual_marked_target_measurement=marked,
                             actual_total_displacement_mm=float(distance.sum() * 1000),
                             actual_fixed_lift_match_mm=float(distance.sum() * 1000 / weights.sum()))
@@ -705,13 +764,16 @@ def preview(spec, scope, obj):
         scope.update(basis_owned=True, basis_name=basis.name)
     reference = token("preview")
     scope.update(active=reference, key=key, write_digest=arrays_digest(write_coordinates),
-                 evaluated=after.geometry(), review=None, strength=spec["strength"])
+                 evaluated=after.geometry(), review=None, strength=spec["strength"],
+                 stroke_mode="half" if half_step else "full")
     return {"status": "previewed", "scope_ref": scope["ref"], "preview_ref": reference, "layer": KEY_NAME,
             "strength": spec["strength"], "maximum_displacement_mm": float(distance.max()*1000),
             "affected_control_vertices": int(moved.sum()), "independent_shape_key": True,
             "shape_key_coordinate_sha256": scope["write_digest"], "evaluated_geometry_sha256": scope["evaluated"],
             "max_edge_gradient": maximum, "base_geometry_sha256": original.geometry(),
             "outward_world": scope["direction"].tolist(),
+            **({"stroke_mode": "half", "original_target_complete": False,
+                "requires_preview_and_review": True} if half_step else {}),
             **({"surface_estimate": estimate, "actual_peak_source_vertex": int(distance.argmax()),
                 "actual_displacement_centroid_world": np.average(original.world, axis=0, weights=distance).tolist()}
                if estimate is not None else {}),

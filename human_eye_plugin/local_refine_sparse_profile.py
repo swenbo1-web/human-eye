@@ -229,8 +229,21 @@ def _joint_marked_lift(prior, ids, barycentric, target_mm, brush, edges, lengths
     return lift, measure, None
 
 
+def half_stroke_eligible(evidence):
+    return (evidence["status"] == "qualified" and len(evidence["points"]) == 2
+            and all(point.get("classification") == "outward_interval"
+                    for point in evidence["points"]))
+
+
+def half_stroke_progress(half_stroke, measured, minimum_mm):
+    return all(minimum_mm < marker["axial_change_mm"] <= target
+               and marker["lateral_change_mm"] <= minimum_mm
+               for marker, target in zip(
+                   measured, half_stroke["original_conservative_axial_mm"], strict=True))
+
+
 def propose(evidence, world, direction, brush, edges, lengths, metres, cap_m,
-            maximum_gradient, coordinate_reserve_m):
+            maximum_gradient, coordinate_reserve_m, *, half_step=False):
     """Keep the 026 lift outside marker corners and jointly align registered points."""
     started = perf_counter_ns()
     detail = {
@@ -252,6 +265,9 @@ def propose(evidence, world, direction, brush, edges, lengths, metres, cap_m,
     if evidence["status"] != "qualified":
         return result(None, evidence["status"], evidence.get("reason"))
 
+    if half_step and not half_stroke_eligible(evidence):
+        return result(None, "insufficient_evidence", "sparse_half_requires_two_resolved_outward_targets")
+
     points = evidence["points"]
     ids = np.asarray([point["vertices"] for point in points], dtype=np.int64)
     barycentric = np.asarray([point["barycentric"] for point in points], dtype=np.float64)
@@ -260,6 +276,18 @@ def propose(evidence, world, direction, brush, edges, lengths, metres, cap_m,
 
     permitted = np.maximum(0., np.asarray([point["interval_mm"][0] for point in points]) / 1000
                            - coordinate_reserve_m)
+    if half_step:
+        original_permitted = permitted
+        permitted = original_permitted * .5
+        detail["half_stroke"] = {
+            "fraction_of_original_conservative_target": .5,
+            "original_conservative_axial_mm": (original_permitted * 1000).tolist(),
+            "partial_step_target_axial_mm": (permitted * 1000).tolist(),
+            "original_target_complete": False,
+        }
+        # Each marked point must be able to advance beyond the native error reserve.
+        if np.any(permitted <= coordinate_reserve_m):
+            return result(None, "unchanged", "sparse_half_at_or_below_coordinate_resolution")
     if not np.any(permitted):
         return result(None, "unchanged", "no_resolvable_outward_target")
 

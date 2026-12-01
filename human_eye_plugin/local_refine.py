@@ -35,7 +35,8 @@ _EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
 _VIEW_LIMIT = 3 * 1024 * 1024
 _VIEW_TOTAL_LIMIT = 14 * 1024 * 1024
 _VIEW_SETS = {"detail": ("front", "target_angle"), "portrait": ("portrait",),
-              "complete": ("front", "target_angle", "portrait"), "impact": ("impact",)}
+              "complete": ("front", "target_angle", "portrait"), "impact": ("impact",),
+              "closeup": ("closeup",)}
 _ARCHIVE_OPERATIONS = {"view_preview", "review", "measure"}
 
 TOOL_SCHEMA = {
@@ -137,7 +138,7 @@ class LocalRefinement:
         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
         if (not service.production_mode or type(settings) is not dict
                 or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
-                                                                "sparse_targets", "guided_actions"}):
+                                                                "sparse_targets", "guided_actions", "partial_light"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -197,6 +198,11 @@ class LocalRefinement:
             self.spec["guided_sparse_actions"] = True
             self._observed_bind_region = None
             self._guided_preview = None
+        self.partial_light = settings.get("partial_light", False)
+        if type(self.partial_light) is not bool or self.partial_light and not self.guided_actions:
+            raise ValueError("local_refine_partial_light_requires_guided_sparse_session")
+        if self.partial_light:
+            self.spec["partial_light"] = True
         self.review_file = settings.get("review_file")
         if "review_file" in settings:
             if (self.visual is None or type(self.review_file) is not dict
@@ -247,6 +253,20 @@ class LocalRefinement:
                 "description": ("Optional restriction from the caller on measure_sparse or repair_sparse preview. "
                                 "For a user-authorized light-only trial, send [light] on both calls."),
             }
+            schema["properties"]["target_completion"] = {
+                "enum": ["full_only", "allow_half"] if self.partial_light else ["full_only"],
+                "default": "full_only",
+                "description": ("For sparse measurement or preview. Use full_only if the original target must be "
+                                "reached in one stroke. Use allow_half only when the user's request allows partial "
+                                "progress and the session offers it."),
+            }
+            if self.partial_light:
+                schema["properties"]["stroke_mode"] = {
+                    "enum": ["full", "half"], "default": "full",
+                    "description": ("Sparse preview only. Half requires target_completion=allow_half and "
+                                    "strength=light. It advances half of the original conservative lift at each "
+                                    "mark. It does not change the registered target or complete it."),
+                }
             tool["description"] += (
                 " For guided repair, use human_eye_scene_observe with query mode=source_region, the exact "
                 "registered triangle on the editing object, that same object as reference, and "
@@ -255,6 +275,12 @@ class LocalRefinement:
                 "calculable strengths and sendable preview alternatives. Choose one explicitly within the "
                 "user's intent. After preview, use next_actions.view_complete for same-draft oblique, front "
                 "and full-face images before deciding to keep or revert. No suggested action runs by itself.")
+            if self.partial_light:
+                tool["description"] += (
+                    " If the user allows a light step toward the goal, request an explicit read-only half-step "
+                    "assessment using target_completion=allow_half. If the full light stroke is not calculable, "
+                    "that read may offer next_actions.preview_light_half. Follow it only with the user's "
+                    "permission. If the user asks to reach the original target in one stroke, use full_only.")
         if self.visual is None:
             schema["properties"]["op"]["enum"].remove("view_preview")
             del schema["properties"]["view_set"]
@@ -262,6 +288,11 @@ class LocalRefinement:
             tool["description"] += (" View the current preview_ref with view_preview before saving. "
                 "It returns fixed-camera before/current images. Select portrait for the full face "
                 "or complete for the full face and both local crops. After a change of draft, use the latest preview_ref.")
+            if self.visual.get("closeup") is not None and self.review_file is None:
+                tool["description"] += (" An active draft can also return a freshly rendered closeup of the "
+                                        "registered oblique detail. Use the original full-face view for context.")
+            else:
+                schema["properties"]["view_set"]["enum"].remove("closeup")
         if self.reopen is None:
             schema["properties"]["op"]["enum"].remove("verify_delivery")
         else:
@@ -379,9 +410,18 @@ class LocalRefinement:
                         for target in targets} if len(targets) > 1 else
                        {"measure": self._action("measure_sparse", scope_ref=scope,
                                               **({"target_id": targets[0]} if targets else {}))})
-            return {**value, "guided_refine": {"confirmed": "current_shape_key_scope",
-                "decision": ("Measure the requested registered target before choosing a trial." if targets else
-                             "Check the scope for missing target evidence. Keep the surface without a target."),
+            if self.partial_light and "light" in self.spec.get("trial_limits", {}).get("strengths", _STRENGTHS):
+                for guide in self.sparse_targets["guides"]:
+                    if len(guide["points"]) == 2:
+                        target = guide["target_id"]
+                        key = "measure_light_options" if len(targets) == 1 else f"measure_light_options_{target}"
+                        actions[key] = self._action("measure_sparse", scope_ref=scope, target_id=target,
+                                                    allowed_strengths=["light"], target_completion="allow_half")
+            decision = ("Measure the requested registered target before choosing a trial." if targets else
+                        "Check the scope for missing target evidence. Keep the surface without a target.")
+            if any(key.startswith("measure_light_options") for key in actions):
+                decision += " Use the optional light-options read only if the user's goal accepts partial progress."
+            return {**value, "guided_refine": {"confirmed": "current_shape_key_scope", "decision": decision,
                 "registered_targets": targets}, "next_actions": actions}
         if op == "measure_sparse":
             identity = {"scope_ref": scope}
@@ -392,17 +432,35 @@ class LocalRefinement:
             allowed = ({"allowed_strengths": args["allowed_strengths"]} if "allowed_strengths" in args else {})
             feasibility = value.get("strength_feasibility", {})
             options = () if feasibility.get("trial_attempts_remaining") == 0 else feasibility.get("options", ())
+            completion = {"target_completion": args["target_completion"]} if "target_completion" in args else {}
             actions = {"preview_" + row["strength"]: self._action("preview", edit="repair_sparse",
-                        strength=row["strength"], **identity, **allowed)
+                        strength=row["strength"], **identity, **allowed, **completion)
                        for row in options if row["status"] == "calculable"}
+            half = feasibility.get("half_light", {})
+            if half.get("status") == "calculable":
+                actions["preview_light_half"] = self._action(
+                    "preview", edit="repair_sparse", strength="light", stroke_mode="half",
+                    allowed_strengths=["light"], target_completion="allow_half", **identity)
+            elif "target_completion" not in args and feasibility.get("can_assess_half_light"):
+                actions["assess_half"] = self._action("measure_sparse", allowed_strengths=["light"],
+                                                      target_completion="allow_half", **identity)
             if draft is not None:
                 actions["view_complete"] = self._action("view_preview", preview_ref=draft, view_set="complete")
                 actions["revert"] = self._action("revert", preview_ref=draft)
-            choices = any(row["status"] == "calculable" for row in options)
+            if "preview_light_half" in actions:
+                decision = ("A light half-step can advance toward the original targets. Choose preview_light_half "
+                            "explicitly only when partial progress is intended. Its after-images become available "
+                            "once the draft exists. Inspect the actual draft before keeping or reverting it.")
+            elif "assess_half" in actions:
+                decision = ("If the user's goal accepts partial progress, assess_half can check a light half-step "
+                            "without writing. Otherwise choose an authorized full stroke or keep the current surface.")
+            elif any(row["status"] == "calculable" for row in options):
+                decision = ("Choose an authorized calculable strength or keep the current surface. "
+                            "Send preview explicitly. Check geometry and pictures of that draft before saving.")
+            else:
+                decision = "Keep the current surface or request clearer authorized intent."
             return {**value, "guided_refine": {"confirmed": value["target_evidence"]["status"],
-                "decision": ("Choose an authorized calculable strength or keep the current surface. "
-                             "Send preview explicitly. Check geometry and pictures of that draft before saving."
-                             if choices else "Keep the current surface or request clearer authorized intent.")},
+                                              "decision": decision},
                 "next_actions": actions}
         if op == "preview" and status == "no_repair" and args.get("edit") == "repair_sparse":
             active = value.get("existing_preview_ref")
@@ -415,16 +473,22 @@ class LocalRefinement:
                     "next_actions": actions}
         if op == "preview" and status == "previewed" and args.get("edit") == "repair_sparse":
             measurement = {"scope_ref": scope, "preview_ref": draft}
-            for field in ("target_id", "allowed_strengths"):
+            for field in ("target_id", "allowed_strengths", "target_completion"):
                 if field in args:
                     measurement[field] = deepcopy(args[field])
             self._guided_preview = (draft, measurement, False)
-            return {**value, "guided_refine": {"confirmed": "current_editable_draft",
-                     "decision": "Look at this exact draft before deciding to keep or revert it."},
-                    "next_actions": {"view_complete": self._action("view_preview", preview_ref=draft, view_set="complete"),
-                                     "measure": self._action("measure_sparse", **measurement),
-                                     "review": self._action("review", preview_ref=draft),
-                                     "revert": self._action("revert", preview_ref=draft)}}
+            actions = {"view_complete": self._action("view_preview", preview_ref=draft, view_set="complete"),
+                       "measure": self._action("measure_sparse", **measurement),
+                       "review": self._action("review", preview_ref=draft),
+                       "revert": self._action("revert", preview_ref=draft)}
+            if self.visual and self.visual.get("closeup") is not None:
+                actions["view_closeup"] = self._action("view_preview", preview_ref=draft, view_set="closeup")
+            half = value.get("stroke_mode") == "half"
+            decision = ("This light draft advances only part way toward the original targets. View its original-size "
+                        "oblique and overall images before deciding to keep or revert." if half else
+                        "Look at this exact draft before deciding to keep or revert it.")
+            return {**value, "guided_refine": {"confirmed": "current_editable_draft", "decision": decision},
+                    "next_actions": actions}
         same_draft = self._guided_preview is not None and self._guided_preview[0] == draft
         if op == "view_preview" and status in ("preview_view", "impact_view") and same_draft:
             _, measurement, viewed = self._guided_preview
@@ -436,6 +500,8 @@ class LocalRefinement:
             actions = {"review": self._action("review", preview_ref=draft),
                        "revert": self._action("revert", preview_ref=draft),
                        "measure": self._action("measure_sparse", **measurement)}
+            if self.visual and self.visual.get("closeup") is not None and value.get("view_set") != "closeup":
+                actions["view_closeup"] = self._action("view_preview", preview_ref=draft, view_set="closeup")
             return {**value, "guided_refine": {"confirmed": "images_bound_to_this_draft",
                 "decision": "Compare the same-draft oblique details and overall view. Then review or revert."},
                 "next_actions": actions}
@@ -563,7 +629,9 @@ class LocalRefinement:
         if sparse_preview:
             optional = {"target_id", "preview_ref"}
         if self.guided_actions and (sparse_preview or op == "measure_sparse"):
-            optional = optional | {"allowed_strengths"}
+            optional = optional | {"allowed_strengths", "target_completion"}
+            if sparse_preview:
+                optional = optional | {"stroke_mode"}
         if not required <= fields or fields - required - optional:
             if op == "bind" and self.guided_actions:
                 raise self._bind_error(args, "local_refine_operation_arguments_invalid")
@@ -585,6 +653,18 @@ class LocalRefinement:
                 raise ValueError("local_refine_allowed_strengths_invalid")
             if sparse_preview and args["strength"] not in allowed:
                 raise ValueError("local_refine_strength_exceeds_requested_allowance")
+        if "target_completion" in args:
+            completion = args["target_completion"]
+            if completion not in {"full_only", "allow_half"}:
+                raise ValueError("local_refine_target_completion_invalid")
+            if completion == "allow_half" and not self.partial_light:
+                raise ValueError("local_refine_partial_light_not_authorized")
+        if "stroke_mode" in args:
+            if args["stroke_mode"] not in {"full", "half"}:
+                raise ValueError("local_refine_stroke_mode_invalid")
+            if args["stroke_mode"] == "half" and (not self.partial_light
+                    or args.get("target_completion") != "allow_half" or args.get("strength") != "light"):
+                raise ValueError("local_refine_half_requires_explicit_light_and_partial_permission")
         intents = _EDIT_INTENTS + (("repair_sparse",) if self.sparse_targets is not None else ())
         if op == "bind":
             protect = args["protect"]
@@ -630,8 +710,11 @@ class LocalRefinement:
         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
                                  or args["delivery"] != "save_copy_and_reopen"):
             raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
-        elif op == "view_preview" and (self.visual is None or args.get("view_set", "detail") not in _VIEW_SETS):
-            raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
+        elif op == "view_preview":
+            view_set = args.get("view_set", "detail")
+            if (self.visual is None or view_set not in _VIEW_SETS
+                    or view_set == "closeup" and (self.review_file is not None or self.visual.get("closeup") is None)):
+                raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
         elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
             raise ValueError("local_refine_independent_verification_or_operation_unavailable")
         return {**args, **self.spec}
