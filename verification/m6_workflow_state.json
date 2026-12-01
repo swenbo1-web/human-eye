@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "局部造型目标的投影可观测性、未标记皮肤的实测改善及真实保存和停止。"
+    "next_research_question": "联合处理同一皮肤上的相邻造型点，核实真实看稿、模型取舍与停写，另核整片皮肤能否有效评分。"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-JOINT-REFINE-TARGET-027",
+    "status": "dispatched_joint_marker_refine",
+    "contract": "docs/M6_PLUGIN_JOINT_REFINE_TARGET_027_TASK.md",
+    "contract_commit": "1ec58be4e58c77ac650e4b058950f26e6bc610ad",
+    "contract_blob": "ad67dbc80a14557f906fd96f34bfcf3ac4c5d677",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "eb4214a9d0434a644e68dabd4d00a1f974cb4912",
+    "scope": "联合处理同一皮肤上的相邻造型点，核实真实看稿、模型取舍与停写，另核整片皮肤能否有效评分。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_start_product": "dadfd748756df30c27b8bfa80c153effbab3a531"
+  },
+  "prior_plugin_sparse_refine_target_026": {
     "id": "M6-PLUGIN-SPARSE-REFINE-TARGET-026",
-    "status": "dispatched_sparse_target_feasibility",
+    "status": "independently_reviewed_sparse_marker_control_partial",
     "contract": "docs/M6_PLUGIN_SPARSE_REFINE_TARGET_026_TASK.md",
     "contract_commit": "24d3591726119d31c8b4d7983d37d38f5df8f0ac",
     "contract_blob": "136a4e84f6663d846c745c28bff11ac3e52c90df",
@@ -44,9 +61,28 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_product_commit": "dadfd748756df30c27b8bfa80c153effbab3a531",
+    "implementation_evidence_commit": "eb4214a9d0434a644e68dabd4d00a1f974cb4912",
+    "review_commit": "1ec58be4e58c77ac650e4b058950f26e6bc610ad",
+    "review_doc": "docs/M6_PLUGIN_SPARSE_REFINE_TARGET_026_REVIEW.md",
+    "raw_inventory_sha256": "84f95118f12cad18541847fde2ccbea2c2dcc25ff35814380c0451565cd0a1b5",
+    "formal_planned": 3,
+    "formal_submitted": 0,
+    "face_markers_within_band": [
+      3,
+      3
+    ],
+    "holdout_markers_within_band": [
+      1,
+      2
+    ],
+    "holdout_unmarked_damaged": 0,
+    "holdout_unmarked_fixed_mae_mm": 0.0011522788554430008,
+    "paired_uncertainty_mm": 0.006,
+    "regional_gain_proven": false
   },
   "prior_plugin_refine_visible_change_025": {
     "id": "M6-PLUGIN-REFINE-VISIBLE-CHANGE-025",
