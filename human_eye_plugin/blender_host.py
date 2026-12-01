@@ -196,6 +196,10 @@ def _bounds_midpoint(low, high):
 
 
 def _digest(value):
+    # The viewport sidecar has its own digest. Existing scene approvals and
+    # native evidence continue to use the normalized geometry scene contract.
+    if type(value) is dict and 'meshes' in value and 'display_snapshot' in value:
+        value = {key: item for key, item in value.items() if key != 'display_snapshot'}
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
                                      ensure_ascii=False, allow_nan=False).encode()).hexdigest()
 
@@ -502,6 +506,187 @@ def _euler_xyz(degrees):
             [-sy, cy * sx, cy * cx]]
 
 
+def _observation_affine_interval(bounds, coefficients, translation):
+    """Enclose real affine values and any binary64 three-term dot ordering."""
+    try:
+        if (len(bounds) != 2 or any(len(row) != 3 for row in bounds)
+                or any(not math.isfinite(x) for row in bounds for x in row)
+                or any(bounds[0][k] > bounds[1][k] for k in range(3))):
+            return None
+        lower = upper = 0.
+        magnitudes = [abs(translation)]
+        for axis, coefficient in enumerate(coefficients):
+            products = [coefficient * bounds[end][axis] for end in (0, 1)]
+            lower = math.nextafter(lower + math.nextafter(min(products), -math.inf), -math.inf)
+            upper = math.nextafter(upper + math.nextafter(max(products), math.inf), math.inf)
+            magnitudes.append(max(abs(x) for x in products))
+        lower = math.nextafter(lower + translation, -math.inf)
+        upper = math.nextafter(upper + translation, math.inf)
+        # gamma32 exceeds the error of three products, any dot reduction/FMA,
+        # and translation. The absolute term covers gradual underflow.
+        unit = 2. ** -53
+        error = (32 * unit / (1 - 32 * unit)) * math.fsum(magnitudes) + 8 * math.ulp(0.)
+        lower = math.nextafter(lower - error, -math.inf)
+        upper = math.nextafter(upper + error, math.inf)
+        return [lower, upper] if math.isfinite(lower) and math.isfinite(upper) else None
+    except (TypeError, ValueError, IndexError, OverflowError):
+        return None
+
+
+def _observation_outside_xy_viewports(bounds, cameras):
+    """Prove strict exclusion from all six published XY viewports."""
+    tested = 0
+    if bounds is None:
+        return False, tested
+    try:
+        views = cameras['views']
+        if (type(views) is not list or len(views) != 6
+                or [pose['name'] for pose in views] != ['SCENE', 'TOP', 'LEFT', 'RIGHT', 'FRONT', 'BACK']):
+            return False, tested
+        for pose in views:
+            tested += 1
+            view, projection = pose['view_matrix'], pose['projection_matrix']
+            if (pose.get('projection') != 'orthographic'
+                    or any(type(matrix) is not list or len(matrix) != 4
+                           or any(type(row) is not list or len(row) != 4 for row in matrix)
+                           for matrix in (view, projection))
+                    or any(type(value) not in (int, float) or not math.isfinite(value)
+                           for matrix in (view, projection) for row in matrix for value in row)
+                    or view[3] != [0., 0., 0., 1.] or projection[3] != [0., 0., 0., 1.]
+                    or projection[0][1:] != [0., 0., 0.]
+                    or [projection[1][0], projection[1][2], projection[1][3]] != [0., 0., 0.]
+                    or projection[0][0] <= 0 or projection[1][1] <= 0):
+                return False, tested
+            outside = False
+            for axis in (0, 1):
+                interval = _observation_affine_interval(bounds, view[axis][:3], view[axis][3])
+                if interval is None:
+                    return False, tested
+                lower = math.nextafter(interval[0] * projection[axis][axis], -math.inf)
+                upper = math.nextafter(interval[1] * projection[axis][axis], math.inf)
+                if not math.isfinite(lower) or not math.isfinite(upper):
+                    return False, tested
+                if upper < -1 or lower > 1:
+                    outside = True
+                    break
+            if not outside:
+                return False, tested
+        return True, tested
+    except (TypeError, ValueError, KeyError, IndexError, OverflowError):
+        return False, tested
+
+
+def _observation_target_cameras(target_vertices, world_bounds, *, directions=None):
+    """Fit target XY and enclose whole-scene depth using dependency-free math."""
+    vertices = [_vector(point, 'target vertex') for point in target_vertices]
+    if len(vertices) < 3 or not world_bounds:
+        raise BlenderHostError('active_observation_target_camera_geometry')
+    low = [min(point[k] for point in vertices) for k in range(3)]
+    high = [max(point[k] for point in vertices) for k in range(3)]
+    center = [a * .5 + b * .5 for a, b in zip(low, high)]
+    relative_vertices = [[point[k] - center[k] for k in range(3)] for point in vertices]
+    unit = 2. ** -53
+    gamma = 32 * unit / (1 - 32 * unit)
+    try:
+        # Bound local subtraction/dot, the center dot and the raster's global
+        # dot separately. Positive outward sums preserve the final error bound.
+        magnitudes = []
+        for axis in range(3):
+            relative_extent = math.nextafter(max(abs(low[axis] - center[axis]),
+                                                 abs(high[axis] - center[axis])), math.inf)
+            magnitudes.append(math.nextafter(math.fsum((relative_extent, abs(center[axis]),
+                max(abs(low[axis]), abs(high[axis])))), math.inf))
+    except (OverflowError, ValueError) as error:
+        raise BlenderHostError('active_observation_target_camera_numeric_insufficient') from error
+    if directions is None:
+        directions = [('SCENE', (4, -4, 3)), ('TOP', (0, 0, 1)),
+                      ('LEFT', (-1, 0, 1)), ('RIGHT', (1, 0, 1)),
+                      ('FRONT', (0, -1, 1)), ('BACK', (0, 1, 1))]
+    poses = []
+    for name, rational in directions:
+        length = _norm(rational)
+        direction = [x / length for x in rational]
+        up_seed = [0., 1., 0.] if abs(direction[2]) > .999999 else [0., 0., 1.]
+        right = _cross([-x for x in direction], up_seed)
+        right = [x / _norm(right) for x in right]
+        up = _cross(right, [-x for x in direction])
+        projected_x = [_dot(point, right) for point in relative_vertices]
+        projected_y = [_dot(point, up) for point in relative_vertices]
+        projected_bounds = [[min(projected_x), min(projected_y)],
+                            [max(projected_x), max(projected_y)]]
+        half_unpadded = max(abs(value) for row in projected_bounds for value in row)
+        half_span = half_unpadded * 1.1
+        if not math.isfinite(half_span) or half_span <= 0:
+            raise BlenderHostError('active_observation_target_camera_span')
+        offset = -_dot(direction, center)
+        ranges = [_observation_affine_interval(box, direction, offset) for box in world_bounds]
+        if any(interval is None for interval in ranges):
+            raise BlenderHostError('active_observation_target_camera_depth_unknown')
+        front = max(interval[1] for interval in ranges)
+        distance = math.nextafter(max(.1, front + .1, 2 * half_span), math.inf)
+        eye = [center[k] + direction[k] * distance for k in range(3)]
+        view = [axis + [-_dot(axis, eye)] for axis in (right, up, direction)]
+        view.append([0., 0., 0., 1.])
+        inverse_half_span = 1 / half_span
+        for axis_index, axis in enumerate((right, up)):
+            translation = view[axis_index][3]
+            shift = _dot(axis, center) + translation
+            try:
+                terms = [abs(translation), abs(translation)]
+                terms.extend(math.nextafter(abs(coefficient) * magnitude, math.inf)
+                             for coefficient, magnitude in zip(axis, magnitudes))
+                magnitude = math.nextafter(math.fsum(terms), math.inf)
+                error = math.nextafter(gamma * magnitude + 32 * math.ulp(0.), math.inf)
+                lower = math.nextafter(math.nextafter(projected_bounds[0][axis_index] + shift,
+                                                       -math.inf) - error, -math.inf)
+                upper = math.nextafter(math.nextafter(projected_bounds[1][axis_index] + shift,
+                                                       math.inf) + error, math.inf)
+                ndc_lower = math.nextafter(lower * inverse_half_span, -math.inf)
+                ndc_upper = math.nextafter(upper * inverse_half_span, math.inf)
+            except (OverflowError, ValueError) as cause:
+                raise BlenderHostError('active_observation_target_camera_numeric_insufficient') from cause
+            # This uses the actual published view/projection coefficients and
+            # encloses exact coverage and the two-stage binary64 raster path.
+            # Insufficient precision has its own outcome, without enlarging XY.
+            if (not math.isfinite(ndc_lower) or not math.isfinite(ndc_upper)
+                    or ndc_lower < -1 or ndc_upper > 1):
+                raise BlenderHostError('active_observation_target_camera_numeric_insufficient')
+        camera_depth = [_observation_affine_interval(box, direction, view[2][3]) for box in world_bounds]
+        if any(interval is None for interval in camera_depth):
+            raise BlenderHostError('active_observation_target_camera_depth_unknown')
+        nearest = min(-interval[1] for interval in camera_depth)
+        farthest = max(-interval[0] for interval in camera_depth)
+        near = .08
+        far = math.nextafter(max(.081, farthest + max(2 * half_span, .01)), math.inf)
+        if nearest <= near or not math.isfinite(far):
+            raise BlenderHostError('active_observation_target_camera_depth_unrepresentable')
+        projection = [[inverse_half_span, 0., 0., 0.], [0., inverse_half_span, 0., 0.],
+                      [0., 0., -2 / (far - near), -(far + near) / (far - near)],
+                      [0., 0., 0., 1.]]
+        poses.append(dict(name=name, projection='orthographic', size_px=[512, 512],
+            direction_rational=list(rational), target_to_eye_direction_rational=list(rational),
+            target_to_eye_unit=direction, eye_to_scene_unit=[-x for x in direction],
+            eye=eye, target=center, near=near, far=far, span=2 * half_span,
+            up_seed=up_seed, right_unit=right, up_unit=up, target_world_m=center,
+            camera_eye_world_m=eye, view_span_m=2 * half_span, half_span_m=half_span,
+            near_m=near, far_m=far, view_matrix=view, projection_matrix=projection,
+            m_per_pixel=2 * half_span / 511,
+            unpadded_projected_bounds_xy_m=projected_bounds,
+            unpadded_symmetric_half_span_m=half_unpadded,
+            target_vertices_checked=len(vertices), min_camera_depth_m=nearest,
+            max_camera_depth_m=farthest, depth_scope='all_scene_conservative_bounds'))
+    return dict(schema='active-coverage-target-cameras-v1', directions=[name for name, _ in directions],
+        common_center_world_m=center, views=poses,
+        margin={'per_side_fraction_of_unpadded_symmetric_span': .05,
+                'square_fit': 'target actual world vertices about one common center'},
+        scope='target_fitted_XY_whole_scene_conservative_depth',
+        frustum_boundary='Inclusive NDC [-1,1]; positive camera depth.',
+        basis='view rows right,true_up,target_to_eye',
+        geometry_conversion='captured binary64 world vertices', uniform_object_color_rgb=[180, 190, 205],
+        raster_depth_ties='Strict nearer update; equal-depth retains earlier supplied surface.',
+        pixel_center_convention='NDC maps to (size-1)/2; raster samples integer index +0.5.')
+
+
 class BlenderSceneHost:
     """Capture world-space metres and apply a revision-checked delta SE(3).
 
@@ -550,13 +735,15 @@ class BlenderSceneHost:
         self.identity_metadata = identity_metadata
         self._lock = threading.RLock()
         self._residency_module = self._residency = None
+        self._private_source_region_lease = None
         self._residency_stats = dict(to_mesh=0, triangulations=0, resource_builds=0,
             world_transforms=0, capture_cache_hits=0, nearest_cache_hits=0,
             directory_builds=0, directory_vertices=0, directory_cache_hits=0,
             scan_cache_hits=0, source_qualification_vertices=0,
             source_qualification_faces=0, source_qualification_cache_hits=0,
             resource_vertices_read=0, resource_faces_read=0, world_vertices_transformed=0,
-            scan_directory_objects=0, scan_bound_tests=0)
+            scan_directory_objects=0, scan_bound_tests=0,
+            display_snapshots=0, display_objects=0, display_read_ns=0)
 
     @staticmethod
     def _main_thread():
@@ -601,19 +788,22 @@ class BlenderSceneHost:
         return graph
 
     def close_residency(self):
+        self._private_source_region_lease = None
         if self._residency is not None:self._residency.close()
 
     def residency_work(self):
         return dict(self._residency_stats, enabled=self._residency is not None and self._residency.enabled,
                     resident_resources=len(self._residency.resources) if self._residency is not None else 0)
 
-    def _sync_residency(self, graph, scale, *, _surface_scan=False):
+    def _sync_residency(self, graph, scale, *, _surface_scan=False, _display_snapshot=None):
         if self._residency is None:
             self._residency_module=_scene_residency_module()
             self._residency=self._residency_module.SceneResidency(self.bpy)
         state=self._residency
         if not state.enabled:return False
         rows=[];live=set();by_id={}
+        display_objects = ({row['host_id']: row for row in _display_snapshot['objects']}
+                           if _display_snapshot is not None else {})
         ident=self._residency_module.identity
         for obj in self.scene.objects:
             key=ident(obj);data=getattr(obj,'data',None)
@@ -626,9 +816,12 @@ class BlenderSceneHost:
                 if not _surface_scan:
                     raise
                 matrix = 'invalid_world_matrix'
+            display = display_objects.get(self.object_id(obj))
+            hide_viewport = display['hide_viewport'] if display is not None else getattr(obj, 'hide_viewport', None)
+            hide_render = display['hide_render'] if display is not None else getattr(obj, 'hide_render', None)
             row = (key,ident(data),str(obj.name),str(getattr(obj,'name_full',obj.name)),
                 getattr(obj,'type',None),matrix,self._guard_description(obj),
-                list(getattr(obj,'color',())),getattr(obj,'hide_viewport',None),getattr(obj,'hide_render',None),
+                list(getattr(obj,'color',())),hide_viewport,hide_render,
                 len(getattr(data,'vertices',())),len(getattr(data,'polygons',())))
             if _surface_scan:
                 row += (getattr(obj, 'instance_type', 'NONE'), bool(getattr(obj, 'is_instancer', False)))
@@ -665,15 +858,19 @@ class BlenderSceneHost:
                 float(getattr(self.scene, 'frame_subframe', 0)) if dynamic else None)
 
     def _resident_capture(self, graph, scale, objects, task_selection, task_identity, acquisition,
-                          acquisition_scope, prepared_local):
+                          acquisition_scope, prepared_local, display_snapshot, *, _resources_only=False):
         state=self._residency
         selection_key=_digest([acquisition_scope if acquisition is not None else
             'task' if task_selection is not None else 'scene',
             task_selection['selectors'] if task_selection is not None else [self.object_id(o) for o in objects]])
-        cached=state.captures.get(selection_key)
+        cached=None if _resources_only else state.captures.get(selection_key)
         if cached is not None:
             self._residency_stats['capture_cache_hits']+=1
-            return cached
+            current = dict(cached)
+            current.pop('display_snapshot', None)
+            if display_snapshot is not None:
+                current['display_snapshot'] = display_snapshot
+            return current
         meshes=[];vertex_count=face_count=0
         active=getattr(getattr(self.view_layer,'objects',None),'active',None)
         ident=self._residency_module.identity
@@ -743,13 +940,16 @@ class BlenderSceneHost:
                     axes_source='host',axes_confidence=confidence,axes_reason=reason)
                 resource['pose']=copy.deepcopy(pose);self._residency_stats['world_transforms']+=1
                 self._residency_stats['world_vertices_transformed'] += len(resource['vertices_local'])
-            state.wire[self.object_id(obj)]=(resource,copy.deepcopy(matrix),scale)
+            if not _resources_only:
+                state.wire[self.object_id(obj)]=(resource,copy.deepcopy(matrix),scale)
             # Copy the small metadata dict; geometry remains private and is
             # detached once at the public capture boundary. Older selections
             # retain their own labels when another selection reuses a resource.
             meshes.append(dict(resource['mesh'],object_id=self.object_id(obj),
                 mark_label='#B%04d'%ordinal,name=str(obj.name),
                 is_focal_target=_same_rna(obj,active),color_rgb=color))
+        if _resources_only:
+            return {'meshes': meshes}
         scene=dict(unit='m',coordinate_frame='world',source='blender',meshes=meshes)
         if task_selection is not None:
             scene.update(capture_scope='selected_objects',task_selection=task_selection,host_identity=task_identity)
@@ -762,6 +962,10 @@ class BlenderSceneHost:
             scene['revision']='blender:'+_digest(dict(scene=scene,scale_length=scale,
                 frame=int(getattr(self.scene,'frame_current',0)),guards=[[self.object_id(o),self._guard_description(o)] for o in objects]))
         else:scene['revision']='blender:'+_digest(dict(scene=scene,scale_length=scale))
+        # Display reads belong to this request and have an independent identity.
+        # Keep the established geometry revision and refresh even on cache hits.
+        if display_snapshot is not None:
+            scene['display_snapshot'] = display_snapshot
         if len(state.captures)>=8:state.captures.clear()
         state.captures[selection_key]=scene
         return scene
@@ -880,6 +1084,72 @@ class BlenderSceneHost:
                 'object_instances': {self.object_id(obj): str(value) for obj, value in zip(objects, values)},
                 'capture_scope': capture_scope}
 
+    def _display_snapshot(self, objects):
+        """Read the capture layer's effective viewport state without mesh work."""
+        started = time.perf_counter_ns()
+        layer = self.view_layer
+        pointer = getattr(layer, 'as_pointer', None)
+        layer_id = 'rna:' + str(int(pointer())) if callable(pointer) else 'python:' + str(id(layer))
+        rows = []
+        unavailable = False
+        supported = False
+        for obj in objects:
+            row = dict(host_id=self.object_id(obj))
+            uid = getattr(obj, 'session_uid', None)
+            row['instance_id'] = str(uid) if type(uid) is int and uid != 0 else None
+            missing = []
+            for field in ('visible_get', 'hide_get', 'hide_viewport', 'hide_render'):
+                try:
+                    value = getattr(obj, field)
+                    if field in ('visible_get', 'hide_get'):
+                        supported = supported or callable(value)
+                        value = value(view_layer=layer)
+                    if type(value) is not bool:
+                        value = None
+                except (AttributeError, ReferenceError, RuntimeError, TypeError, ValueError):
+                    value = None
+                row[field] = value
+                if value is None:
+                    missing.append(field)
+            if row['instance_id'] is None:
+                missing.append('instance_id')
+            if missing:
+                row['unavailable_fields'] = missing
+            unavailable = unavailable or row['visible_get'] is None or row['instance_id'] is None
+            rows.append(row)
+        snapshot = dict(schema='blender-viewport-display-v1', scope='active_view_layer',
+                        status='unknown' if unavailable else 'captured',
+                        view_layer=dict(name=str(getattr(layer, 'name', '')),
+                                        instance_id=layer_id),
+                        objects=sorted(rows, key=lambda row: row['host_id']))
+        if unavailable:
+            snapshot['reason'] = 'current_viewport_display_source_unavailable'
+        snapshot['sha256'] = _digest(snapshot)
+        self._residency_stats['display_snapshots'] += 1
+        self._residency_stats['display_objects'] += len(rows)
+        self._residency_stats['display_read_ns'] += time.perf_counter_ns() - started
+        # Hosts predating the optional viewport read contract keep their
+        # capture shape. Consumers treat its absence as unavailable evidence.
+        return snapshot if supported else None
+
+    def _refresh_cached_display(self, scene, objects):
+        """Replace small display metadata and return its exact JSON size delta."""
+        included = {mesh['object_id'] for mesh in scene['meshes']}
+        current = self._display_snapshot([obj for obj in objects if self.object_id(obj) in included])
+        previous = scene.pop('display_snapshot', None)
+        if current is not None:
+            scene['display_snapshot'] = current
+
+        def wire_bytes(snapshot):
+            if snapshot is None:
+                return 0
+            # A nonempty scene contributes the separating comma. Strip one
+            # of the standalone metadata object's two braces to account for it.
+            return len(json.dumps(dict(display_snapshot=snapshot), ensure_ascii=True,
+                                  allow_nan=False, separators=(',', ':')).encode('utf8')) - 1
+
+        return wire_bytes(current) - wire_bytes(previous)
+
     def _task_objects(self, selectors):
         """Bind finite selectors before expanding any selected geometry."""
         candidates = [obj for obj in self.scene.objects if getattr(obj, 'type', None) == 'MESH']
@@ -945,9 +1215,11 @@ class BlenderSceneHost:
             if native_identity is None:
                 raise BlenderHostError("Native original-pose evidence requires complete host identity")
         active = getattr(getattr(self.view_layer, "objects", None), "active", None)
-        if _resident and self._sync_residency(graph,scale,_surface_scan=_acquisition_scope=='surface_scan_candidates'):
+        display_snapshot = None if _native_evidence else self._display_snapshot(objects)
+        if _resident and self._sync_residency(graph,scale,_surface_scan=_acquisition_scope=='surface_scan_candidates',
+                                             _display_snapshot=display_snapshot):
             return self._resident_capture(graph,scale,objects,task_selection,task_identity,
-                                          _acquisition_context,_acquisition_scope,_prepared_local)
+                                          _acquisition_context,_acquisition_scope,_prepared_local,display_snapshot)
         meshes, vertex_count, face_count = [], 0, 0
         for ordinal, obj in enumerate(objects, 1):
             if _acquisition_context is not None:
@@ -1070,6 +1342,8 @@ class BlenderSceneHost:
                     "guards": [[self.object_id(obj), self._guard_description(obj)] for obj in objects]})
         else:
             scene['revision'] = 'blender:' + _digest({'scene': scene, 'scale_length': scale})
+        if display_snapshot is not None:
+            scene['display_snapshot'] = display_snapshot
         if _native_evidence:
             current_objects = self._objects(graph)
             if (len(current_objects) != len(objects)
@@ -1247,6 +1521,201 @@ class BlenderSceneHost:
         self._main_thread()
         with self._lock:
             return self._capture_state(self._capture(_resident=True),_digest(['scene']))
+
+    def _capture_scene_delta(self, known=None):
+        """Encode a complete capture while its resident geometry is still private."""
+        self._main_thread()
+        with self._lock:
+            scene = self._capture(_resident=True)
+            residency = self._residency
+            if residency is None or not residency.enabled:
+                return copy.deepcopy(scene)
+            # The encoder detaches metadata and any forwarded resources. Its
+            # full-capture fallback also returns an independent copy.
+            capture = dict(scene, capture_state=residency.token(_digest(['scene'])))
+            return self.capture_delta(capture, known)
+
+    def capture_active_observation(self, selector, deadline_ns, max_response_bytes):
+        """Acquire one target and possible occluders in its six viewports."""
+        self._main_thread()
+        if (type(selector) is not dict or set(selector) not in ({'id'}, {'name'})
+                or any(type(value) is not str or not value.strip() or len(value.encode('utf8')) > 256
+                       for value in selector.values())):
+            raise BlenderHostError('active_observation_target_selector')
+        if type(deadline_ns) is not int or deadline_ns <= 0:
+            raise BlenderHostError('active_observation_target_deadline')
+        if type(max_response_bytes) is not int or not 1 <= max_response_bytes <= 64 * 1024 * 1024:
+            raise BlenderHostError('active_observation_target_document_budget')
+
+        def checkpoint():
+            if time.perf_counter_ns() >= deadline_ns:
+                raise BlenderHostError('active_observation_target_deadline_exceeded')
+
+        def interval(started):
+            closed = time.perf_counter_ns()
+            return dict(started_ns=started, closed_ns=closed, elapsed_ns=closed - started)
+
+        checkpoint()
+        with self._lock:
+            stages = {}
+            before = dict(self._residency_stats)
+            started = time.perf_counter_ns()
+            graph, scale = self._depsgraph(), self._scale()
+            objects = self._objects(graph)
+            ids = [self.object_id(obj) for obj in objects]
+            key, value = next(iter(selector.items()))
+            matches = [obj for obj, oid in zip(objects, ids)
+                       if (oid if key == 'id' else obj.name) == value]
+            if len(matches) != 1:
+                raise BlenderHostError('active_observation_target_not_found' if not matches
+                                       else 'active_observation_target_ambiguous')
+            target = matches[0]
+            target_id = self.object_id(target)
+            identity = self._identity_metadata(objects)
+            source_sha = globals().get('_READONLY_LOADED_HOST_SHA256')
+            if identity is None or not _hex_string(source_sha, 64):
+                raise BlenderHostError('active_observation_target_source_identity')
+            frame = dict(frame=int(getattr(self.scene, 'frame_current', 0)),
+                         subframe=float(getattr(self.scene, 'frame_subframe', 0.)), scale_length=scale)
+            evaluated_by_id, frozen, rows = {}, {}, []
+            source_vertices = triangle_budget = 0
+            uncertain_counts = False
+            for obj, oid in zip(objects, ids):
+                checkpoint()
+                evaluated = obj.evaluated_get(graph)
+                evaluated_by_id[oid] = evaluated
+                matrix = _matrix(evaluated.matrix_world)
+                data = getattr(evaluated, 'data', None)
+                try:
+                    counts = (len(data.vertices), len(data.loops), len(data.polygons))
+                except (AttributeError, TypeError, ReferenceError):
+                    counts = None
+                if counts is None:
+                    uncertain_counts = True
+                    vertices = upper = None
+                else:
+                    vertices, loops, polygons = counts
+                    upper = max(0, loops - 2 * polygons)
+                    source_vertices += vertices
+                    triangle_budget += upper
+                try:
+                    corners = evaluated.bound_box
+                except (AttributeError, RuntimeError, ReferenceError):
+                    corners = ()
+                bounds = _acquisition_bounds(corners, matrix, scale)
+                rows.append(dict(object_id=oid, name=str(obj.name),
+                    instance_id=identity['object_instances'][oid], matrix_world=matrix,
+                    bounds_world_m=bounds, vertex_count=vertices, triangle_budget_upper=upper))
+                frozen[oid] = (matrix, self._guard_description(obj), counts)
+            if source_vertices > 500000:
+                raise BlenderHostError('Scene geometry budget exceeded')
+            # An upper bound above the actual-face budget cannot prove either
+            # acceptance or rejection. Read all geometry through the original
+            # bounded capture in that case, also covering unavailable counts.
+            require_complete = uncertain_counts or triangle_budget > 1000000
+            stages['directory_and_target_binding'] = interval(started)
+            started = time.perf_counter_ns()
+            initial_ids = {row['object_id'] for row in rows
+                           if row['bounds_world_m'] is None or require_complete}
+            initial_ids.add(target_id)
+            initial = [obj for obj, oid in zip(objects, ids) if oid in initial_ids]
+            initial_capture = self._capture(
+                _acquisition_context=(graph, scale, initial, evaluated_by_id, checkpoint),
+                _resident=True, _acquisition_scope='target_observation_meshes')
+            meshes = {mesh['object_id']: mesh for mesh in initial_capture['meshes']}
+            stages['target_and_unknown_geometry'] = interval(started)
+            started = time.perf_counter_ns()
+            depth_bounds = []
+            tight_vertices = 0
+            for row in rows:
+                bounds = row['bounds_world_m']
+                if bounds is None:
+                    vertices = meshes[row['object_id']]['vertices']
+                    tight_vertices += len(vertices)
+                    bounds = [[min(point[k] for point in vertices) for k in range(3)],
+                              [max(point[k] for point in vertices) for k in range(3)]]
+                depth_bounds.append(bounds)
+            cameras = _observation_target_cameras(meshes[target_id]['vertices'], depth_bounds)
+            stages['target_cameras'] = interval(started)
+            started = time.perf_counter_ns()
+            retained = objects
+            retained_ids = ids
+            excluded_ids = []
+            bound_tests = 0
+            if not require_complete and len(initial_ids) < len(objects):
+                retained, retained_ids = [], []
+                for obj, row in zip(objects, rows):
+                    checkpoint()
+                    oid = row['object_id']
+                    outside = False
+                    if oid not in initial_ids:
+                        outside, tested = _observation_outside_xy_viewports(row['bounds_world_m'], cameras)
+                        bound_tests += tested
+                    if outside:
+                        excluded_ids.append(oid)
+                    else:
+                        retained.append(obj)
+                        retained_ids.append(oid)
+            stages['viewport_selection'] = interval(started)
+            started = time.perf_counter_ns()
+            remaining = [obj for obj in retained if self.object_id(obj) not in meshes]
+            if remaining:
+                remainder = self._capture(
+                    _acquisition_context=(graph, scale, remaining, evaluated_by_id, checkpoint),
+                    _resident=True, _acquisition_scope='target_observation_meshes')
+                meshes.update((mesh['object_id'], mesh) for mesh in remainder['meshes'])
+            # Merge the disjoint acquisitions in original scene order. The
+            # target is never extracted or world-transformed a second time,
+            # including hosts whose residency handlers are unavailable.
+            ordered = [dict(meshes[oid], mark_label='#B%04d' % (index + 1))
+                       for index, oid in enumerate(retained_ids)]
+            if (sum(len(mesh['vertices']) for mesh in ordered) > 500000
+                    or sum(len(mesh['faces']) for mesh in ordered) > 1000000):
+                raise BlenderHostError('Scene geometry budget exceeded')
+            stages['remaining_geometry'] = interval(started)
+            started = time.perf_counter_ns()
+            if (self._objects(graph) != objects or self._scale() != scale
+                    or int(getattr(self.scene, 'frame_current', 0)) != frame['frame']
+                    or float(getattr(self.scene, 'frame_subframe', 0.)) != frame['subframe']
+                    or self._identity_metadata(objects) != identity):
+                raise BlenderHostError('active_observation_target_source_changed')
+            for obj, oid in zip(objects, ids):
+                checkpoint()
+                matrix, guards, counts = frozen[oid]
+                evaluated = evaluated_by_id[oid]
+                if _matrix(evaluated.matrix_world) != matrix or self._guard_description(obj) != guards:
+                    raise BlenderHostError('active_observation_target_source_changed')
+                if counts is not None and counts != (len(evaluated.data.vertices), len(evaluated.data.loops),
+                                                      len(evaluated.data.polygons)):
+                    raise BlenderHostError('active_observation_target_source_changed')
+            metadata = dict(schema='active-observation-target-v1', selector=dict(selector),
+                target_object_id=target_id, target_instance_id=identity['object_instances'][target_id],
+                target_object_index=retained_ids.index(target_id), camera_plan=cameras,
+                scene_directory=rows, full_scene_identity=identity, retained_object_ids=retained_ids,
+                excluded_object_ids=excluded_ids, directory_sha256=_digest(rows), source_frame=frame)
+            scene = dict(unit='m', coordinate_frame='world', source='blender',
+                capture_scope='target_observation_meshes', execution_authority=False, meshes=ordered,
+                host_identity=self._identity_metadata(retained, capture_scope='target_observation_meshes'),
+                observation_target=metadata)
+            scene['revision'] = 'blender:' + _digest(scene)
+            selection_key = _digest(['active_observation', target_id, metadata['directory_sha256'], _digest(cameras)])
+            scene = self._capture_state(scene, selection_key)
+            stages['source_validation_and_binding'] = interval(started)
+            metadata = scene['observation_target']
+            metadata['work'] = dict(strategy='selective_xy_viewports', scene_objects=len(objects), retained_objects=len(retained),
+                excluded_objects=len(excluded_ids), source_vertices_metadata=source_vertices,
+                triangle_budget_upper=triangle_budget, source_counts_require_complete=require_complete,
+                expanded_vertices=sum(len(mesh['vertices']) for mesh in ordered),
+                expanded_triangles=sum(len(mesh['faces']) for mesh in ordered),
+                bound_tests=bound_tests, tight_bounds_vertices_scanned=tight_vertices,
+                target_camera_vertex_projections=6 * len(meshes[target_id]['vertices']),
+                residency_delta={key: self._residency_stats[key] - value for key, value in before.items()},
+                stages=stages)
+            checkpoint()
+            if len(json.dumps(scene, ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf8')) > max_response_bytes:
+                raise BlenderHostError('active_observation_target_document_budget_exceeded')
+            checkpoint()
+            return scene
 
     def capture_directory(self, deadline_ns, max_response_bytes):
         """Aggregate evaluated vertex bounds without creating a mesh capture."""
@@ -1440,8 +1909,11 @@ class BlenderSceneHost:
             cached=self._residency.nearest.get(nearest_key) if resident else None
             if cached is not None:
                 checkpoint()
-                if cached[1]>max_response_bytes:raise BlenderHostError('acquisition_document_budget_exceeded')
                 result=copy.deepcopy(cached[0]);checkpoint()
+                display_bytes = self._refresh_cached_display(result['capture'], objects)
+                if cached[1] + display_bytes > max_response_bytes:
+                    raise BlenderHostError('acquisition_document_budget_exceeded')
+                checkpoint()
                 self._residency_stats['nearest_cache_hits']+=1
                 return result
             identity = self._identity_metadata(objects)
@@ -1621,13 +2093,14 @@ class BlenderSceneHost:
             if cached is not None:
                 checkpoint()
                 result = copy.deepcopy(cached[0])
+                display_bytes = self._refresh_cached_display(result['capture'], objects)
                 self._residency_stats['scan_cache_hits'] += 1
                 result['work'] = current_work(result['work'], True)
-                # Only current-request counters changed. Reuse the established
-                # full-document size without serializing all cached geometry.
+                # Reuse the full-document size and account for the small current
+                # display metadata and counters without serializing geometry.
                 def work_bytes(value):
                     return len(json.dumps(value, ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf8'))
-                packet_bytes = cached[1] - work_bytes(cached[0]['work']) + work_bytes(result['work'])
+                packet_bytes = cached[1] + display_bytes - work_bytes(cached[0]['work']) + work_bytes(result['work'])
                 if packet_bytes > max_response_bytes:
                     raise BlenderHostError('acquisition_document_budget_exceeded')
                 checkpoint()
@@ -1771,6 +2244,276 @@ class BlenderSceneHost:
                     state.nearest.clear()
                 state.nearest[selection_key] = (copy.deepcopy(packet), packet_bytes)
             return packet
+
+    @staticmethod
+    def _source_region_pair_box(world_box_m):
+        error = 'source_region_pair_invalid_world_box'
+        if (type(world_box_m) is not dict or set(world_box_m) != {'min', 'max'}
+                or any(type(row) is not list or len(row) != 3 for row in world_box_m.values())):
+            raise BlenderHostError(error)
+        bounds = {}
+        for key in ('min', 'max'):
+            values = []
+            for number in world_box_m[key]:
+                if type(number) not in (int, float):
+                    raise BlenderHostError(error)
+                try:
+                    value = float(number)
+                except OverflowError:
+                    raise BlenderHostError(error) from None
+                if not math.isfinite(value) or number != value:
+                    raise BlenderHostError(error)
+                values.append(value)
+            bounds[key] = values
+        if any(lo > hi for lo, hi in zip(bounds['min'], bounds['max'])):
+            raise BlenderHostError(error)
+        return bounds
+
+    @staticmethod
+    def _compact_source_region_pair(mesh, box, checkpoint):
+        minimum, maximum = box['min'], box['max']
+        vertices, faces = mesh['vertices'], mesh['faces']
+        # Retain the same closed binary64 inequalities as the public selector.
+        inside = [all(lo <= value <= hi for lo, value, hi in zip(minimum, point, maximum))
+                  for point in _acquisition_vertices(vertices, checkpoint)]
+        selected_indices, selected_faces = [], []
+        for index, face in enumerate(_acquisition_vertices(faces, checkpoint)):
+            if all(inside[vertex] for vertex in face):
+                selected_indices.append(index)
+                selected_faces.append(face)
+                if len(selected_indices) > 4096:
+                    raise BlenderHostError('source_region_pair_triangle_limit')
+        if not selected_indices:
+            raise BlenderHostError('source_region_pair_empty_world_box')
+        vertex_indices = sorted({vertex for face in selected_faces for vertex in face})
+        compact_index = {original: compact for compact, original in enumerate(vertex_indices)}
+        region = {'vertices': [vertices[index] for index in vertex_indices],
+                  'faces': [[compact_index[vertex] for vertex in face] for face in selected_faces],
+                  'source_triangle_indices': selected_indices, 'source_vertex_indices': vertex_indices,
+                  'source_triangle_vertices': selected_faces, 'source_triangle_count': len(faces),
+                  'source_vertex_count': len(vertices)}
+        checkpoint()
+        return region
+
+    def _source_region_pair_residency_reason(self, graph, scale, objects, evaluated, display):
+        if (display is None or display['status'] != 'captured'
+                or any('unavailable_fields' in row for row in display['objects'])):
+            return 'display_unavailable'
+        for obj in objects:
+            guards = self._guard_description(obj)
+            data = getattr(obj, 'data', None)
+            if (data is None or getattr(data, 'library', None) is not None
+                    or any(guards[key] for key in (
+                        'parent', 'children', 'constraints', 'modifiers', 'animation', 'data_animation',
+                        'rigid_body', 'rigid_body_constraint', 'shape_keys', 'linked', 'edit_mode'))
+                    or getattr(evaluated[self.object_id(obj)], 'is_evaluated', False) is not True):
+                return 'dynamic_or_unproven_source'
+        try:
+            if not self._sync_residency(graph, scale, _display_snapshot=display):
+                return 'residency_unavailable'
+        except (BlenderHostError, AttributeError, ReferenceError, RuntimeError):
+            return 'residency_unavailable'
+        handlers = getattr(self.bpy.app, 'handlers', None)
+        active = {id(target) for target, callback in self._residency.callbacks if callback in target}
+        if any(id(getattr(handlers, name, None)) not in active
+               for name in ('depsgraph_update_post', 'undo_post', 'redo_post', 'load_post')):
+            return 'residency_invalidation_unavailable'
+        return None
+
+    def _source_region_pair_resources(self, objects, matrices, scale):
+        """Read current resource revisions without visiting a vertex or face."""
+        resources = []
+        for obj in objects:
+            key = self._residency_module.identity(obj)
+            resource = self._residency.resources.get(key)
+            if (resource is None or resource['stamp'] != self._resource_stamp(obj)
+                    or resource['mesh'] is None
+                    or _digest(resource['pose']) != _digest((matrices[self.object_id(obj)], scale))):
+                return None
+            resources.append((resource['resource_id'], resource['revision']))
+        return resources
+
+    def capture_source_region_pair(self, target, reference, world_box_m, deadline_ns, max_response_bytes, known=None):
+        """Read a private pair, reusing only whole resources with current dependency proof."""
+        self._main_thread()
+        selectors = [target, reference]
+        for selector in selectors:
+            if (type(selector) is not dict or set(selector) not in ({'id'}, {'name'})
+                    or any(type(value) is not str or not value.strip() or len(value.encode('utf8')) > 256
+                           for value in selector.values())):
+                raise BlenderHostError('source_region_pair_selector')
+        box = self._source_region_pair_box(world_box_m)
+        if known is not None and (type(known) is not dict or set(known) != {
+                'document_epoch', 'instance_id', 'epoch', 'revision', 'selection_sha256', 'payload_sha256'}
+                or not _hex_string(known['document_epoch'], 64) or not _hex_string(known['instance_id'], 32)
+                or not _hex_string(known['selection_sha256'], 64) or not _hex_string(known['payload_sha256'], 64)
+                or any(type(known[key]) is not int or known[key] < 0 for key in ('epoch', 'revision'))):
+            raise BlenderHostError('source_region_pair_invalid_lease')
+        if type(deadline_ns) is not int or deadline_ns <= 0:
+            raise BlenderHostError('source_region_pair_deadline')
+        if type(max_response_bytes) is not int or not 1 <= max_response_bytes <= 64 * 1024 * 1024:
+            raise BlenderHostError('source_region_pair_document_budget')
+
+        def checkpoint():
+            if time.perf_counter_ns() >= deadline_ns:
+                raise BlenderHostError('source_region_pair_deadline_exceeded')
+
+        def interval(started):
+            closed = time.perf_counter_ns()
+            return {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
+
+        def source_frame():
+            layer = self.view_layer
+            pointer = getattr(layer, 'as_pointer', None)
+            layer_id = 'rna:' + str(int(pointer())) if callable(pointer) else 'python:' + str(id(layer))
+            return {'frame': int(getattr(self.scene, 'frame_current', 0)),
+                    'subframe': float(getattr(self.scene, 'frame_subframe', 0.)),
+                    'scale_length': self._scale(), 'view_layer': layer_id}
+
+        checkpoint()
+        scope = 'selected_source_region_and_reference'
+        with self._lock:
+            checkpoint()
+            started = time.perf_counter_ns()
+            graph = self._depsgraph()
+            if self.object_names is not None:
+                raise BlenderHostError('source_region_pair_explicit_object_scope_unsupported')
+            frame = source_frame()
+            objects, selection = self._task_objects(selectors)
+            if any('object_id' not in row for row in selection['bindings']):
+                reason = next(row['reason'] for row in selection['bindings'] if 'object_id' not in row)
+                raise BlenderHostError('source_region_pair_' + reason)
+            if len(objects) != 2 or selection['pair_reason'] is not None:
+                raise BlenderHostError('source_region_pair_selectors_resolve_to_same_object')
+            identity = self._identity_metadata(objects, capture_scope=scope)
+            source_sha = globals().get('_READONLY_LOADED_HOST_SHA256')
+            if identity is None or not _hex_string(source_sha, 64):
+                raise BlenderHostError('source_region_pair_source_identity')
+            evaluated = {self.object_id(obj): obj.evaluated_get(graph) for obj in objects}
+            matrices = {oid: _matrix(obj.matrix_world) for oid, obj in evaluated.items()}
+            stages = {'directory_and_binding': interval(started)}
+
+            started = time.perf_counter_ns()
+            from_id, to_id = [row['object_id'] for row in selection['bindings']]
+            bound_objects = [dict(row, instance_id=identity['object_instances'][row['object_id']])
+                             for row in selection['bindings']]
+            binding = {'capture_scope': scope, 'document_epoch': identity['document_epoch'],
+                       'host_source_sha256': source_sha, 'target_selector': dict(target),
+                       'reference_selector': dict(reference), 'world_box_m': box,
+                       'target': bound_objects[0], 'reference': bound_objects[1], 'unit': 'm',
+                       'coordinate_frame': 'world', 'source_frame': frame,
+                       'world_matrices': {'target': matrices[from_id], 'reference': matrices[to_id]}}
+            scale = frame['scale_length']
+            display = self._display_snapshot(objects)
+            fallback = self._source_region_pair_residency_reason(graph, scale, objects, evaluated, display)
+            state = self._residency
+            prior = self._private_source_region_lease
+            stamps = None
+            if fallback is None:
+                stamps = self._source_region_pair_resources(objects, matrices, scale)
+                if known is not None and known == prior and stamps is None:
+                    fallback = 'retained_resource_unavailable'
+                # The older whole-resource cache's pose equality merges signed zeros.
+                # Keep that behavior for public callers and use the uncached private
+                # path when numeric equality cannot prove the same forward map.
+                for obj in objects:
+                    resource = state.resources.get(self._residency_module.identity(obj))
+                    pose = (matrices[self.object_id(obj)], scale)
+                    if resource is not None and resource['pose'] == pose and _digest(resource['pose']) != _digest(pose):
+                        fallback = 'signed_pose_mismatch'
+                        break
+
+            def lease_record(resource_stamps, payload_sha):
+                return {'document_epoch': identity['document_epoch'], 'instance_id': state.instance_id,
+                        'epoch': state.epoch, 'revision': state.revision,
+                        'selection_sha256': _digest([binding, display['sha256'], resource_stamps]),
+                        'payload_sha256': payload_sha}
+
+            resident = fallback is None
+            token = (state.instance_id, state.epoch, state.revision, state.serial) if resident else None
+            hit = (resident and known is not None and known == prior and stamps is not None
+                   and known == lease_record(stamps, known['payload_sha256']))
+            stages['residency_check'] = interval(started)
+            counters = dict.fromkeys(('to_mesh', 'triangulations', 'world_transforms', 'world_vertices_transformed',
+                                      'resource_vertices_read', 'resource_faces_read'), 0)
+            scanned_vertices = scanned_triangles = carried_vertices = carried_triangles = 0
+            packet = None
+            lease = known if hit else None
+            if not hit:
+                started = time.perf_counter_ns()
+                acquisition = (graph, scale, objects, evaluated, checkpoint)
+                if resident:
+                    before = {stat: self._residency_stats[stat] for stat in counters}
+                    capture = self._resident_capture(graph, scale, objects, None, None, acquisition,
+                                                     scope, None, display, _resources_only=True)
+                    counters = {stat: self._residency_stats[stat] - value for stat, value in before.items()}
+                    stamps = self._source_region_pair_resources(objects, matrices, scale)
+                    if stamps is None or (state.instance_id, state.epoch, state.revision, state.serial) != token:
+                        raise BlenderHostError('source_region_pair_source_changed')
+                else:
+                    capture = self._capture(_acquisition_context=acquisition, _acquisition_scope=scope, _resident=False)
+                    counts = {name: sum(len(mesh[name]) for mesh in capture['meshes']) for name in ('vertices', 'faces')}
+                    counters = {'to_mesh': 2, 'triangulations': 2, 'world_transforms': 2,
+                                'world_vertices_transformed': counts['vertices'],
+                                'resource_vertices_read': counts['vertices'], 'resource_faces_read': counts['faces']}
+                checkpoint()
+                stages['mesh_expansion'] = interval(started)
+
+                started = time.perf_counter_ns()
+                meshes = {mesh['object_id']: mesh for mesh in capture['meshes']}
+                target_mesh = meshes[from_id]
+                scanned_vertices, scanned_triangles = len(target_mesh['vertices']), len(target_mesh['faces'])
+                region = self._compact_source_region_pair(target_mesh, box, checkpoint)
+                reference_geometry = {key: meshes[to_id][key] for key in ('vertices', 'faces')}
+                carried_vertices = len(region['vertices']) + len(reference_geometry['vertices'])
+                carried_triangles = len(region['faces']) + len(reference_geometry['faces'])
+                stages['selection_and_compaction'] = interval(started)
+
+                started = time.perf_counter_ns()
+                packet = {'schema': 'human-eye-selective-source-region-capture-v1', 'binding': binding,
+                          'region': region, 'reference': reference_geometry}
+                packet['payload_sha256'] = _digest(packet)
+                if resident:
+                    lease = lease_record(stamps, packet['payload_sha256'])
+                stages['payload_binding'] = interval(started)
+
+            started = time.perf_counter_ns()
+            current_objects, current_selection = self._task_objects(selectors)
+            if (current_selection != selection or len(current_objects) != 2
+                    or any(not _same_rna(a, b) for a, b in zip(objects, current_objects))
+                    or _digest(source_frame()) != _digest(frame)
+                    or self._identity_metadata(objects, capture_scope=scope) != identity
+                    or any(_digest(_matrix(obj.matrix_world)) != _digest(matrices[oid]) for oid, obj in evaluated.items())
+                    or resident and (self._display_snapshot(objects) != display
+                        or (state.instance_id, state.epoch, state.revision, state.serial) != token
+                        or self._source_region_pair_resources(objects, matrices, scale) != stamps)):
+                raise BlenderHostError('source_region_pair_source_changed')
+            stages['source_recheck'] = interval(started)
+
+            started = time.perf_counter_ns()
+            retained = state.resources.values() if state is not None else ()
+            work = {key: counters[key] for key in ('to_mesh', 'triangulations', 'world_transforms',
+                                                   'world_vertices_transformed')}
+            work.update(candidate_objects=selection['candidate_count'], expanded_objects=counters['to_mesh'],
+                        expanded_vertices=counters['resource_vertices_read'], expanded_triangles=counters['resource_faces_read'],
+                        transmitted_objects=0 if hit else 2, transmitted_vertices=carried_vertices,
+                        transmitted_triangles=carried_triangles, private_cache_retained_objects=0,
+                        box_vertices_scanned=scanned_vertices, box_triangles_scanned=scanned_triangles,
+                        retained_resources=len(retained), retained_vertices=sum(len(row['vertices_local']) for row in retained),
+                        retained_triangles=sum(len(row['faces']) for row in retained), retained_compact_leases=int(lease is not None),
+                        mode='lease_hit' if hit else 'resident_capture' if resident else 'uncached_capture', fallback_reason=fallback)
+            stages['binding'] = interval(started)
+            if packet is not None:
+                packet.update(work=work, stages=stages)
+            envelope = {'schema': 'human-eye-private-source-region-residency-v1', 'host_source_sha256': source_sha,
+                        'lease': lease, 'capture': packet, 'work': work, 'stages': stages}
+            checkpoint()
+            encoded = json.dumps(envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')).encode('utf8')
+            if len(encoded) > max_response_bytes:
+                raise BlenderHostError('source_region_pair_document_budget_exceeded')
+            checkpoint()
+            self._private_source_region_lease = dict(lease) if lease is not None else None
+            return envelope
 
     def capture_task_scene(self, selectors):
         """Read only the uniquely bound targets in one synchronous observation."""

@@ -1,7 +1,8 @@
 """Actual full-scene image feedback for finite active observation.
 
-Mesh arrays come from the session's already normalized world geometry. Every
-object participates in the same RGB, depth and owner raster. Frame feedback
+Mesh arrays come from the session's already normalized world geometry. Objects
+participate in the same RGB, depth and owner raster, with an optional captured
+display mask that retains the complete source index space. Frame feedback
 uses the current canonical rectangular regions and commits through the
 session's coverage state.
 """
@@ -26,8 +27,12 @@ from .attention_rendering import _contrasting_boundaries
 
 SURFACE_COLOR_RGB = (180, 190, 205)
 PATCH_MAPPING_VERSION = 'active-patch-owner-v1'
+OWNER_SCHEMA = 'active-dual-owner-v1'
+TRIANGLE_ID_SCOPE = 'zero-based-global-source-triangles-in-mesh-order'
 _PATCH_METADATA_KEYS = ('patch_mapping_version', 'patch_mapping_identity', 'patch_roi_ids',
                         'face_patch_ids', 'face_patch_offsets')
+_OWNER_METADATA_KEYS = ('owner_schema', 'owner_mapping_identity', 'triangle_id_scope')
+_DISPLAY_METADATA_KEYS = ('display_identity', 'display_object_mask', 'image_scope_identity')
 
 
 def _meshes_from_objects(objects):
@@ -71,6 +76,11 @@ def _array_metadata(values):
     }
 
 
+def _immutable_array_metadata(metadata):
+    return tuple((name, row['dtype'], tuple(row['shape']), row['nbytes'], row['sha256'])
+                 for name, row in sorted(metadata.items()))
+
+
 def _validate_buffers(buffers, size, object_count):
     color, depth, owners = (np.asarray(buffers[key]) for key in ('color', 'depth', 'owners'))
     if (color.shape != (size, size, 3) or color.dtype != np.uint8
@@ -102,23 +112,53 @@ def _patch_mapping(objects, regions):
                             'face_patch_ids': [values.tolist() for values in face_ids]})
     offsets = np.zeros(len(objects) + 1, dtype=np.int64)
     np.cumsum([len(source[1]) for source in objects], out=offsets[1:])
+    if offsets[-1] > np.iinfo(np.int32).max:
+        raise ValueError('int32_global_source_triangle_ids_required')
+    raw_ids = np.arange(offsets[-1], dtype=np.int32)
+    raw_ids.setflags(write=False)
+    raw_face_ids = tuple(raw_ids[first:last] for first, last in zip(offsets[:-1], offsets[1:]))
+    owner_identity = fingerprint((OWNER_SCHEMA, TRIANGLE_ID_SCOPE, identity, offsets.tolist()))
+    owner_arrays = {'owner_schema': np.asarray(OWNER_SCHEMA),
+                    'owner_mapping_identity': np.asarray(owner_identity),
+                    'triangle_id_scope': np.asarray(TRIANGLE_ID_SCOPE)}
     arrays = {'patch_mapping_version': np.asarray(PATCH_MAPPING_VERSION),
               'patch_mapping_identity': np.asarray(identity),
               'patch_roi_ids': np.asarray(roi_ids, dtype=str),
               'face_patch_ids': np.concatenate(face_ids) if face_ids else np.empty(0, dtype=np.int32),
               'face_patch_offsets': offsets}
-    for values in (*face_ids, *arrays.values()):
+    for values in (*face_ids, *arrays.values(), *owner_arrays.values()):
         values.setflags(write=False)
     return {'identity': identity, 'roi_ids': roi_ids, 'face_ids': tuple(face_ids),
+            'raw_face_ids': raw_face_ids, 'owner_identity': owner_identity, 'owner_arrays': owner_arrays,
             'roi_object_indices': np.asarray([region.object_index for region in regions], dtype=np.int32),
             'arrays': arrays}
 
 
-def _validated_patch_buffers(buffers, size, object_count, mapping):
+def _validated_patch_buffers(buffers, size, object_count, mapping, object_mask=None):
     validated = _validate_buffers(buffers, size, object_count)
     owners = validated['owners']
+    if object_mask is not None and np.any(~np.asarray(object_mask)[owners[owners >= 0]]):
+        raise ValueError('current_display_object_participation_required')
+    raw = buffers.get('triangle_ids')
+    foreground = owners >= 0
+    expected_patches = None
+    if raw is not None:
+        raw = np.asarray(raw)
+        offsets = mapping['arrays']['face_patch_offsets']
+        if (raw.shape != (size, size) or raw.dtype != np.int32
+                or np.any(raw < -1) or np.any(raw >= offsets[-1])
+                or np.any((raw >= 0) != foreground)):
+            raise ValueError('int32_common_depth_triangle_owner_required')
+        winners, object_ids = raw[foreground], owners[foreground]
+        if (np.any(winners < offsets[object_ids]) or np.any(winners >= offsets[object_ids + 1])):
+            raise ValueError('source_triangle_object_order_mismatch')
+        expected_patches = mapping['arrays']['face_patch_ids'][winners]
+        validated['triangle_ids'] = raw
     if 'patch_owners' in buffers:
         patches = np.asarray(buffers['patch_owners'])
+    elif raw is not None:
+        patches = np.full(owners.shape, -1, dtype=np.int32)
+        patches[foreground] = expected_patches
     else:
         # Historical three-buffer evidence is sufficient only where an object
         # has one whole-object patch. Multiple/partial patches need true winners.
@@ -139,6 +179,8 @@ def _validated_patch_buffers(buffers, size, object_count, mapping):
             or np.any(patches[owners == -1] != -1)
             or np.any(mapping['roi_object_indices'][patches[assigned]] != owners[assigned])):
         raise ValueError('common_depth_patch_owner_consistency_required')
+    if expected_patches is not None and not np.array_equal(patches[foreground], expected_patches):
+        raise ValueError('source_triangle_patch_owner_mismatch')
     validated['patch_owners'] = patches
     return validated
 
@@ -234,7 +276,326 @@ def _pixel_rows(meshes, pose, buffers, regions, *, _localization_stages=None):
     return rows
 
 
-class ActiveObservationImages:
+class SceneObservationImages:
+    """Build and validate source-owner frames for complete world geometry.
+
+    Rectangular regions optionally add patch ownership. Empty regions retain
+    the same full-scene RGB, depth, object and source-triangle buffers.
+    """
+
+    def __init__(self, objects, cameras, output_directory, *, scene_identity,
+                 candidate_identity, regions=(), _prepared_meshes=None,
+                 _measure_stages=False, _reuse_published_payload=False,
+                 display_identity=None, object_mask=None, image_scope=None):
+        self.output_directory = Path(output_directory).resolve()
+        self._objects = objects
+        self._cameras = cameras
+        self._binding = (scene_identity, candidate_identity)
+        self._frames = {}
+        self._sequence = 0
+        self._measure_stages = _measure_stages
+        self._published_payloads = {} if _reuse_published_payload else None
+        self._display_identity = display_identity
+        self._object_mask = None
+        self._image_scope = None
+        self._display_arrays = {}
+        if display_identity is not None or object_mask is not None or image_scope is not None:
+            if (type(display_identity) is not str or not display_identity
+                    or type(object_mask) not in (list, tuple) or len(object_mask) != len(objects)
+                    or any(type(value) is not bool for value in object_mask)
+                    or type(image_scope) is not dict or image_scope.get('identity') != display_identity
+                    or image_scope.get('participation_mask') != list(object_mask)):
+                raise ValueError('current_display_image_scope_required')
+            self._object_mask = tuple(object_mask)
+            self._image_scope = copy.deepcopy(image_scope)
+            self._display_arrays = {'display_identity': np.asarray(display_identity),
+                'display_object_mask': np.asarray(object_mask, dtype=np.bool_),
+                'image_scope_identity': np.asarray(fingerprint(self._image_scope))}
+            for values in self._display_arrays.values():
+                values.setflags(write=False)
+        self.meshes = _meshes_from_objects(objects) if _prepared_meshes is None else _prepared_meshes
+        if (type(self.meshes) is not tuple or len(self.meshes) != len(objects)
+                or any(len(mesh.vertices) != len(source[0]) or len(mesh.faces) != len(source[1])
+                       for mesh, source in zip(self.meshes, objects))):
+            raise ValueError('prepared_mesh_geometry_binding_required')
+        self._poses = {pose['name']: pose for pose in cameras['views']}
+        if len(self._poses) != len(cameras['views']):
+            raise ValueError('unique_view_names_required')
+        self._mesh_order_identity = fingerprint(tuple(item[2] for item in objects))
+        self._patch_mapping = _patch_mapping(objects, regions)
+        self._patch_mapping_identity = self._patch_mapping['identity']
+
+    def _synchronize(self):
+        # This standalone adapter owns a single immutable source/camera binding.
+        pass
+
+    def render_view(self, view_name):
+        self._synchronize()
+        if view_name not in self._poses:
+            raise ValueError('unknown_observation_view')
+        if view_name in self._frames:
+            return self._frames[view_name]
+        pose = self._poses[view_name]
+        size = _size(pose)
+        self._sequence += 1
+        stages = {}
+        if self._measure_stages:
+            started = time.perf_counter_ns()
+        display_identity = getattr(self, '_display_identity', None)
+        object_mask = getattr(self, '_object_mask', None)
+        display_arrays = getattr(self, '_display_arrays', {})
+        raster_options = {} if object_mask is None else {'object_mask': object_mask}
+        raster = rasterize_attention(
+            self.meshes,
+            np.asarray(pose['view_matrix'], dtype=np.float64),
+            np.asarray(pose['projection_matrix'], dtype=np.float64),
+            size,
+            return_owner=True,
+            return_patch_owner=True,
+            face_patch_ids=self._patch_mapping['raw_face_ids'],
+            **raster_options,
+        )
+        if self._measure_stages:
+            closed = time.perf_counter_ns()
+            stages['actual_raster'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
+        if len(raster) not in (3, 4):
+            raise ValueError('common_depth_owner_raster_result_required')
+        buffers = dict(zip(('color', 'depth', 'owners', 'triangle_ids'), raster))
+        buffers = _validated_patch_buffers(buffers, size, len(self.meshes), self._patch_mapping, object_mask)
+        has_raw = 'triangle_ids' in buffers
+        owner_arrays = self._patch_mapping['owner_arrays'] if has_raw else {}
+        owner_schema = OWNER_SCHEMA if has_raw else PATCH_MAPPING_VERSION
+        owner_identity = (self._patch_mapping['owner_identity'] if has_raw
+                          else fingerprint((PATCH_MAPPING_VERSION, self._patch_mapping_identity)))
+        frame_binding = self._binding if display_identity is None else (
+            *self._binding, display_identity, fingerprint(self._image_scope), object_mask)
+        color = buffers['color']
+        for values in buffers.values():
+            values.setflags(write=False)
+        self.output_directory.mkdir(parents=True, exist_ok=True)
+        stem = str(self._sequence).zfill(3) + '-' + fingerprint((frame_binding, owner_identity, view_name))[:24]
+        png = self.output_directory / (stem + '.png')
+        arrays = self.output_directory / (stem + '.npz')
+        if self._measure_stages:
+            started = time.perf_counter_ns()
+        with png.open('xb') as stream:
+            Image.fromarray(color, mode='RGB').save(stream, format='PNG')
+        expected_arrays_sha = None
+        encoded_payload_bytes = 0
+        if getattr(self, '_published_payloads', None) is None:
+            with arrays.open('xb') as stream:
+                np.savez_compressed(stream, **buffers, **self._patch_mapping['arrays'], **owner_arrays, **display_arrays)
+        else:
+            payload_started = time.perf_counter_ns()
+            with BytesIO() as archive:
+                np.savez_compressed(archive, **buffers, **self._patch_mapping['arrays'], **owner_arrays, **display_arrays)
+                encoded = archive.getvalue()
+            encoded_payload_bytes = len(encoded)
+            expected_arrays_sha = hashlib.sha256(encoded).hexdigest()
+            with arrays.open('xb') as stream:
+                stream.write(encoded)
+            del encoded
+            payload_closed = time.perf_counter_ns()
+            stages['private_encoded_archive'] = {
+                'started_ns': payload_started, 'closed_ns': payload_closed,
+                'elapsed_ns': payload_closed - payload_started,
+                'temporary_encoded_payload_bytes': encoded_payload_bytes,
+                'retained_encoded_payload_bytes': 0,
+                'byte_scope': 'Immutable compressed payload length. BytesIO allocator overhead and peak process RSS are unmeasured.',
+                'lifetime': 'Private NPZ encoding through file write, released before disk readback.',
+            }
+        if self._measure_stages:
+            closed = time.perf_counter_ns()
+            stages['PNG_NPZ_publication'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
+            started = closed
+        image_sha = hashlib.sha256(png.read_bytes()).hexdigest()
+        arrays_sha = hashlib.sha256(arrays.read_bytes()).hexdigest()
+        if expected_arrays_sha is not None and arrays_sha != expected_arrays_sha:
+            raise ValueError('actual_frame_array_bytes_required')
+        frame_identity = fingerprint((frame_binding, owner_schema, owner_identity, view_name, self._sequence, image_sha))
+        frame = {
+            'scene_identity': self._binding[0],
+            'candidate_identity': self._binding[1],
+            'mesh_order_identity': self._mesh_order_identity,
+            'owner_schema': owner_schema,
+            'owner_mapping_identity': owner_identity,
+            'triangle_id_scope': TRIANGLE_ID_SCOPE if has_raw else None,
+            'owner_capabilities': {'triangle_ids': has_raw, 'patch_owners': True},
+            'frame_identity': frame_identity,
+            'patch_mapping_version': PATCH_MAPPING_VERSION,
+            'patch_mapping_identity': self._patch_mapping_identity,
+            'patch_roi_ids': list(self._patch_mapping['roi_ids']),
+            'view_name': view_name,
+            'pose': copy.deepcopy(pose),
+            'image_path': str(png),
+            'image_sha256': image_sha,
+            'image_ref': 'active-image:' + frame_identity,
+            'PNG_bytes': png.stat().st_size,
+            'arrays_path': str(arrays),
+            'arrays_sha256': arrays_sha,
+            'compressed_array_file_bytes': arrays.stat().st_size,
+            'arrays': {name: _array_metadata(values) for name, values in
+                       {**buffers, **self._patch_mapping['arrays'], **owner_arrays, **display_arrays}.items()},
+            'array_payload_bytes': sum(values.nbytes for values in buffers.values())
+                                   + sum(values.nbytes for values in self._patch_mapping['arrays'].values())
+                                   + sum(values.nbytes for values in owner_arrays.values())
+                                   + sum(values.nbytes for values in display_arrays.values()),
+            'patch_owner_array_bytes': buffers['patch_owners'].nbytes,
+            'triangle_owner_array_bytes': buffers['triangle_ids'].nbytes if has_raw else 0,
+            'owner_metadata_array_bytes': sum(values.nbytes for values in owner_arrays.values()),
+            'patch_mapping_array_bytes': sum(values.nbytes for values in self._patch_mapping['arrays'].values()),
+            'buffers': buffers,
+            'all_object_count': len(self.meshes),
+            'all_triangle_count': sum(len(mesh.faces) for mesh in self.meshes),
+        }
+        if display_identity is not None:
+            frame.update(display_identity=display_identity, image_scope=copy.deepcopy(self._image_scope),
+                image_scope_identity=fingerprint(self._image_scope),
+                display_metadata_array_bytes=sum(values.nbytes for values in display_arrays.values()))
+        if expected_arrays_sha is not None:
+            frame['temporary_encoded_archive_bytes'] = encoded_payload_bytes
+        if self._measure_stages:
+            closed = time.perf_counter_ns()
+            stages['frame_metadata'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
+            frame['stages'] = stages
+        self._frames[view_name] = frame
+        proofs = getattr(self, '_published_payloads', None)
+        if proofs is not None:
+            # The source adapter replaces image_ref and adds host annotations.
+            # Neither participates in persisted array validation. All original
+            # payload/source/camera/path metadata is independently snapshotted.
+            keys = tuple(key for key in frame if key not in ('buffers', 'stages', 'image_ref'))
+            signature = fingerprint({key: frame[key] for key in keys})
+            proofs[id(frame)] = (frame, keys, signature, _immutable_array_metadata(frame['arrays']))
+        return frame
+
+    def _fresh_published_buffers(self, frame):
+        proofs = getattr(self, '_published_payloads', None)
+        proof = proofs.get(id(frame)) if proofs is not None else None
+        if proof is None or proof[0] is not frame or type(frame.get('buffers')) is not dict:
+            return None
+        _, keys, signature, original_arrays = proof
+        try:
+            if fingerprint({key: frame.get(key) for key in keys}) != signature:
+                return None
+            buffers = frame['buffers']
+            owner_arrays = self._patch_mapping['owner_arrays'] if 'triangle_ids' in buffers else {}
+            current = {**buffers, **self._patch_mapping['arrays'], **owner_arrays,
+                       **getattr(self, '_display_arrays', {})}
+            metadata = {name: _array_metadata(np.asarray(values)) for name, values in current.items()}
+            if _immutable_array_metadata(metadata) != original_arrays:
+                return None
+        except (TypeError, ValueError, OverflowError):
+            return None
+        return buffers
+
+    def validate_frame(self, frame, *, _diagnostics=None):
+        """Check persisted PNG, arrays, camera and source mappings together."""
+        self._synchronize()
+        if _diagnostics is not None:
+            _diagnostics.setdefault('frame_array_decodes', 0)
+            _diagnostics.setdefault('fresh_payload_reuses', 0)
+        if (frame.get('scene_identity'), frame.get('candidate_identity')) != self._binding:
+            raise ValueError('current_scene_camera_frame_required')
+        display_identity = getattr(self, '_display_identity', None)
+        display_arrays = getattr(self, '_display_arrays', {})
+        if display_identity is not None:
+            if (frame.get('display_identity') != display_identity
+                    or frame.get('image_scope') != self._image_scope
+                    or frame.get('image_scope_identity') != fingerprint(self._image_scope)):
+                raise ValueError('current_display_frame_binding_required')
+        elif any(key in frame for key in ('display_identity', 'image_scope', 'image_scope_identity')):
+            raise ValueError('current_display_frame_binding_required')
+        name = frame['view_name']
+        if name not in self._poses:
+            raise ValueError('unknown_observation_view')
+        pose = self._poses[name]
+        if (frame.get('mesh_order_identity', self._mesh_order_identity) != self._mesh_order_identity
+                or 'pose' in frame and frame['pose'] != pose):
+            raise ValueError('current_frame_geometry_camera_binding_required')
+        buffers = frame.get('buffers')
+        if 'arrays_path' in frame:
+            arrays_raw = Path(frame['arrays_path']).read_bytes()
+            if hashlib.sha256(arrays_raw).hexdigest() != frame['arrays_sha256']:
+                raise ValueError('actual_frame_array_bytes_required')
+            stored = self._fresh_published_buffers(frame)
+            if stored is not None:
+                if _diagnostics is not None:
+                    _diagnostics['fresh_payload_reuses'] += 1
+            else:
+                if _diagnostics is not None:
+                    _diagnostics['frame_array_decodes'] += 1
+                with np.load(BytesIO(arrays_raw), allow_pickle=False) as arrays:
+                    if display_identity is not None:
+                        for key, expected in display_arrays.items():
+                            if key not in arrays or arrays[key].dtype != expected.dtype or not np.array_equal(arrays[key], expected):
+                                raise ValueError('saved_display_mapping_mismatch')
+                    elif any(key in arrays for key in _DISPLAY_METADATA_KEYS):
+                        raise ValueError('saved_display_mapping_mismatch')
+                    stored = {key: arrays[key] for key in ('color', 'depth', 'owners')}
+                    if 'patch_owners' in arrays:
+                        stored['patch_owners'] = arrays['patch_owners']
+                        for key in _PATCH_METADATA_KEYS:
+                            expected = self._patch_mapping['arrays'][key]
+                            if key not in arrays or arrays[key].dtype != expected.dtype or not np.array_equal(arrays[key], expected):
+                                raise ValueError('saved_patch_mapping_mismatch')
+                    elif any(key in arrays for key in _PATCH_METADATA_KEYS):
+                        raise ValueError('saved_patch_owner_missing')
+                    if 'triangle_ids' in arrays:
+                        if 'patch_owners' not in arrays:
+                            raise ValueError('saved_patch_owner_missing')
+                        stored['triangle_ids'] = arrays['triangle_ids']
+                        for key in _OWNER_METADATA_KEYS:
+                            expected = self._patch_mapping['owner_arrays'][key]
+                            if key not in arrays or arrays[key].dtype != expected.dtype or not np.array_equal(arrays[key], expected):
+                                raise ValueError('saved_owner_mapping_mismatch')
+                    elif any(key in arrays for key in _OWNER_METADATA_KEYS):
+                        raise ValueError('saved_triangle_owner_missing')
+            if buffers is not None and stored is not buffers:
+                if ('triangle_ids' in buffers) != ('triangle_ids' in stored):
+                    raise ValueError('frame_array_payload_mismatch')
+                for key, values in stored.items():
+                    supplied = np.asarray(buffers[key])
+                    if supplied.dtype != values.dtype or not np.array_equal(supplied, values):
+                        raise ValueError('frame_array_payload_mismatch')
+            buffers = stored
+        if buffers is None:
+            raise ValueError('actual_frame_buffers_required')
+        if 'patch_owners' in buffers:
+            if (frame.get('patch_mapping_version') != PATCH_MAPPING_VERSION
+                    or frame.get('patch_mapping_identity') != self._patch_mapping_identity
+                    or frame.get('patch_roi_ids') != list(self._patch_mapping['roi_ids'])):
+                raise ValueError('current_patch_mapping_frame_required')
+        elif any(key in frame for key in ('patch_mapping_version', 'patch_mapping_identity', 'patch_roi_ids')):
+            raise ValueError('declared_patch_owner_frame_required')
+        has_raw = 'triangle_ids' in buffers
+        capabilities = {'triangle_ids': has_raw, 'patch_owners': True}
+        if has_raw:
+            if (frame.get('owner_schema') != OWNER_SCHEMA
+                    or frame.get('owner_mapping_identity') != self._patch_mapping['owner_identity']
+                    or frame.get('triangle_id_scope') != TRIANGLE_ID_SCOPE
+                    or frame.get('owner_capabilities') != capabilities):
+                raise ValueError('current_owner_mapping_frame_required')
+        elif (frame.get('owner_schema') not in (None, PATCH_MAPPING_VERSION)
+                or frame.get('triangle_id_scope') is not None
+                or frame.get('owner_capabilities', capabilities) != capabilities):
+            raise ValueError('declared_triangle_owner_frame_required')
+        buffers = _validated_patch_buffers(buffers, _size(pose), len(self.meshes), self._patch_mapping,
+                                           getattr(self, '_object_mask', None))
+        for values in buffers.values():
+            values.setflags(write=False)
+        raw = Path(frame['image_path']).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != frame['image_sha256']:
+            raise ValueError('actual_PNG_bytes_required')
+        with Image.open(BytesIO(raw)) as image:
+            if (image.format != 'PNG' or image.mode != 'RGB'
+                    or image.size != (_size(pose), _size(pose))
+                    or not np.array_equal(np.asarray(image), buffers['color'])):
+                raise ValueError('PNG_RGB_frame_array_binding_required')
+        return buffers
+
+
+class ActiveObservationImages(SceneObservationImages):
     """Own full meshes and current-source frames for one observation session.
 
     ``render_view`` and ``render_next`` return frame dictionaries containing
@@ -297,138 +658,17 @@ class ActiveObservationImages:
         name = self.session.next_view()
         return None if name is None else self.render_view(name)
 
-    def render_view(self, view_name):
-        self._synchronize()
-        if view_name not in self._poses:
-            raise ValueError('unknown_observation_view')
-        if view_name in self._frames:
-            return self._frames[view_name]
-        pose = self._poses[view_name]
-        size = _size(pose)
-        self._sequence += 1
+    def observe_frame(self, frame, *, include_buffers=False):
+        if type(include_buffers) is not bool:
+            raise ValueError('include_buffers_must_be_boolean')
         stages = {}
         if self._measure_stages:
             started = time.perf_counter_ns()
-        raster = rasterize_attention(
-            self.meshes,
-            np.asarray(pose['view_matrix'], dtype=np.float64),
-            np.asarray(pose['projection_matrix'], dtype=np.float64),
-            size,
-            return_owner=True,
-            return_patch_owner=True,
-            face_patch_ids=self._patch_mapping['face_ids'],
-        )
-        if self._measure_stages:
-            closed = time.perf_counter_ns()
-            stages['actual_raster'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
-        if len(raster) not in (3, 4):
-            raise ValueError('common_depth_owner_raster_result_required')
-        buffers = dict(zip(('color', 'depth', 'owners', 'patch_owners'), raster))
-        buffers = _validated_patch_buffers(buffers, size, len(self.meshes), self._patch_mapping)
-        color = buffers['color']
-        for values in buffers.values():
-            values.setflags(write=False)
-        self.output_directory.mkdir(parents=True, exist_ok=True)
-        stem = str(self._sequence).zfill(3) + '-' + fingerprint((self._binding, self._patch_mapping_identity, view_name))[:24]
-        png = self.output_directory / (stem + '.png')
-        arrays = self.output_directory / (stem + '.npz')
-        if self._measure_stages:
-            started = time.perf_counter_ns()
-        with png.open('xb') as stream:
-            Image.fromarray(color, mode='RGB').save(stream, format='PNG')
-        with arrays.open('xb') as stream:
-            np.savez_compressed(stream, **buffers, **self._patch_mapping['arrays'])
-        if self._measure_stages:
-            closed = time.perf_counter_ns()
-            stages['PNG_NPZ_publication'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
-            started = closed
-        image_sha = hashlib.sha256(png.read_bytes()).hexdigest()
-        frame = {
-            'scene_identity': self._binding[0],
-            'candidate_identity': self._binding[1],
-            'mesh_order_identity': self._mesh_order_identity,
-            'patch_mapping_version': PATCH_MAPPING_VERSION,
-            'patch_mapping_identity': self._patch_mapping_identity,
-            'patch_roi_ids': list(self._patch_mapping['roi_ids']),
-            'view_name': view_name,
-            'pose': copy.deepcopy(pose),
-            'image_path': str(png),
-            'image_sha256': image_sha,
-            'image_ref': 'active-image:' + fingerprint((self._binding, self._patch_mapping_identity, view_name, image_sha)),
-            'PNG_bytes': png.stat().st_size,
-            'arrays_path': str(arrays),
-            'arrays_sha256': hashlib.sha256(arrays.read_bytes()).hexdigest(),
-            'compressed_array_file_bytes': arrays.stat().st_size,
-            'arrays': {name: _array_metadata(values) for name, values in
-                       {**buffers, **self._patch_mapping['arrays']}.items()},
-            'array_payload_bytes': sum(values.nbytes for values in buffers.values())
-                                   + sum(values.nbytes for values in self._patch_mapping['arrays'].values()),
-            'patch_owner_array_bytes': buffers['patch_owners'].nbytes,
-            'patch_mapping_array_bytes': sum(values.nbytes for values in self._patch_mapping['arrays'].values()),
-            'buffers': buffers,
-            'all_object_count': len(self.meshes),
-            'all_triangle_count': sum(len(mesh.faces) for mesh in self.meshes),
-        }
-        if self._measure_stages:
-            closed = time.perf_counter_ns()
-            stages['frame_metadata'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
-            frame['stages'] = stages
-        self._frames[view_name] = frame
-        return frame
-
-    def observe_frame(self, frame):
-        stages = {}
-        if self._measure_stages:
-            started = time.perf_counter_ns()
-        self._synchronize()
-        if (frame.get('scene_identity'), frame.get('candidate_identity')) != self._binding:
-            raise ValueError('current_scene_camera_frame_required')
+        buffers = self.validate_frame(frame)
         name = frame['view_name']
-        if name not in self._poses:
-            raise ValueError('unknown_observation_view')
         pose = self._poses[name]
-        if (frame.get('mesh_order_identity', self._mesh_order_identity) != self._mesh_order_identity
-                or 'pose' in frame and frame['pose'] != pose):
-            raise ValueError('current_frame_geometry_camera_binding_required')
-        buffers = frame.get('buffers')
-        if 'arrays_path' in frame:
-            arrays_raw = Path(frame['arrays_path']).read_bytes()
-            if hashlib.sha256(arrays_raw).hexdigest() != frame['arrays_sha256']:
-                raise ValueError('actual_frame_array_bytes_required')
-            with np.load(BytesIO(arrays_raw), allow_pickle=False) as arrays:
-                stored = {key: arrays[key] for key in ('color', 'depth', 'owners')}
-                if 'patch_owners' in arrays:
-                    stored['patch_owners'] = arrays['patch_owners']
-                    for key in _PATCH_METADATA_KEYS:
-                        expected = self._patch_mapping['arrays'][key]
-                        if key not in arrays or arrays[key].dtype != expected.dtype or not np.array_equal(arrays[key], expected):
-                            raise ValueError('saved_patch_mapping_mismatch')
-                elif any(key in arrays for key in _PATCH_METADATA_KEYS):
-                    raise ValueError('saved_patch_owner_missing')
-            if buffers is not None:
-                for key, values in stored.items():
-                    supplied = np.asarray(buffers[key])
-                    if supplied.dtype != values.dtype or not np.array_equal(supplied, values):
-                        raise ValueError('frame_array_payload_mismatch')
-            buffers = stored
-        if buffers is None:
-            raise ValueError('actual_frame_buffers_required')
-        if 'patch_owners' in buffers:
-            if (frame.get('patch_mapping_version') != PATCH_MAPPING_VERSION
-                    or frame.get('patch_mapping_identity') != self._patch_mapping_identity
-                    or frame.get('patch_roi_ids') != list(self._patch_mapping['roi_ids'])):
-                raise ValueError('current_patch_mapping_frame_required')
-        elif any(key in frame for key in ('patch_mapping_version', 'patch_mapping_identity', 'patch_roi_ids')):
-            raise ValueError('declared_patch_owner_frame_required')
-        buffers = _validated_patch_buffers(buffers, _size(pose), len(self.meshes), self._patch_mapping)
-        raw = Path(frame['image_path']).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != frame['image_sha256']:
-            raise ValueError('actual_PNG_bytes_required')
-        with Image.open(BytesIO(raw)) as image:
-            if (image.format != 'PNG' or image.mode != 'RGB'
-                    or image.size != (_size(pose), _size(pose))
-                    or not np.array_equal(np.asarray(image), buffers['color'])):
-                raise ValueError('PNG_RGB_frame_array_binding_required')
+        has_raw = 'triangle_ids' in buffers
+        capabilities = {'triangle_ids': has_raw, 'patch_owners': True}
         if self._measure_stages:
             closed = time.perf_counter_ns()
             stages['load_validate'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
@@ -439,6 +679,12 @@ class ActiveObservationImages:
             closed = time.perf_counter_ns()
             stages['readability'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
             started = closed
+        image_ref = frame.get('image_ref')
+        if not image_ref:
+            reference_binding = (self._binding, self._patch_mapping_identity, name, frame['image_sha256'])
+            if has_raw:
+                reference_binding += (OWNER_SCHEMA, self._patch_mapping['owner_identity'], frame.get('frame_identity'))
+            image_ref = 'active-image:' + fingerprint(reference_binding)
         receipt = {
             'scene_identity': self._binding[0],
             'candidate_identity': self._binding[1],
@@ -446,9 +692,7 @@ class ActiveObservationImages:
             'actual_image_delivered': True,
             'image_path': str(Path(frame['image_path']).resolve()),
             'image_sha256': frame['image_sha256'],
-            'image_ref': frame.get('image_ref') or 'active-image:' + fingerprint(
-                (self._binding, self._patch_mapping_identity, name, frame['image_sha256']),
-            ),
+            'image_ref': image_ref,
             'patch_mapping_version': PATCH_MAPPING_VERSION,
             'patch_mapping_identity': self._patch_mapping_identity,
             'patch_roi_ids': list(self._patch_mapping['roi_ids']),
@@ -457,7 +701,12 @@ class ActiveObservationImages:
             'pixel_rows': rows,
         }
         update = self.session.observe(receipt)
-        result = {'receipt': receipt, 'pixel_rows': rows, 'update': update, 'summary': self.session.summary()}
+        result = {'receipt': receipt, 'pixel_rows': rows, 'update': update, 'summary': self.session.summary(),
+                  'owner_schema': OWNER_SCHEMA if has_raw else PATCH_MAPPING_VERSION,
+                  'owner_mapping_identity': (self._patch_mapping['owner_identity'] if has_raw else None),
+                  'owner_capabilities': capabilities}
+        if include_buffers:
+            result['buffers'] = buffers
         if self._measure_stages:
             closed = time.perf_counter_ns()
             stages['state_commit'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
@@ -465,4 +714,4 @@ class ActiveObservationImages:
         return result
 
 
-__all__ = ['ActiveObservationImages']
+__all__ = ['ActiveObservationImages', 'SceneObservationImages']

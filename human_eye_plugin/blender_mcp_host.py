@@ -43,7 +43,9 @@ _MAX_REQUEST_BYTES = 32 * 1024
 _MAX_RESIDENT_INIT_BYTES = 1024 * 1024
 _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _OBSERVATION_UNPROBED = object()
-_OBSERVATION_COMMANDS=frozenset({'capture_directory','capture_task','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit'})
+_SELECTIVE_SOURCE_REGION = 'capture_source_region_pair'
+_SELECTIVE_CAPTURE_CACHE_BYTES = 2 * 1024 * 1024
+_OBSERVATION_COMMANDS=frozenset({'capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit',_SELECTIVE_SOURCE_REGION})
 _STRUCTURE_COMMANDS=frozenset({'observe_arm_twist','mesh_structure_capabilities','observe_mesh_structure','mesh_region_summary_capabilities',
     'observe_mesh_structure_summary','patch_observation_capabilities','observe_patch',
     'nonplanar_observation_capabilities','observe_nonplanar_patch','surface_geometry_capabilities','observe_surface_geometry','capture_surface_source','reference_view_capabilities','observe_reference_patch'})
@@ -186,6 +188,7 @@ class BlenderMCPHost:
         self._resident_slot = '_human_eye_mcp_resident_' + hashlib.sha256(str(root).encode('utf8')).hexdigest()[:20]
         self._resident_ready = False
         self._scene_decoder = SceneDeltaDecoder()
+        self._selective_capture = None
         self.host, self.port, self.timeout_s = str(address), port, float(timeout_s)
         self._lock = threading.RLock()
         self._closed = False
@@ -193,6 +196,31 @@ class BlenderMCPHost:
         self._native_observation_caps = _OBSERVATION_UNPROBED
         self._observation_depth = 0
         self._observation_document_epoch = _OBSERVATION_UNPROBED
+        self._local_refine_bundle = None
+
+    def enable_local_refine(self):
+        sources = {}
+        hashes = []
+        for name in ('_surface_geometry_032', 'local_refine_contact', 'local_refine_visual', 'local_refine_native'):
+            path = self.source.with_name(name + '.py').resolve(strict=True)
+            if path.parent != self.source.parent:
+                raise ValueError('local_refine_trusted_blender_source_required')
+            with path.open('rb') as stream:
+                data = stream.read(128 * 1024 + 1)
+            if len(data) > 128 * 1024:
+                raise ValueError('local_refine_blender_source_limit')
+            hashes.append(hashlib.sha256(data).hexdigest())
+            sources[name] = (str(path), base64.b64encode(zlib.compress(data)).decode('ascii'))
+        tag = hashlib.sha256(''.join(hashes).encode('ascii')).hexdigest()
+        self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources)
+
+    def local_refine(self, spec):
+        if self._local_refine_bundle is None or type(spec) is not dict:
+            raise ValueError('local_refine_not_enabled_on_fixed_host')
+        deadline = spec.get('deadline_ns')
+        if type(deadline) is not int or time.perf_counter_ns() >= deadline:
+            raise ValueError('local_refine_native_deadline')
+        return self._request('local_refine', {'spec': spec})
 
     @property
     def is_alive(self) -> bool:
@@ -202,6 +230,7 @@ class BlenderMCPHost:
     def close(self) -> None:
         with self._lock:
             self._closed = True
+            self._selective_capture = None
 
     def _ensure_live(self):
         if not self.is_alive:
@@ -247,6 +276,107 @@ class BlenderMCPHost:
 
     def capture_task_scene(self, selectors) -> dict[str, Any]:
         return self._request('capture_task', {'selectors': selectors})
+
+    def capture_source_region_pair(self, target, reference, world_box_m, deadline_ns, max_response_bytes):
+        """Request fresh host confirmation before using one bounded private capture."""
+        now = time.perf_counter_ns()
+        if type(deadline_ns) is not int or deadline_ns <= now:
+            raise ValueError('selective_source_region_deadline')
+        if type(max_response_bytes) is not int or not 1 <= max_response_bytes <= _MAX_RESPONSE_BYTES:
+            raise ValueError('selective_source_region_response_budget')
+        deadline_ns = min(deadline_ns, now + int(self.timeout_s * 1e9))
+        params = {'target': target, 'reference': reference, 'world_box_m': world_box_m,
+                  'deadline_ns': deadline_ns, 'max_response_bytes': max_response_bytes}
+        # JSON distinguishes the signed-zero endpoints which ordinary equality merges.
+        key = json.dumps([target, reference, world_box_m], sort_keys=True, ensure_ascii=False,
+                         allow_nan=False, separators=(',', ':'))
+        with self._lock:
+            previous = self._selective_capture
+            self._selective_capture = None
+            known = (previous if previous is not None and previous[0] == key
+                     and len(previous[2]) <= max_response_bytes else None)
+            if known is not None:
+                params['known'] = dict(known[1])
+            reply = self._request(_SELECTIVE_SOURCE_REGION, params)
+            try:
+                return self._materialize_selective_capture(reply, key, known, params)
+            except (ValueError, TypeError, KeyError, UnicodeError, RecursionError) as error:
+                self._fail('Invalid private source-region residency response: ' + str(error))
+
+    def _materialize_selective_capture(self, reply, key, known, params):
+        from .source_region import _validate_selective_capture
+
+        def check_deadline(_stage):
+            if time.perf_counter_ns() >= params['deadline_ns']:
+                raise ValueError('selective_source_region_deadline')
+
+        started = time.perf_counter_ns()
+        if (set(reply) != {'schema','host_source_sha256','lease','capture','work','stages'}
+                or reply['schema'] != 'human-eye-private-source-region-residency-v1'
+                or reply['host_source_sha256'] != self._readonly_host_source_sha256
+                or type(reply['work']) is not dict or type(reply['stages']) is not dict
+                or any(name in reply['work'] for name in
+                       ('connector_reused_payload','connector_retained_bytes','connector_cache_limit_bytes'))
+                or 'connector_materialization' in reply['stages']):
+            raise ValueError('selective_source_region_residency_envelope')
+        lease, capture, work, stages = (reply[name] for name in ('lease','capture','work','stages'))
+        if lease is not None and (type(lease) is not dict or set(lease) != {
+                'document_epoch','instance_id','epoch','revision','selection_sha256','payload_sha256'}
+                or any(type(lease[field]) is not str or re.fullmatch('[0-9a-f]{64}',lease[field]) is None
+                       for field in ('document_epoch','selection_sha256','payload_sha256'))
+                or type(lease['instance_id']) is not str or re.fullmatch('[0-9a-f]{32}',lease['instance_id']) is None
+                or any(type(lease[field]) is not int or lease[field] < 0 for field in ('epoch','revision'))):
+            raise ValueError('selective_source_region_lease_shape')
+        reused = capture is None
+        if reused:
+            if known is None or lease != known[1] or work.get('mode') != 'lease_hit':
+                raise ValueError('selective_source_region_ack_without_exact_capture')
+            materialization = known[2]
+            capture = _loads(materialization)
+            capture.update(work=work,stages=stages)
+        else:
+            if (type(capture) is not dict or capture.get('work') != work or capture.get('stages') != stages
+                    or work.get('mode') not in ('resident_capture','uncached_capture')
+                    or work['mode'] == 'uncached_capture' and lease is not None):
+                raise ValueError('selective_source_region_full_envelope_mismatch')
+            materialization = None
+
+        # Validate current accounting even when the geometry came from the private lease.
+        capture['work'] = dict(work,connector_reused_payload=reused)
+        _validate_selective_capture(capture, params['target'], params['reference'], params['world_box_m'],
+                                    self._readonly_host_source_sha256, check_deadline)
+        if lease is not None:
+            if (lease['document_epoch'] != capture['binding']['document_epoch']
+                    or lease['payload_sha256'] != capture['payload_sha256']):
+                raise ValueError('selective_source_region_lease_payload_binding')
+            if materialization is None:
+                geometry = {field: value for field,value in capture.items() if field not in ('work','stages')}
+                materialization = json.dumps(geometry, ensure_ascii=False, allow_nan=False,
+                                             separators=(',', ':')).encode('utf8')
+            if len(materialization) <= min(_SELECTIVE_CAPTURE_CACHE_BYTES,params['max_response_bytes']):
+                check_deadline('before_selective_capture_cache')
+                self._selective_capture = key,dict(lease),materialization
+        retained = len(self._selective_capture[2]) if self._selective_capture is not None else 0
+        capture['work'].update(connector_retained_bytes=retained,
+                               connector_cache_limit_bytes=_SELECTIVE_CAPTURE_CACHE_BYTES)
+        closed = time.perf_counter_ns()
+        check_deadline('before_selective_capture_return')
+        capture['stages'] = dict(stages, connector_materialization={
+            'started_ns':started, 'closed_ns':closed, 'elapsed_ns':closed-started})
+        return capture
+
+    def capture_active_observation(self, selector, deadline_ns, max_response_bytes):
+        now = time.perf_counter_ns()
+        if type(deadline_ns) is not int or now >= deadline_ns:
+            raise ValueError('active_observation_target_deadline_exceeded')
+        if type(max_response_bytes) is not int or not 1 <= max_response_bytes <= _MAX_RESPONSE_BYTES:
+            raise ValueError('active_observation_target_document_budget')
+        deadline_ns = min(deadline_ns, now + int(self.timeout_s * 1e9))
+        result = self._request('capture_active_observation', dict(selector=selector,
+            deadline_ns=deadline_ns, max_response_bytes=max_response_bytes))
+        if time.perf_counter_ns() >= deadline_ns:
+            raise ValueError('active_observation_target_deadline_exceeded')
+        return result
 
     def capture_directory(self, deadline_ns, max_response_bytes):
         now = time.perf_counter_ns()
@@ -469,6 +599,8 @@ class BlenderMCPHost:
             return self._observation_code(command, params, request_id)
         if command in {'capture_evidence', 'motion_begin', 'motion_status', 'motion_end'}:
             return self._supervision_code(command, params, request_id)
+        if command == 'local_refine' and self._local_refine_bundle is not None:
+            return self._resident_code(command, params, request_id, 128 * 1024)
         if command not in {'capture', 'apply'}:
             raise ValueError('Unsupported fixed host command')
         return self._resident_code(command, params, request_id, 4096)
@@ -511,25 +643,57 @@ class BlenderMCPHost:
                              ensure_ascii=True, allow_nan=False, separators=(',', ':'))
         if len(request.encode('utf8')) > limit:
             raise ValueError('Fixed host request exceeds ' + str(limit) + ' bytes')
-        methods = {'capture': 'capture_scene', 'capture_task': 'capture_task_scene',
+        methods = {'capture_task': 'capture_task_scene',
                    'motion_begin': 'begin_motion_goal', 'motion_status': 'motion_goal_status',
                    'motion_end': 'end_motion_goal', 'apply': 'apply_transform'}
         method = methods.get(command, command)
         lines = ['import json as _json, contextlib as _cl, io as _io',
                  '_request = _json.loads(' + repr(request) + ')', 'try:']
         lines += self._resident_setup()
-        if command == 'native_observation_capabilities':
+        baseline = None
+        if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
+            baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
+        if command == 'local_refine':
+            package, sources = self._local_refine_bundle
+            lines += [
+                '    import types as _types, base64 as _b64, zlib as _zl',
+                '    _package_name = ' + repr(package),
+                '    if _package_name not in _sys.modules:',
+                '        _bundle = {}',
+                '        _package = _types.ModuleType(_package_name)',
+                '        _package.__path__ = []',
+                '        _sys.modules[_package_name] = _package',
+                '        try:',
+                '            for _n, (_filename, _blob) in ' + repr(sources) + '.items():',
+                '                _m = _types.ModuleType(_package_name + "." + _n)',
+                '                _m.__package__, _m.__file__ = _package_name, _filename',
+                '                _bundle[_m.__name__] = _m',
+                '                _sys.modules[_m.__name__] = _m',
+                '                setattr(_package, _n, _m)',
+                '                exec(compile(_zl.decompress(_b64.b64decode(_blob)), _filename, "exec", dont_inherit=True), _m.__dict__)',
+                '        except Exception:',
+                '            for _name in _bundle: _sys.modules.pop(_name, None)',
+                '            _sys.modules.pop(_package_name, None)',
+                '            raise',
+                '    _worker = _sys.modules[_package_name + ".local_refine_native"]',
+                '    with _cl.redirect_stdout(_io.StringIO()):',
+                '        _result = _worker.dispatch(_request["params"]["spec"], _host)',
+            ]
+        elif command == 'native_observation_capabilities':
             lines.append("    _result = _host.native_observation_capabilities() if getattr(_host, 'native_observation_protocol', None) == " + repr(NATIVE_OBSERVATION_PROTOCOL) + " else {'supported': False}")
+        elif command == 'capture':
+            lines += ['    with _cl.redirect_stdout(_io.StringIO()):',
+                      '        _result = _host._capture_scene_delta(_json.loads(' + repr(baseline)
+                      + "), **_request['params'])"]
         else:
             lines += ['    with _cl.redirect_stdout(_io.StringIO()):',
                       '        _result = getattr(_host, ' + repr(method) + ")(**_request['params'])"]
-        if command in {'capture', 'capture_task', 'capture_nearest_candidates', 'capture_surface_scan'}:
-            baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
+        if baseline is not None and command != 'capture':
             lines.append('    _result = _host.capture_delta(_result, _json.loads(' + repr(baseline) + '))')
         lines += [
             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
             'except Exception as _exc:',
-            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply'}}",
+            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply' or (_request['command'] == 'local_refine' and _request['params']['spec']['op'] in ('preview', 'revert', 'commit') and not isinstance(_exc, ValueError))}}",
             'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
         ]
         return '\n'.join(lines)
@@ -543,7 +707,9 @@ class BlenderMCPHost:
 
     def _observation_code(self, command, params, request_id):
         required = {'capture': set(), 'capture_evidence': set(), 'capture_task': {'selectors'},
+            _SELECTIVE_SOURCE_REGION: {'target', 'reference', 'world_box_m', 'deadline_ns', 'max_response_bytes'},
             'capture_directory': {'deadline_ns', 'max_response_bytes'},
+            'capture_active_observation': {'selector', 'deadline_ns', 'max_response_bytes'},
             'capture_nearest_candidates': {'focal_id', 'deadline_ns', 'max_response_bytes'},
             'capture_surface_scan': {'threshold_m', 'deadline_ns', 'max_response_bytes'},
             'native_observation_capabilities': set(),
@@ -551,6 +717,8 @@ class BlenderMCPHost:
             'last_readonly_native_audit': {'request_id'}}
         if command == 'capture_nearest_candidates' and type(params) is dict and 'selector' in params:
             required[command] = required[command] | {'selector'}
+        if command == _SELECTIVE_SOURCE_REGION and type(params) is dict and 'known' in params:
+            required[command] = required[command] | {'known'}
         if command not in required or type(params) is not dict or set(params) != required[command]:
             raise ValueError('Invalid fixed native observation command')
         return self._resident_code(command, params, request_id, 8192 if command == 'capture_task' else 4096)
@@ -573,6 +741,7 @@ class BlenderMCPHost:
 
     def _fail(self, message):
         self._poisoned = True
+        self._selective_capture = None
         raise HostTransportError(message)
 
     def _request(self, command, params):
@@ -587,11 +756,18 @@ class BlenderMCPHost:
             payload = json.dumps({"type": "execute_code", "params": {"code": code}},
                                  allow_nan=False, separators=(",", ":")).encode("utf-8")
             request_limit = (_MAX_RESIDENT_INIT_BYTES if not self._resident_ready or command == 'observe_arm_twist' else
+                             256 * 1024 if command == 'local_refine' else
                              64 * 1024 if command in {'capture', 'capture_task', 'capture_nearest_candidates', 'capture_surface_scan'} else _MAX_REQUEST_BYTES)
             if len(payload) > request_limit:
                 raise ValueError("BlenderMCP request exceeds the transport size limit")
             try:
-                outer = self._exchange(payload)
+                if command == _SELECTIVE_SOURCE_REGION:
+                    outer = self._exchange(payload, deadline_ns=params['deadline_ns'],
+                                           max_response_bytes=params['max_response_bytes'])
+                elif command == 'local_refine':
+                    outer = self._exchange(payload, deadline_ns=params['spec']['deadline_ns'])
+                else:
+                    outer = self._exchange(payload)
                 if (not isinstance(outer, dict) or outer.get("status") != "success"
                         or set(outer) != {"status", "result"}):
                     raise ValueError("BlenderMCP returned an unsuccessful or unexpected response")
@@ -622,11 +798,13 @@ class BlenderMCPHost:
                 if not isinstance(result, dict):
                     raise ValueError("BlenderMCP host result must be an object")
                 self._resident_ready = True
-                if command in {'capture', 'capture_task', 'capture_nearest_candidates', 'capture_surface_scan'}:
+                if command == _SELECTIVE_SOURCE_REGION and time.perf_counter_ns() >= params['deadline_ns']:
+                    raise ValueError('selective_source_region_deadline')
+                if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
                     result = self._scene_decoder.apply(result)
                 if command == 'capture_directory':
                     self._record_observation_document(result.get('binding', {}))
-                if self._observation_depth and command in {'capture', 'capture_evidence', 'capture_task'}:
+                if self._observation_depth and command in {'capture', 'capture_evidence', 'capture_task', 'capture_active_observation'}:
                     capture = result.get('capture') if command == 'capture_evidence' else result
                     self._record_observation_document(capture)
                 if command == "apply" and (result.get("status") == "rejected_before_mutation" or "rejection" in result):
@@ -638,6 +816,7 @@ class BlenderMCPHost:
             except HostRemoteError:
                 raise
             except _ReadonlyPreconnectUnavailable:
+                self._selective_capture = None
                 if self._observation_depth and command in _READONLY_COMMANDS:
                     self._native_observation_caps = _OBSERVATION_UNPROBED
                 else:
@@ -645,6 +824,7 @@ class BlenderMCPHost:
                 raise
             except HostTransportError:
                 self._poisoned = True
+                self._selective_capture = None
                 raise
             except (OSError, ValueError, TypeError, KeyError, IndexError, UnicodeError, RecursionError) as exc:
                 self._fail("BlenderMCP response unavailable or invalid; execution outcome unknown: " + str(exc))
@@ -698,9 +878,13 @@ class BlenderMCPHost:
             connection.close()
             raise
 
-    def _exchange(self, payload):
+    def _exchange(self, payload, *, deadline_ns=None, max_response_bytes=None):
         # The addon keeps sockets open. Scan new bytes to find the outer endpoint.
-        deadline = time.monotonic() + self.timeout_s
+        if max_response_bytes is None:
+            max_response_bytes = _MAX_RESPONSE_BYTES
+        timeout_s = self.timeout_s if deadline_ns is None else min(
+            self.timeout_s, (deadline_ns - time.perf_counter_ns()) / 1e9)
+        deadline = time.monotonic() + timeout_s
         try:
             connection = self._connect(deadline)
         except (OSError, TimeoutError) as exc:
@@ -721,11 +905,11 @@ class BlenderMCPHost:
                 if remaining <= 0:
                     raise TimeoutError("BlenderMCP request timed out")
                 connection.settimeout(remaining)
-                chunk = connection.recv(min(65536, _MAX_RESPONSE_BYTES + 1 - len(buffer)))
+                chunk = connection.recv(min(65536, max_response_bytes + 1 - len(buffer)))
                 if not chunk:
                     raise ValueError("BlenderMCP disconnected before a complete response")
                 buffer.extend(chunk)
-                if len(buffer) > _MAX_RESPONSE_BYTES:
+                if len(buffer) > max_response_bytes:
                     raise ValueError("BlenderMCP response exceeds the size limit")
                 if boundary.feed(chunk):
                     return _loads(buffer.decode("utf-8"))

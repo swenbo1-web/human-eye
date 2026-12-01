@@ -1,0 +1,480 @@
+"""Fixed native camera comparisons for one already-bound local repair.
+
+This borrows the rendering recipe from the independent 021 studio. Camera
+and crop values are supplied by the trusted configuration, and only active
+Blender scene geometry and materials enter a render.
+"""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from hashlib import file_digest, sha256
+import json
+import math
+import os
+from pathlib import Path
+import struct
+import subprocess
+import tempfile
+from time import perf_counter_ns
+from uuid import uuid4
+import zlib
+
+import bpy
+from mathutils import Matrix, Vector
+import numpy as np
+
+
+DETAIL = ("front", "target_angle")
+PORTRAIT = ("portrait",)
+MAX_IMAGE_BYTES = 8 * 1024 * 1024
+NO_GEOMETRY = {"CAMERA", "LIGHT", "EMPTY", "ARMATURE", "LATTICE", "LIGHT_PROBE", "SPEAKER"}
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def validate(config):
+    if (type(config) is not dict or set(config) != {"size", "views"}
+            or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
+            or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
+        raise ValueError("local_refine_visual_registration_required")
+    size = config["size"]
+    for role, pose in config["views"].items():
+        if type(pose) is not dict or set(pose) != {"target", "back", "scale", "crop"}:
+            raise ValueError("local_refine_visual_camera_invalid")
+        for vector in (pose["target"], pose["back"]):
+            if (type(vector) is not list or len(vector) != 3 or not all(type(x) in (int, float)
+                    and math.isfinite(x) and abs(x) <= 1000 for x in vector)):
+                raise ValueError("local_refine_visual_camera_invalid")
+        if (math.hypot(*pose["back"][:2]) < 1e-4 or type(pose["scale"]) not in (int, float)
+                or not .001 <= pose["scale"] <= 20):
+            raise ValueError("local_refine_visual_camera_invalid")
+        crop = pose["crop"]
+        if role == "portrait":
+            if crop is not None:
+                raise ValueError("local_refine_visual_portrait_must_show_full_frame")
+        elif (type(crop) is not list or len(crop) != 4 or any(type(v) is not int for v in crop)
+              or not 0 <= crop[0] < crop[2] <= size or not 0 <= crop[1] < crop[3] <= size
+              or not 64 <= crop[2]-crop[0] <= 720 or not 64 <= crop[3]-crop[1] <= 720):
+            raise ValueError("local_refine_visual_crop_invalid")
+    return config
+
+
+def _stamp(appearance):
+    return sha256(json.dumps(appearance, sort_keys=True, allow_nan=False,
+                             separators=(",", ":")).encode("utf8")).hexdigest()
+
+
+def _packed_image(image):
+    # The frozen studio subject uses packed stills. A stream, external path,
+    # or edited pixel buffer cannot serve a persistent camera comparison.
+    if image.is_dirty or not image.packed_files or image.source != "FILE":
+        raise ValueError("local_refine_visual_texture_not_pinned_still")
+    return [image.name_full, image.colorspace_settings.name, image.alpha_mode,
+            [sha256(row.packed_file.data).hexdigest() for row in image.packed_files]]
+
+
+def _typed(value):
+    if value is None or isinstance(value, (str, bool, int, float)):
+        return value
+    try:
+        return [_typed(item) for item in value]
+    except TypeError:
+        return None
+
+
+def _properties(value):
+    # Functional primitive RNA settings, not editor layout or display selection.
+    return {prop.identifier: _typed(getattr(value, prop.identifier)) for prop in value.bl_rna.properties
+            if not prop.is_readonly and prop.type in {"BOOLEAN", "INT", "FLOAT", "STRING", "ENUM"}
+            and prop.identifier not in {"select", "width", "height", "location", "name", "label", "show_options",
+                                        "show_preview", "show_texture", "hide"}}
+
+
+def _node_tree(tree, ancestors=()):
+    if tree is None:
+        return None
+    if tree in ancestors or tree.animation_data is not None:
+        raise ValueError("local_refine_visual_animated_or_recursive_material")
+    rows = []
+    for node in tree.nodes:
+        image, ramp, mapping = (getattr(node, field, None) for field in ("image", "color_ramp", "mapping"))
+        pointer_extras = []
+        if ramp is not None:
+            pointer_extras.append([_properties(ramp), [[element.position, list(element.color)] for element in ramp.elements]])
+        if mapping is not None and hasattr(mapping,"curves"):
+            pointer_extras.append([_properties(mapping), [[_properties(p) for p in c.points] for c in mapping.curves]])
+        rows.append([node.name, node.bl_idname, _properties(node),
+                     [[socket.identifier, _typed(getattr(socket, "default_value", None))] for socket in node.inputs],
+                     [[socket.identifier, _typed(getattr(socket, "default_value", None))] for socket in node.outputs],
+                     _packed_image(image) if image is not None else None, pointer_extras,
+                     _node_tree(getattr(node, "node_tree", None), (*ancestors, tree))])
+    return [rows, [[link.from_node.name, link.from_socket.identifier, link.to_node.name,
+                    link.to_socket.identifier, link.is_muted] for link in tree.links]]
+
+
+def _array(collection, member, width, dtype):
+    values = np.empty(len(collection) * width, dtype=dtype)
+    collection.foreach_get(member, values)
+    return sha256(values.tobytes()).hexdigest()
+
+
+def _attributes(mesh):
+    layers = []
+    for item in mesh.color_attributes:
+        layers.append([item.name, item.domain, item.data_type, _array(item.data, "color", 4, np.float32)])
+    for item in mesh.uv_layers:
+        layers.append([item.name, item.active_render, _array(item.uv, "vector", 2, np.float32)])
+    return layers
+
+
+def context(source, subject, geometry_sha):
+    meshes, rows = [], []
+    for obj in sorted(source.objects, key=lambda o: o.name_full):
+        if obj.hide_render or obj.type in NO_GEOMETRY:
+            continue
+        if (len(meshes) >= 16 or obj.type != "MESH" or obj.library or obj.modifiers
+                or obj.data.library or (obj != subject and obj.data.shape_keys)):
+            raise ValueError("local_refine_visual_render_source_unqualified")
+        mesh = obj.data
+        mats = []
+        for slot in obj.material_slots:
+            material = slot.material
+            if material is not None and material.animation_data is not None:
+                raise ValueError("local_refine_visual_animated_or_recursive_material")
+            mats.append([slot.link, material.name_full, _properties(material), _node_tree(material.node_tree)]
+                        if material is not None else None)
+        rows.append([obj.name_full, [list(row) for row in obj.matrix_world],
+                     list(obj.color), mats, _attributes(mesh), _array(mesh.polygons, "material_index", 1, np.int32),
+                     None if obj == subject else [_array(mesh.vertices, "co", 3, np.float32),
+                                                   _array(mesh.loops, "vertex_index", 1, np.int32)]])
+        meshes.append(obj)
+    if subject not in meshes:
+        raise ValueError("local_refine_visual_subject_missing")
+    appearance = _stamp([source.name_full, source.frame_current, source.frame_subframe,
+                         str(bpy.context.view_layer.name), rows])
+    return meshes, appearance, _stamp([appearance, geometry_sha])
+
+
+@contextmanager
+def _studio(config, source, meshes):
+    scene = bpy.data.scenes.new("Temporary local-refine review")
+    world = camera_data = camera = None
+    lamps = []
+    try:
+        world = bpy.data.worlds.new("Temporary local-refine studio")
+        scene.world = world
+        world.use_nodes = True
+        background = world.node_tree.nodes.get("Background")
+        background.inputs["Color"].default_value = (.36, .36, .36, 1)
+        background.inputs["Strength"].default_value = .5
+        world.color = (.20, .20, .20)
+        camera_data = bpy.data.cameras.new("Temporary local-refine camera")
+        camera = bpy.data.objects.new(camera_data.name, camera_data)
+        scene.collection.objects.link(camera)
+        scene.camera = camera
+        camera_data.type = "ORTHO"
+        camera_data.clip_start, camera_data.clip_end = .01, 8
+        aim = Vector(config["views"]["front"]["target"])
+        for label, offset, power, size in (
+                ("key", (.52, -.34, .53), 18, .50), ("fill", (.42, .46, .16), 9, .58),
+                ("top", (.02, 0, .55), 7, .38)):
+            data = bpy.data.lights.new("Temporary local-refine " + label, "AREA")
+            light = bpy.data.objects.new(data.name, data)
+            lamps.append((light, data))
+            scene.collection.objects.link(light)
+            light.location = aim + Vector(offset)
+            light.rotation_euler = (aim - light.location).to_track_quat("-Z", "Y").to_euler()
+            data.energy, data.size = power, size
+        for obj in meshes:
+            scene.collection.objects.link(obj)
+        scene.frame_set(source.frame_current, subframe=source.frame_subframe)
+        render = scene.render
+        render.engine = "BLENDER_EEVEE"
+        render.resolution_x = render.resolution_y = config["size"]
+        render.resolution_percentage = 100
+        render.pixel_aspect_x = render.pixel_aspect_y = 1
+        render.threads_mode, render.threads = "FIXED", 2
+        render.film_transparent = False
+        render.image_settings.file_format = "PNG"
+        render.image_settings.color_mode = "RGB"
+        render.image_settings.color_depth = "8"
+        render.image_settings.compression = 20
+        render.use_compositing = False
+        render.use_sequencer = False
+        scene.eevee.taa_render_samples = 12
+        yield scene, camera
+    finally:
+        bpy.data.scenes.remove(scene)
+        if camera is not None:
+            bpy.data.objects.remove(camera, do_unlink=True)
+        if camera_data is not None:
+            bpy.data.cameras.remove(camera_data)
+        for light,data in lamps:
+            bpy.data.objects.remove(light, do_unlink=True)
+            bpy.data.lights.remove(data)
+        if world is not None:
+            bpy.data.worlds.remove(world)
+
+
+def _set_camera(scene, camera, pose, size):
+    back = Vector(pose["back"]).normalized()
+    right = Vector((0, 0, 1)).cross(back).normalized()
+    up = back.cross(right)
+    camera.location = Vector(pose["target"]) + 3 * back
+    camera.rotation_euler = Matrix((right, up, back)).transposed().to_euler()
+    camera.data.ortho_scale = pose["scale"]
+    scene.view_layers[0].update()
+    return {"world_camera": [list(row) for row in camera.matrix_world], "scale": pose["scale"],
+            "full_resolution": [size, size], "crop": pose["crop"]}
+
+
+def _chunk(kind, data):
+    payload = kind + data
+    return struct.pack(">I", len(data)) + payload + struct.pack(">I", zlib.crc32(payload))
+
+
+def _crop(source, path, crop, size):
+    image = bpy.data.images.load(str(source), check_existing=False)
+    try:
+        if tuple(image.size) != (size, size) or image.channels not in (3,4):
+            raise ValueError("local_refine_visual_render_resolution_mismatch")
+        image.colorspace_settings.name = "Non-Color"
+        pixels = np.empty(size*size*4, dtype=np.float32)
+        image.pixels.foreach_get(pixels)
+        x0,y0,x1,y1 = crop
+        rgb = np.rint(pixels.reshape(size,size,4)[::-1][y0:y1,x0:x1,:3]*255).astype(np.uint8)
+        rows = b"".join(b"\x00" + row.tobytes() for row in rgb)
+        data = PNG + _chunk(b"IHDR", struct.pack(">IIBBBBB", x1-x0, y1-y0, 8, 2, 0, 0, 0))
+        data += _chunk(b"IDAT", zlib.compress(rows)) + _chunk(b"IEND", b"")
+        with path.open("xb") as out:
+            out.write(data)
+    finally:
+        bpy.data.images.remove(image)
+
+
+def image_pin(path):
+    size = path.stat().st_size
+    if not 0 < size <= MAX_IMAGE_BYTES:
+        raise ValueError("local_refine_visual_png_outside_bound")
+    with path.open("rb") as source:
+        if source.read(len(PNG)) != PNG:
+            raise ValueError("local_refine_visual_render_did_not_write_png")
+        source.seek(0)
+        digest = file_digest(source, "sha256").hexdigest()
+    return {"path": str(path), "bytes": size, "sha256": digest}
+
+
+def _render(config, source, meshes, folder, roles, guard):
+    latest = {}
+    if not roles:
+        return latest
+    with _studio(config, source, meshes) as (scene, camera):
+        for role in roles:
+            guard()
+            pose = config["views"][role]
+            camera_receipt = _set_camera(scene, camera, pose, config["size"])
+            full = folder / (role + "_full.png")
+            scene.render.filepath = str(full)
+            start = perf_counter_ns()
+            complete = bpy.ops.render.render(write_still=True, scene=scene.name)
+            render_ns = perf_counter_ns() - start
+            guard()
+            if complete != {"FINISHED"}:
+                raise ValueError("local_refine_visual_render_incomplete")
+            crop = pose["crop"]
+            result = full
+            crop_ns = 0
+            source_image = image_pin(full)
+            if crop is not None:
+                result = folder / (role + ".png")
+                start = perf_counter_ns()
+                _crop(full, result, crop, config["size"])
+                crop_ns = perf_counter_ns() - start
+            latest[role] = dict(image_pin(result), camera=camera_receipt, source_image=source_image,
+                                render_ns=render_ns, crop_ns=crop_ns)
+    return latest
+
+
+def _json_write(path, data):
+    with path.open("x", encoding="utf8") as out:
+        json.dump(data, out, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+
+
+def _file_pin(path):
+    with path.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
+    return {"bytes": path.stat().st_size, "sha256": digest}
+
+
+def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles, deadline_ns):
+    """Render from an actual current copy without scheduling a live graph render."""
+    began = perf_counter_ns()
+    original, full = Path(bpy.data.filepath).resolve(strict=True), folder / "render_snapshot.blend"
+    if full.exists():
+        raise ValueError("local_refine_visual_snapshot_output_already_exists")
+    saved = bpy.ops.wm.save_as_mainfile(filepath=str(full), copy=True, check_existing=False, relative_remap=False)
+    if saved != {"FINISHED"} or Path(bpy.data.filepath).resolve(strict=True) != original:
+        raise ValueError("local_refine_visual_save_copy_failed")
+    pinned = _file_pin(full)
+    snapshot_ns = perf_counter_ns() - began
+    helper = Path(__file__).resolve(strict=True)
+    req = folder / "RENDER_REQUEST.json"
+    _json_write(req, {"snapshot": pinned, "config": config, "roles": roles, "object": obj.name,
+                      "expected_geometry_sha256": geometry_sha, "appearance_sha256": appearance,
+                      "source_gui_pid": os.getpid(), "deadline_ns": deadline_ns})
+    env = {name: value for name, value in os.environ.items()
+           if not name.upper().startswith(("BLENDER_", "BLENDERMCP_", "PYTHON"))}
+    worker_began = perf_counter_ns()
+    child = rc = None
+    timed_out = False
+    argv = [bpy.app.binary_path, "--background", "--factory-startup", "--disable-autoexec", "-t", "2", str(full),
+            "--python-exit-code", "21", "--python", str(helper), "--", str(req)]
+    try:
+        with tempfile.TemporaryDirectory(prefix="render_profile_", dir=folder) as owned:
+            profile = Path(owned).resolve(strict=True)
+            if not profile.is_relative_to(folder.resolve(strict=True)):
+                raise ValueError("local_refine_visual_profile_outside_owner")
+            for key in ("BLENDER_USER_CONFIG", "BLENDER_USER_SCRIPTS", "BLENDER_USER_DATAFILES",
+                        "BLENDER_USER_EXTENSIONS", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP"):
+                env[key] = str(profile)
+            seconds = (deadline_ns - perf_counter_ns()) / 1e9
+            if seconds <= 0:
+                raise ValueError("local_refine_visual_background_deadline")
+            with (folder / "RENDER.log").open("xb") as log:
+                child = subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=log,
+                                         stderr=subprocess.STDOUT, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                try:
+                    rc = child.wait(timeout=seconds)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    child.kill()
+                    rc = child.wait(timeout=5)
+    finally:
+        worker = {"pid": child.pid if child else None, "exit_code": rc, "timed_out": timed_out,
+                  "reaped": child is not None and child.poll() is not None,
+                  "profile_removed": "profile" in locals() and not profile.exists(),
+                  "snapshot_ns": snapshot_ns, "background_wall_ns": perf_counter_ns() - worker_began,
+                  "snapshot_sha256": pinned["sha256"]}
+        _json_write(folder / "RENDER_PROCESS.json", {**worker, "argv": argv, "helper": _file_pin(helper)})
+    out = folder / "RENDER_RESULT.json"
+    if rc != 0 or not out.is_file() or not worker["reaped"] or not worker["profile_removed"]:
+        raise ValueError("local_refine_visual_independent_renderer_failed")
+    decoded = json.loads(out.read_bytes())
+    if (set(decoded) != {"pid", "blender_version", "geometry_sha256", "appearance_sha256", "frames"}
+            or decoded["pid"] == os.getpid() or decoded["pid"] != child.pid
+            or decoded["geometry_sha256"] != geometry_sha or decoded["appearance_sha256"] != appearance
+            or set(decoded["frames"]) != set(roles) or pinned != _file_pin(full)):
+        raise ValueError("local_refine_visual_independent_state_not_verified")
+    return decoded["frames"], worker
+
+
+def _worker(request_path):
+    """Independent Blender main thread. Load the copy and recheck source state."""
+    import importlib
+    import sys
+    import types
+
+    request_path = Path(request_path).resolve(strict=True)
+    folder = request_path.parent
+    job = json.loads(request_path.read_bytes())
+    original = (folder / "render_snapshot.blend").resolve(strict=True)
+    if (Path(bpy.data.filepath).resolve(strict=True) != original or _file_pin(original) != job["snapshot"]
+            or os.getpid() == job["source_gui_pid"]):
+        raise ValueError("local_refine_visual_independent_snapshot_mismatch")
+    config = validate(job["config"])
+    roles = tuple(job["roles"])
+    if roles not in (DETAIL, PORTRAIT, DETAIL + PORTRAIT):
+        raise ValueError("local_refine_visual_view_set_invalid")
+    package = types.ModuleType("_local_refine_visual_worker")
+    package.__path__ = [str(Path(__file__).resolve(strict=True).parent)]
+    sys.modules[package.__name__] = package
+    native = importlib.import_module(package.__name__ + ".local_refine_native")
+    source = bpy.context.scene
+    obj = source.objects.get(job["object"])
+    if obj is None:
+        raise ValueError("local_refine_visual_subject_missing")
+    bpy.context.view_layer.update()
+    geometry = native.mesh_read(obj).geometry()
+    meshes, appearance, _ = context(source, obj, geometry)
+    if geometry != job["expected_geometry_sha256"] or appearance != job["appearance_sha256"]:
+        raise ValueError("local_refine_visual_independent_state_not_verified")
+
+    def guard():
+        if perf_counter_ns() >= job["deadline_ns"]:
+            raise ValueError("local_refine_visual_background_deadline")
+
+    frames = _render(config, source, meshes, folder, roles, guard)
+    bpy.context.view_layer.update()
+    if (native.mesh_read(obj).geometry() != geometry or context(source, obj, geometry)[1] != appearance
+            or _file_pin(original) != job["snapshot"]):
+        raise ValueError("local_refine_visual_independent_state_changed")
+    _json_write(folder / "RENDER_RESULT.json",
+                {"pid": os.getpid(), "blender_version": bpy.app.version_string, "geometry_sha256": geometry,
+                 "appearance_sha256": appearance, "frames": frames})
+
+
+def prepare(config, source, obj, scope, directory, geometry_sha, deadline_ns):
+    begin = perf_counter_ns()
+    config = validate(config)
+    _, appearance, signal = context(source, obj, geometry_sha)
+    # Directory is bound to an already isolated, configured output root. File
+    # names and state namespaces are process-generated.
+    directory = Path(directory).resolve(strict=True)
+    root = directory / ".local_refine_views"
+    root.mkdir(exist_ok=True)
+    if root.resolve() != root:
+        raise ValueError("local_refine_visual_output_scope_mismatch")
+    owned = root / uuid4().hex
+    before = owned / "before"
+    before.mkdir(parents=True)
+    actual, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, before,
+                                     DETAIL + PORTRAIT, deadline_ns)
+    return {"config": config, "signature": _stamp(config), "appearance": appearance, "scope": scope,
+            "root": owned, "baseline": actual, "base_geometry": geometry_sha,
+            "baseline_signal": signal, "baseline_wall_ns": perf_counter_ns() - begin,
+            "baseline_worker": worker, "preview_cache": {}}
+
+
+def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_set, deadline_ns):
+    begin = perf_counter_ns()
+    if _stamp(config) != prepared["signature"]:
+        raise ValueError("local_refine_visual_registration_changed")
+    roles = {"detail": DETAIL, "portrait": PORTRAIT}.get(view_set)
+    if roles is None:
+        raise ValueError("local_refine_visual_view_set_invalid")
+    _, appearance, signal = context(source, obj, geometry_sha)
+    if appearance != prepared["appearance"]:
+        raise ValueError("local_refine_visual_appearance_changed_rebind_required")
+    cache = prepared["preview_cache"].setdefault(signal, {})
+    missing = [role for role in roles if role not in cache]
+    worker = None
+    if missing:
+        folder = prepared["root"] / uuid4().hex
+        folder.mkdir()
+        latest, worker = _owned_snapshot(config, source, obj, geometry_sha, appearance, folder,
+                                         tuple(missing), deadline_ns)
+        cache.update(latest)
+    images = []
+    for role in roles:
+        for state, record, digest in (("before", prepared["baseline"][role], prepared["base_geometry"]),
+                                       ("preview", cache[role], geometry_sha)):
+            current = image_pin(Path(record["path"]))
+            if any(record[k] != v for k,v in current.items()):
+                raise ValueError("local_refine_visual_cached_pixels_changed")
+            images.append(dict(record, role=role + "_" + state, view=role, state=state,
+                               evaluated_geometry_sha256=digest, preview_ref=preview_ref))
+    new = len(missing)
+    return {"status": "preview_view", "preview_ref": preview_ref, "scope_ref": prepared["scope"],
+            "view_set": view_set, "base_geometry_sha256": prepared["base_geometry"],
+            "evaluated_geometry_sha256": geometry_sha, "render_appearance_sha256": appearance,
+            "base_render_state_sha256": prepared["baseline_signal"], "preview_render_state_sha256": signal,
+            "camera_registration_sha256": prepared["signature"], "images": images,
+            "work": {"baseline_renders_this_request": 0, "preview_renders_this_request": new,
+                     "image_reuses": len(images) - new, "wall_ns": perf_counter_ns() - begin,
+                     "baseline_first_capture_ns": prepared["baseline_wall_ns"], "baseline_first_renders": 3,
+                     "new_preview_render_ns": sum(cache[role]["render_ns"] for role in missing),
+                     "new_preview_crop_ns": sum(cache[role]["crop_ns"] for role in missing), "worker": worker}}
+
+
+if __name__ == "__main__":
+    import sys
+    _worker(sys.argv[sys.argv.index("--") + 1])

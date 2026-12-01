@@ -6,6 +6,7 @@ camera pool. Image feedback is supplied by the companion image adapter.
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 import copy
 from dataclasses import dataclass, field
 from fractions import Fraction
@@ -92,8 +93,8 @@ class Triangle:
     key: tuple
 
 
-def geometry(scene):
-    """Normalize complete meshes once and retain original object/face indices."""
+def geometry(scene, *, include_triangles=True):
+    """Normalize complete meshes, optionally omitting the sorted scene Triangle tuple."""
     objects, triangles = [], []
     for object_index, source in enumerate(scene['objects']):
         vertices = tuple(vector(value) for value in source['vertices'])
@@ -104,10 +105,12 @@ def geometry(scene):
         key = (tuple(sorted(vertices)),
                tuple(sorted(canonical_triangle(tuple(vertices[i] for i in face)) for face in faces)))
         objects.append((vertices, faces, key, str(source.get('name', ''))))
-        for triangle_index, face in enumerate(faces):
-            points = tuple(vertices[i] for i in face)
-            triangles.append(Triangle(object_index, triangle_index, points, canonical_triangle(points)))
-    triangles.sort(key=lambda triangle: triangle.key)
+        if include_triangles:
+            for triangle_index, face in enumerate(faces):
+                points = tuple(vertices[i] for i in face)
+                triangles.append(Triangle(object_index, triangle_index, points, canonical_triangle(points)))
+    if include_triangles:
+        triangles.sort(key=lambda triangle: triangle.key)
     identity = fingerprint(tuple(sorted(item[2] for item in objects)))
     return tuple(objects), tuple(triangles), identity
 
@@ -258,10 +261,21 @@ def _rectangle_boundary(vertices, boundary, referenced):
     return quad, normal
 
 
-def partition_regions(objects):
+def partition_regions(objects, *, target_object_index=None):
     """Return canonical rectangles and a complete source-triangle partition."""
+    if target_object_index is not None and (
+            type(target_object_index) is not int or not 0 <= target_object_index < len(objects)):
+        raise ValueError('active_observation_target_object_index_required')
     regions, scope = [], []
     for object_index, (vertices, faces, _, name) in enumerate(objects):
+        if target_object_index is not None and object_index != target_object_index:
+            scope.append({
+                'object_index': object_index, 'source_triangle_count': len(faces),
+                'supported_triangle_count': 0, 'supported_triangle_indices': (),
+                'unsupported_triangle_count': 0, 'unsupported_components': (),
+                'coverage_role': 'occluder_only',
+            })
+            continue
         normals, components, boundaries, nonmanifold, winding = _planar_components(vertices, faces)
         supported, unsupported = set(), []
         for indices, boundary in zip(components, boundaries):
@@ -339,6 +353,37 @@ def bounds_overlap(a, b):
     return all(min(x[1], y[1]) > max(x[0], y[0]) for x, y in zip(a, b))
 
 
+def _project_world_bounds(world_bounds, basis):
+    """Bound each exact screen coordinate by the signed endpoints of the world box."""
+    return tuple((
+        sum(scale * (low if scale >= 0 else high) for scale, (low, high) in zip(axis, world_bounds)),
+        sum(scale * (high if scale >= 0 else low) for scale, (low, high) in zip(axis, world_bounds)),
+    ) for axis in basis)
+
+
+def _rank_projected_boxes(boxes):
+    """Encode positive-width boxes in original triangle order for one view."""
+    valid = [(x0, x1, y0, y1) if x0 < x1 and y0 < y1 else None
+             for (x0, x1), (y0, y1) in boxes]
+    x_ends = sorted({value for box in valid if box is not None for value in box[:2]})
+    y_ends = sorted({value for box in valid if box is not None for value in box[2:]})
+    x_ranks = {value: rank for rank, value in enumerate(x_ends)}
+    y_ranks = {value: rank for rank, value in enumerate(y_ends)}
+    ranked = [None if box is None else
+              (x_ranks[box[0]], x_ranks[box[1]], y_ranks[box[2]], y_ranks[box[3]]) for box in valid]
+    return x_ends, y_ends, ranked
+
+
+def _rank_region_bounds(box, x_ends, y_ends):
+    (x0, x1), (y0, y1) = box
+    if x0 >= x1 or y0 >= y1:
+        return None
+    # A triangle's lower end must be strictly below the region's upper end.
+    # Its upper end must be strictly above the region's lower end.
+    return (bisect_right(x_ends, x0), bisect_left(x_ends, x1),
+            bisect_right(y_ends, y0), bisect_left(y_ends, y1))
+
+
 def camera_planes(pose):
     view = tuple(tuple(Fraction(value) for value in row) for row in pose['view_matrix'])
     projection = tuple(tuple(Fraction(value) for value in row) for row in pose['projection_matrix'])
@@ -356,6 +401,14 @@ def plane_distances(polygon, plane):
 
 def inside_frustum(polygon, planes):
     return all(min(plane_distances(polygon, plane)) >= 0 for plane in planes)
+
+
+def _box_inside_frustum(world_bounds, planes):
+    # An affine plane reaches its minimum over this box at the corner
+    # selected by the signs of its three spatial coefficients.
+    return all(plane[3] + sum(coefficient * (lower if coefficient >= 0 else upper)
+                            for coefficient, (lower, upper) in zip(plane, world_bounds)) >= 0
+               for plane in planes)
 
 
 def triangle_shadow(triangle, region, basis, planes, cached_screen=None):
@@ -395,7 +448,9 @@ class CoverageIndex:
         return [identity for i, identity in enumerate(self.region_ids) if mask & (1 << i)]
 
 
-def build_index_from_parsed(objects, triangles, scene_identity, regions, cameras, *, patch_scope=()):
+def build_index_from_parsed(objects, triangles, scene_identity, regions, cameras, *, patch_scope=(),
+                            prove_frustum_containment=False, frustum_work=None, bind_blocker_sources=False,
+                            local_object_bounds=None, local_projection_work=None):
     """Build exact finite-view coverage from the existing normalized geometry."""
     poses = tuple(cameras['views'])
     view_names = {pose['name'] for pose in poses}
@@ -408,20 +463,71 @@ def build_index_from_parsed(objects, triangles, scene_identity, regions, cameras
         for pose in poses])
     masks, classifications = {}, {}
     region_triangles = {region.roi_id: frozenset(region.triangle_indices) for region in regions}
+    local_region = regions[0] if (local_object_bounds is not None and len(local_object_bounds) == len(objects)
+                                  and len(regions) == 1 and not prove_frustum_containment) else None
+    measure_local = local_region is not None and local_projection_work is not None
+    shared_points = world_bounds = None
+    if prove_frustum_containment:
+        shared_points = sorted({point for triangle in triangles for point in triangle.vertices})
+        started = time.perf_counter_ns()
+        if shared_points:
+            world_bounds = tuple((min(point[axis] for point in shared_points),
+                                  max(point[axis] for point in shared_points)) for axis in range(3))
+        proof_ns = time.perf_counter_ns() - started
+    else:
+        proof_ns = 0
+    if frustum_work is not None:
+        frustum_work.update(frustum_certified_views=0, frustum_fallback_views=0,
+                            frustum_shadow_bypassed=0, frustum_shadow_legacy=0, frustum_proof_ns=proof_ns)
     for pose in poses:
         direction = vector(pose['direction_rational'])
         if not dot(direction, direction):
             raise ValueError('nonzero_camera_direction_required')
         basis, planes = screen_basis(direction), camera_planes(pose)
-        projected, boxes = {}, {}
-        points = sorted({point for triangle in triangles for point in triangle.vertices})
+        shadow_planes = planes
+        if world_bounds is not None:
+            started = time.perf_counter_ns()
+            if _box_inside_frustum(world_bounds, planes):
+                shadow_planes = ()
+            if frustum_work is not None:
+                frustum_work['frustum_proof_ns'] += time.perf_counter_ns() - started
+        view_triangles = triangles
+        if local_region is not None:
+            if measure_local:
+                started = time.perf_counter_ns()
+            roi_bounds = bounds(project(local_region.vertices, basis))
+            possible_objects = {i for i, world_box in enumerate(local_object_bounds)
+                                if world_box is None
+                                or bounds_overlap(roi_bounds, _project_world_bounds(world_box, basis))}
+            # Plane clipping can only shrink a triangle's projected footprint.
+            # Keep the original order so the first positive-area blocker is unchanged.
+            view_triangles = tuple(triangle for triangle in triangles if triangle.object_index in possible_objects)
+            if measure_local:
+                projection_started = time.perf_counter_ns()
+                bounds_filter_ns = projection_started - started
+        projected, boxes, screen_boxes = {}, {}, []
+        points = shared_points if shared_points is not None else sorted(
+            {point for triangle in view_triangles for point in triangle.vertices})
         values = project(tuple(points), basis)
         by_vertex = dict(zip(points, values))
-        for triangle in triangles:
+        for triangle in view_triangles:
             screen = tuple(by_vertex[point] for point in triangle.vertices)
             projected[triangle.key] = screen
-            boxes[triangle.key] = bounds(screen)
+            if shadow_planes:
+                boxes[triangle.key] = bounds(screen)
+            else:
+                screen_boxes.append(bounds(screen))
+        ranked = None if shadow_planes else _rank_projected_boxes(screen_boxes)
+        screen_boxes.clear()
+        if measure_local:
+            local_projection_work[pose['name']] = dict(
+                input_triangles=len(triangles), projected_triangles=len(view_triangles),
+                projected_vertices=len(points), object_bounds_filter_ns=bounds_filter_ns,
+                projection_prepare_ns=time.perf_counter_ns() - projection_started)
         mask, rows = 0, {}
+        if frustum_work is not None:
+            frustum_work['frustum_fallback_views' if shadow_planes else 'frustum_certified_views'] += 1
+        shadow_counter = 'frustum_shadow_legacy' if shadow_planes else 'frustum_shadow_bypassed'
         for index, region in enumerate(regions):
             status = 'complete'
             facing = dot(region.normal, direction)
@@ -435,14 +541,24 @@ def build_index_from_parsed(objects, triangles, scene_identity, regions, cameras
             if signed_area(region_screen) < 0:
                 region_screen = tuple(reversed(region_screen))
             region_bounds = bounds(region_screen)
+            if ranked is not None:
+                edges = _rank_region_bounds(region_bounds, ranked[0], ranked[1])
             blocker = None
-            for triangle in triangles:
+            for position, triangle in enumerate(view_triangles):
                 if (triangle.object_index == region.object_index
                         and triangle.triangle_index in region_triangles[region.roi_id]):
                     continue
-                if not bounds_overlap(region_bounds, boxes[triangle.key]):
-                    continue
-                shadow = triangle_shadow(triangle, region, basis, planes, projected.get(triangle.key))
+                if ranked is None:
+                    if not bounds_overlap(region_bounds, boxes[triangle.key]):
+                        continue
+                else:
+                    box = ranked[2][position]
+                    if (edges is None or box is None or box[0] >= edges[1] or box[1] < edges[0]
+                            or box[2] >= edges[3] or box[3] < edges[2]):
+                        continue
+                if frustum_work is not None:
+                    frustum_work[shadow_counter] += 1
+                shadow = triangle_shadow(triangle, region, basis, shadow_planes, projected.get(triangle.key))
                 if len(shadow) < 3 or not signed_area(shadow):
                     continue
                 overlap = clip_convex(shadow, region_screen)
@@ -452,12 +568,16 @@ def build_index_from_parsed(objects, triangles, scene_identity, regions, cameras
                         'triangle_geometry_id': fingerprint(triangle.key),
                         'overlap_area_screen_exact': str(abs(signed_area(overlap))),
                     }
+                    if bind_blocker_sources:
+                        blocker.update(source_object_index=triangle.object_index,
+                                       source_triangle_index=triangle.triangle_index)
                     break
             complete = status == 'complete'
             rows[region.roi_id] = {'status': status, 'complete': complete, 'first_blocker': blocker}
             if complete:
                 mask |= 1 << index
         masks[pose['name']], classifications[pose['name']] = mask, rows
+        del ranked
     return CoverageIndex(scene_identity, candidate_identity, regions,
                          tuple(pose['name'] for pose in poses), masks, classifications,
                          patch_scope=patch_scope)
@@ -471,6 +591,7 @@ class CoverageState:
     updates: int = 0
     patch_mapping_identity: str | None = None
     patch_mapping_required: bool = False
+    first_view: str = field(default='SCENE', kw_only=True)
 
     def bind_patch_mapping(self, identity):
         if not isinstance(identity, str) or not identity:
@@ -491,7 +612,7 @@ class CoverageState:
 
     def next_view(self):
         if not self.observed_views:
-            return 'SCENE'
+            return self.first_view
         candidates = [(name, (self.index.view_masks[name] & ~self.covered_mask).bit_count())
                       for name in self.index.view_order if name not in self.observed_views]
         candidates = [row for row in candidates if row[1] > 0]
@@ -511,8 +632,9 @@ class CoverageState:
             raise ValueError('current_patch_mapping_receipt_required')
         if name not in self.index.view_masks:
             raise ValueError('unknown_delivered_view')
-        if not self.observed_views and name != 'SCENE':
-            raise ValueError('common_SCENE_observation_required')
+        if not self.observed_views and name != self.first_view:
+            raise ValueError('common_SCENE_observation_required' if self.first_view == 'SCENE'
+                             else 'planned_first_observation_required')
         raw = Path(receipt['image_path']).read_bytes()
         if raw[:8] != b'\x89PNG\r\n\x1a\n' or hashlib.sha256(raw).hexdigest() != receipt['image_sha256']:
             raise ValueError('actual_PNG_bytes_required')
@@ -546,6 +668,7 @@ class CoverageState:
         changed = (index.scene_identity, index.candidate_identity) != (self.index.scene_identity, self.index.candidate_identity)
         self.index = index
         if changed:
+            self.first_view = 'SCENE'
             self.observed_views.clear()
             self.covered_mask = 0
             self.updates = 0
@@ -602,17 +725,6 @@ class ActiveObservationSession:
         for name, mask in self.index.view_masks.items():
             if name not in self.state.observed_views:
                 remaining |= mask
-        regions = []
-        for index, region in enumerate(self.regions):
-            reason = 'observed_readable' if region.roi_id in covered else 'pending_observation'
-            if region.roi_id in unavailable:
-                reason = 'finite_camera_pool_uncovered'
-            elif region.roi_id not in covered and not (remaining & (1 << index)):
-                reason = 'pixel_evidence_insufficient'
-            regions.append({'roi_id': region.roi_id, 'object_index': region.object_index,
-                            'object_name': region.object_name,
-                            'status': 'covered' if region.roi_id in covered else 'unknown', 'reason': reason,
-                            **copy.deepcopy(self._region_world_descriptions[index])})
         pixel_fields = (
             'roi_id', 'object_index', 'view', 'front_facing',
             'visible_surface_pixels', 'contrasting_boundary_pixels', 'readable',
@@ -620,19 +732,82 @@ class ActiveObservationSession:
             'minimum_rgb_boundary_contrast',
             'visible_pixel_bounds', 'visible_pixel_anchor',
         )
-        observations = [
-            {'view_name': name, 'image_path': receipt['image_path'],
-             'image_ref': receipt.get('image_ref'),
-             'image_sha256': receipt['image_sha256'],
-             'readable_roi_ids': list(receipt['readable_roi_ids']),
-             'pixel_rows': [
-                 {key: row[key] for key in pixel_fields if key in row}
-                 for row in receipt.get('pixel_rows', [])
-             ]}
-            for name, receipt in self.state.observed_views.items()
-        ]
+        region_indices = {region.roi_id: index for index, region in enumerate(self.regions)}
+        observations, witnesses = [], {}
+        for name, receipt in self.state.observed_views.items():
+            rows = []
+            readable = set(receipt['readable_roi_ids'])
+            for pixel_index, row in enumerate(receipt.get('pixel_rows', [])):
+                rows.append({key: row[key] for key in pixel_fields if key in row})
+                roi_id = row['roi_id']
+                complete = self.index.view_masks[name] & (1 << region_indices[roi_id])
+                if (roi_id in covered and roi_id not in witnesses and complete and roi_id in readable
+                        and row.get('front_facing') is True and row.get('readable') is True
+                        and row.get('visible_surface_pixels', -1) >= row.get('minimum_surface_pixels', 16)
+                        and row.get('contrasting_boundary_pixels', -1) >= row.get('minimum_boundary_pixels', 4)):
+                    witnesses[roi_id] = {'view_name': name, 'pixel_row_index': pixel_index}
+            observations.append({'view_name': name, 'image_path': receipt['image_path'],
+                'image_ref': receipt.get('image_ref'), 'image_sha256': receipt['image_sha256'],
+                'readable_roi_ids': list(receipt['readable_roi_ids']), 'pixel_rows': rows})
+
+        regions, evidence = [], []
+        pending_count, insufficient_count = 0, 0
+        for index, region in enumerate(self.regions):
+            roi_id = region.roi_id
+            reason = 'observed_readable' if roi_id in covered else 'pending_observation'
+            unobserved_reason, view_reasons = None, {}
+            if roi_id not in covered:
+                for name in self.index.view_order:
+                    classification = self.index.classifications[name][roi_id]['status']
+                    if self.index.view_masks[name] & (1 << index):
+                        classification = ('pixel_evidence_insufficient' if name in self.state.observed_views
+                                          else 'unobserved_geometric_candidate')
+                    view_reasons.setdefault(classification, []).append(name)
+                if roi_id in unavailable:
+                    reason = 'finite_camera_pool_uncovered'
+                    statuses = set(view_reasons)
+                    if statuses <= {'back_facing', 'edge_on'}:
+                        unobserved_reason = 'no_front_facing_candidate'
+                    elif statuses <= {'back_facing', 'edge_on', 'positive_area_occlusion'}:
+                        unobserved_reason = 'positive_area_occlusion_all_front_views'
+                    else:
+                        unobserved_reason = 'no_complete_geometric_candidate'
+                elif remaining & (1 << index):
+                    unobserved_reason = 'unobserved_geometric_candidates'
+                    pending_count += 1
+                else:
+                    reason = unobserved_reason = 'pixel_evidence_insufficient'
+                    insufficient_count += 1
+            regions.append({'roi_id': roi_id, 'object_index': region.object_index,
+                            'object_name': region.object_name,
+                            'status': 'covered' if roi_id in covered else 'unknown', 'reason': reason,
+                            **copy.deepcopy(self._region_world_descriptions[index])})
+            evidence.append({'roi_id': roi_id, 'complete_witness': witnesses.get(roi_id),
+                             'unobserved_reason': unobserved_reason, 'view_reasons': view_reasons})
+        missing_witnesses = len(covered - witnesses.keys())
+        if not self.regions:
+            state, stop_reason = 'no_supported_regions', 'no_supported_regions'
+        elif missing_witnesses:
+            state, stop_reason = 'evidence_incomplete', 'complete_readable_witness_missing'
+        elif not observations:
+            state, stop_reason = 'prediction_only', 'actual_observation_required'
+        elif pending_count:
+            state, stop_reason = 'observation_required', 'unobserved_geometric_candidates_remain'
+        elif len(covered) == len(self.regions):
+            state, stop_reason = 'all_supported_regions_observed', 'all_supported_regions_observed'
+        else:
+            state, stop_reason = 'finite_pool_exhausted', 'no_unobserved_geometric_candidates'
+        inspection = {'schema': 'active-inspection-v1', 'scope': summary['scope'],
+            'state': state, 'stop_reason': stop_reason, 'view_names': list(self.index.view_order),
+            'counts': {'supported': len(self.regions), 'covered': len(covered),
+                       'unobserved': len(self.regions) - len(covered),
+                       'pending_geometric_candidate': pending_count,
+                       'no_geometric_complete_candidate': len(unavailable),
+                       'pixel_insufficient': insufficient_count,
+                       'covered_without_witness': missing_witnesses}}
         return {'scene_identity': self.scene_identity, 'candidate_identity': self.candidate_identity,
                 'regions': regions, 'observations': observations, 'coverage': summary,
+                'inspection': inspection, 'region_evidence': evidence,
                 'image_delivery_scope': 'local_core_validation'}
 
     def rebind(self, scene, cameras):
@@ -671,29 +846,35 @@ def prepare_scene(scene, cameras, diagnostics=False):
     return session
 
 
-def prepare_scene_from_parsed(objects, triangles, scene_identity, cameras, diagnostics=False):
-    """Prepare from the exact objects/triangles/identity returned by geometry.
-
-    Camera fitting and image conversion can share this normalized geometry
-    before entering discovery and coverage. The caller retains its full mesh
-    ordering in the returned session.
-    """
+def prepare_coverage_index(objects, triangles, scene_identity, cameras, *, diagnostics=False,
+                           target_object_index=None, prove_frustum_containment=False, frustum_work=None,
+                           bind_blocker_sources=False):
+    """Build a coverage index and partition without retaining session state or meshes."""
     stages = {} if diagnostics else None
     if diagnostics:
         started = time.perf_counter_ns()
-    owned_cameras = copy.deepcopy(cameras)
-    regions, patch_scope = partition_regions(objects)
+    regions, patch_scope = partition_regions(objects, target_object_index=target_object_index)
     if diagnostics:
         closed = time.perf_counter_ns()
         stages['discovery'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
         started = closed
-    index = build_index_from_parsed(objects, triangles, scene_identity, regions, owned_cameras,
-                                    patch_scope=patch_scope)
+    index = build_index_from_parsed(objects, triangles, scene_identity, regions, cameras,
+                                    patch_scope=patch_scope, prove_frustum_containment=prove_frustum_containment,
+                                    frustum_work=frustum_work, bind_blocker_sources=bind_blocker_sources)
     if diagnostics:
         closed = time.perf_counter_ns()
         stages['coverage'] = {'started_ns': started, 'closed_ns': closed, 'elapsed_ns': closed - started}
+    return index, stages
+
+
+def prepare_scene_from_parsed(objects, triangles, scene_identity, cameras, diagnostics=False,
+                              *, target_object_index=None):
+    """Start a session from the exact geometry and retain the caller's mesh order."""
+    owned_cameras = copy.deepcopy(cameras)
+    index, stages = prepare_coverage_index(objects, triangles, scene_identity, owned_cameras,
+        diagnostics=diagnostics, target_object_index=target_object_index)
     details = None
     if diagnostics:
         details = {'stages': stages, 'objects': len(objects), 'triangles': len(triangles),
-                   'regions': len(regions), 'views': len(index.view_order)}
+                   'regions': len(index.regions), 'views': len(index.view_order)}
     return ActiveObservationSession(objects, triangles, owned_cameras, index, CoverageState(index), details)

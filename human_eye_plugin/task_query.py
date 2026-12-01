@@ -5,14 +5,18 @@ Selectors bind only against this call's validated capture. Pair order is A to B.
 """
 from __future__ import annotations
 
+import json
 import math
 import sys
 
 from .geometry_safety import COLLISION_TOLERANCE_M, measure_pair_geometry
 from .measurement_presentation import finite_metric, valid_unrounded_measurement
 from .query_policy import measurement_contract
-from .surface_proximity import MAX_FACES, measure_surface_proximity, measure_spatial_relation, _rank_surface_results
+from .surface_proximity import (
+    MAX_EXACT_SOURCE_BYTES, MAX_FACES, measure_surface_proximity, measure_spatial_relation, _rank_surface_results,
+)
 from .surface_geometry import classify_closed_solids
+from .telemetry import span
 
 
 FACTS = ('aabb', 'center_delta', 'axis_gap', 'surface_clearance',
@@ -194,7 +198,7 @@ def _surface_proximity_fact(measured):
 
 def bind_objects(scene, selectors):
     """Never interpret a name as an ID, choose an active object or break ties."""
-    if scene.get('capture_scope') == 'selected_objects':
+    if scene.get('capture_scope') in ('selected_objects', 'observation_task_objects'):
         selection = scene['task_selection']
         if selection['selectors'] != selectors:
             raise ValueError('Task selectors differ from the captured selection')
@@ -253,7 +257,7 @@ def project_task_geometry(result, meshes, request, checkpoint):
 def _surface_pair_measurement(left, right, cache, checkpoint, *, source,
                               diagnostics, retain_exact_rank=False, prepared_pair=None,
                               boundary_contact=None, prepared_trees=None, before_compute=None,
-                              _surface_scan=False):
+                              _surface_scan=False, witness_capture=None, _mesh_cache=None):
     """Internal opt-in rank results use a distinct, fully serialized cache key."""
     diagnostics['surface_pair_count'] = 0
     diagnostics['surface_pair_cache_hit'] = False
@@ -265,12 +269,16 @@ def _surface_pair_measurement(left, right, cache, checkpoint, *, source,
     def compute_surface():
         diagnostics['surface_pair_count'] += 1
         options = {'retain_exact_rank': True} if retain_exact_rank else {}
+        if witness_capture is not None:
+            options['retain_witness_triangles'] = True
         if prepared_pair is not None:
             options['_prepared_pair'] = prepared_pair
         if boundary_contact is not None:
             options['_boundary_contact'] = boundary_contact
         if prepared_trees is not None:
             options['_prepared_trees'] = prepared_trees
+        if _mesh_cache is not None:
+            options['_mesh_cache'] = _mesh_cache
         return measure_surface_proximity(left, right, checkpoint, diagnostics=surface_work, **options)
     face_counts = len(left.faces), len(right.faces)
     if (sum(face_counts) > MAX_FACES
@@ -285,6 +293,9 @@ def _surface_pair_measurement(left, right, cache, checkpoint, *, source,
     if retain_exact_rank:
         parameters['retain_exact_rank'] = True
         version = 'task-surface-proximity-exact-world-rank-v3'
+    if witness_capture is not None:
+        parameters['witness_capture'] = witness_capture
+        parameters['exact_source_encoding'] = 'rational_world_coordinates_v1'
     cache_options = {'_surface_scan': True, '_diagnostics': diagnostics} if _surface_scan else {}
     result, diagnostics['surface_pair_cache_hit'] = cache.pair_measurement(
         left, right, compute_surface, parameters=parameters, algorithm_version=version,
@@ -375,7 +386,8 @@ def _spatial_relation_fact(measured):
     return _fact(reason=measured.get('reason') or 'spatial_relation_unavailable', **metadata)
 
 
-def _closed_surface_facts(left, right, requested, cache, checkpoint, source, diagnostics, *, rank=False):
+def _closed_surface_facts(left, right, requested, cache, checkpoint, source, diagnostics, *,
+                          rank=False, witness_capture=None):
     """The existing ordered-pair helpers, with preparation local to this pair."""
     facts, surface = {}, None
     if 'spatial_relation' in requested:
@@ -415,7 +427,8 @@ def _closed_surface_facts(left, right, requested, cache, checkpoint, source, dia
             source=source, diagnostics=diagnostics, retain_exact_rank=rank,
             prepared_pair=holder.get('pair') if holder is not None else None,
             prepared_trees=holder.get('trees') if holder is not None else None,
-            boundary_contact=holder.get('boundary_contact') if holder is not None else None)
+            boundary_contact=holder.get('boundary_contact') if holder is not None else None,
+            witness_capture=witness_capture)
         checkpoint('after_surface_pair_measurement')
         facts['surface_proximity'] = _surface_proximity_fact(surface)
     return facts, surface
@@ -611,11 +624,13 @@ def surface_nearest_result(packet, cache, checkpoint, *, diagnostics=None, _norm
     metrics = {} if diagnostics is None else diagnostics
     metrics.update(pair_calls=0, kernel_calls=0, cache_hits=0, exact_rank_calls=0, pairs={})
     measurements = {}
+    mesh_cache = {'__sealed_query_meshes__': True}
     for oid in sorted(retained - {focal}):
         checkpoint('before_surface_nearest_pair')
         work = {}
         measurements[oid] = _surface_pair_measurement(by_id[focal], by_id[oid], cache,
-            checkpoint, source=scene['source'], diagnostics=work, retain_exact_rank=True)
+            checkpoint, source=scene['source'], diagnostics=work, retain_exact_rank=True,
+            _mesh_cache=mesh_cache)
         metrics['pair_calls'] += 1
         metrics['kernel_calls'] += work['surface_pair_count']
         metrics['cache_hits'] += int(work['surface_pair_cache_hit'])
@@ -657,7 +672,8 @@ def surface_nearest_result(packet, cache, checkpoint, *, diagnostics=None, _norm
         execution_authority=False)
 
 
-def task_result(scene, meshes, fingerprint, query, cache, checkpoint, *, diagnostics=None):
+def task_result(scene, meshes, fingerprint, query, cache, checkpoint, *,
+                diagnostics=None, witness_capture=None):
     """Build only selected fields; cache and solver are the existing instances."""
     bound, bindings, pair_reason = bind_objects(scene, query['objects'])
     by_id = {m.object_id: m for m in meshes}
@@ -737,8 +753,31 @@ def task_result(scene, meshes, fingerprint, query, cache, checkpoint, *, diagnos
                 facts['nearest_witness'] = _nearest_witness(strict)
             if 'pair_relation' in requested_pair:
                 facts['pair_relation'] = _pair_relation(strict)
-            pair_facts, _ = _closed_surface_facts(left, right, requested_pair, cache,
-                checkpoint, scene['source'], metrics)
+            pair_facts, surface = _closed_surface_facts(left, right, requested_pair, cache,
+                checkpoint, scene['source'], metrics, witness_capture=witness_capture)
+            if witness_capture is not None and surface is not None:
+                exact = surface.get('exact_witness_triangles')
+                indices = exact['indices'] if exact is not None else surface.get('witness_triangle_indices')
+                fact = pair_facts['surface_proximity']
+                if indices is not None and fact['status'] == 'measured':
+                    instances = scene['host_identity']['object_instances']
+                    witness = fact['value']['nearest_witness']
+                    source = {
+                        'scope': 'one_current_triangle_per_endpoint_non_exhaustive',
+                        'index_domain': 'zero_based_object_local_current_evaluated_capture_triangle_rows',
+                        **witness_capture,
+                        'a': {'instance_id': instances[left.object_id], 'source_triangle_index': indices[0]},
+                        'b': {'instance_id': instances[right.object_id], 'source_triangle_index': indices[1]},
+                    }
+                    if exact is None:
+                        witness['source_triangles'] = source
+                    else:
+                        with span('task_query.exact_source_encode', kind='encoding'):
+                            source['a']['point_m'], source['b']['point_m'] = exact['points_m']
+                            extra = {'exact_source_triangles': source}
+                            size = len(json.dumps(extra, ensure_ascii=False, separators=(',', ':')).encode('utf8'))
+                            if size <= MAX_EXACT_SOURCE_BYTES:
+                                witness.update(extra)
             facts.update(pair_facts)
     # Numerical overflow must not turn the otherwise known fields into a JSON
     # failure or silently provide infinite world-space values.
@@ -750,8 +789,8 @@ def task_result(scene, meshes, fingerprint, query, cache, checkpoint, *, diagnos
         for value in facts.values())
     binding = {'scene_revision': scene['revision'], 'scene_fingerprint': fingerprint,
                'source': scene['source'], 'objects': bindings}
-    if scene.get('capture_scope') == 'selected_objects':
-        binding.update(capture_scope='selected_objects',
+    if scene.get('capture_scope') in ('selected_objects', 'observation_task_objects'):
+        binding.update(capture_scope=scene['capture_scope'],
             candidate_count=scene['task_selection']['candidate_count'], selected_count=len(meshes))
     return {'result_kind': 'task_query', 'schema_version': 'task-query-v3',
         'status': 'observed' if complete else 'partial',

@@ -5,6 +5,7 @@ import base64
 from contextlib import contextmanager, ExitStack
 from contextvars import ContextVar
 import copy
+from fractions import Fraction
 from functools import wraps, partial
 import hashlib
 import io
@@ -212,13 +213,13 @@ def _request(operation):
                     result = method(self, *args, **kwargs)
                 if isinstance(result, dict):
                     self._remember_execution_result(result)
-                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation'):
+                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region'):
                         pair = (args[1] if len(args) > 1 else kwargs.get('action')) if operation != 'observe' else kwargs
                         result = scoped_result(result, operation=operation, goal=kwargs.get('goal'), pair=pair)
                     route = result.get('routing') or {}
                     record_image_artifact('service_result', image_present=(route.get('image') is not None
                         or bool(route.get('images'))
-                        or result.get('result_kind') == 'active_observation' and bool(result.get('frames'))))
+                        or result.get('result_kind') in ('active_observation', 'source_region') and bool(result.get('frames'))))
                     for key in ('observation_id', 'scene_revision', 'cache_hit',
                                 'measurement_cache_hit', 'engine_invoked', 'requires_reobserve'):
                         if key in route:
@@ -345,6 +346,20 @@ class LiveSpatialService:
         self._read_context = ReadContext()
         self._read_generation = None
         self._read_source_identity()
+        self.local_refinement = None
+        if 'local_refine' in self.config:
+            from .blender_mcp_host import BlenderMCPHost
+            from .local_refine import LocalRefinement
+            if not isinstance(self.host, BlenderMCPHost):
+                raise ValueError('local_refine_requires_fixed_blender_host')
+            self.local_refinement = LocalRefinement(self, self.config['local_refine'])
+
+    def local_refine(self, arguments, default_session_id):
+        if self.local_refinement is None:
+            raise ValueError('local_refine_not_enabled')
+        if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
+            raise ValueError('local_refine_loaded_configuration_or_identity_changed')
+        return self.local_refinement.execute(arguments, default_session_id)
 
     def _read_source_identity(self):
         generation = (self._identity['source_sha256'], id(self.host), self.production_mode)
@@ -1038,7 +1053,7 @@ class LiveSpatialService:
 
     @_request('observe')
     def observe(self, session_id, task_instruction="", focal_id=None, reference_id=None, *, include_image=True,
-                goal=None, query=None, task_context=None, scene_delta=None):
+                goal=None, query=None, task_context=None, scene_delta=None, _include_witness_triangles=False):
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("session_id required")
         if not isinstance(task_instruction, str):
@@ -1046,11 +1061,28 @@ class LiveSpatialService:
         if type(include_image) is not bool:
             raise ValueError("include_image must be boolean")
         query = validate_query(query)
-        if query['mode'] == 'active_observation':
+        if query['mode'] == 'source_region':
             if (task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None):
-                raise ValueError('active_observation accepts complete-scene observation without instruction, pair, goal or scene_delta')
-            return self._observe_active_observation(session_id, include_image=include_image)
+                raise ValueError('source_region accepts region and reference selectors only in query')
+            return self._observe_source_region(session_id, query, include_image=include_image)
+        if query['mode'] == 'active_observation':
+            if (focal_id is not None or reference_id is not None or goal is not None or scene_delta is not None):
+                raise ValueError('active_observation accepts visual observation without instruction, pair, goal or scene_delta')
+            if task_instruction:
+                if not task_instruction.strip() or set(query) != {'mode'} or task_context is not None:
+                    raise ValueError('active_observation task_instruction requires nonempty text and query.mode only')
+                from .task_focus import parse_task_focus, task_focus_resolution, task_focus_unknown
+                parsed = parse_task_focus(task_instruction)
+                if parsed is None:
+                    result = task_focus_unknown(task_focus_resolution())
+                    result['session_id'] = session_id
+                    return result
+                return self._observe_active_observation(session_id, include_image=include_image, instruction=parsed)
+            selector = query['objects'][0] if 'objects' in query else None
+            options = {'focus': query['focus']} if 'focus' in query else {}
+            return self._observe_active_observation(session_id, include_image=include_image,
+                selector=selector, task_query=query.get('task_query'), region_task=query.get('region_task'), **options)
         if query['mode'] == 'directory':
             if (include_image or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None):
@@ -1074,6 +1106,8 @@ class LiveSpatialService:
             if (include_image or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None):
                 raise ValueError('task queries require include_image=false and selectors only in query.objects or query.target/query.candidates')
+            if _include_witness_triangles:
+                return self._observe_task(session_id, query, include_witness_triangles=True)
             return self._observe_task(session_id, query)
         if query['mode']=='mesh_surface':
             if goal is not None or reference_id is not None or scene_delta is not None:raise ValueError('Surface reads do not accept pair goals or scene deltas')
@@ -1386,9 +1420,284 @@ class LiveSpatialService:
         if packet['directory_sha256'] != digest:
             raise ValueError('directory_digest_mismatch')
 
-    def _observe_active_observation(self, session_id, *, include_image):
-        from .active_observation_host import source_binding, observe_capture
+    def _prepare_observation_task_view(self, captured, query):
+        """Prepare complete task sources and any missing data before observation."""
+        from .read_context import capture_key
+        from .task_query import bind_objects
+
+        target = captured.get('observation_target')
+        directory = target['scene_directory'] if target is not None else captured['meshes']
+        identity = target['full_scene_identity'] if target is not None else captured['host_identity']
+        bound, bindings, pair_reason = bind_objects({'meshes': directory}, query['objects'])
+        required = {item['object_id'] for item in bound if item is not None}
+        meshes = {item['object_id']: item for item in captured['meshes']}
+        parent_indices = {item['object_id']: index for index, item in enumerate(captured['meshes'])}
+        missing = [item['object_id'] for item in directory if item['object_id'] in required - set(meshes)]
+        work = {'supplemental_capture_calls': 0, 'supplemental_objects': 0,
+                'supplement_validation_calls': 0, 'ordered_geometry_hash_calls': 0,
+                'geometry_alias_parse_calls': 0, 'geometry_alias_reuses': 0,
+                'additional_raster_attempts': 0}
+        if missing:
+            self._check_request_budget('before_observation_task_supplement')
+            capture_task = getattr(self.host, 'capture_task_scene', None)
+            if not callable(capture_task):
+                raise ValueError('active_observation_task_supplement_not_supported')
+            selectors = [{'id': oid} for oid in missing]
+            with span('host.capture_task_supplement', kind='host'):
+                work['supplemental_capture_calls'] += 1
+                supplement = capture_task(selectors)
+            self._check_request_budget('after_observation_task_supplement')
+            parent_state, extra_state = capture_key(captured), capture_key(supplement)
+            if parent_state is None or extra_state is None:
+                raise ValueError('active_observation_task_generation_unavailable')
+            if parent_state[:3] != extra_state[:3]:
+                raise ValueError('active_observation_task_generation_changed')
+            extra_identity = supplement.get('host_identity')
+            if type(extra_identity) is not dict or extra_identity.get('document_epoch') != identity['document_epoch']:
+                raise ValueError('active_observation_task_document_epoch_changed')
+            if (type(extra_identity.get('object_instances')) is not dict
+                    or any(extra_identity['object_instances'].get(oid) != identity['object_instances'][oid]
+                           for oid in missing)):
+                raise ValueError('active_observation_task_instance_changed')
+            if supplement.get('task_selection', {}).get('selectors') != selectors:
+                raise ValueError('active_observation_task_supplement_selection_mismatch')
+            _validated_scene(supplement, _task_capture=True, _annotate_scene=False)
+            work['supplement_validation_calls'] += 1
+            extra_meshes = {item['object_id']: item for item in supplement['meshes']}
+            if set(extra_meshes) != set(missing):
+                raise ValueError('active_observation_task_supplement_object_unavailable')
+            names = {item['object_id']: item['name'] for item in directory}
+            if any(item['name'] != names[oid] for oid, item in extra_meshes.items()):
+                raise ValueError('active_observation_task_object_changed')
+            meshes.update(extra_meshes)
+            work['supplemental_objects'] = len(extra_meshes)
+        selected, sources = [], []
+        for item in directory:
+            oid = item['object_id']
+            if oid not in required:
+                continue
+            mesh = meshes[oid]
+            selected.append(dict(mesh, mark_label='#M5%04d' % len(selected)))
+            ordered = {'vertices': mesh['vertices'], 'faces': mesh['faces']}
+            ordered_sha = hashlib.sha256(json.dumps(ordered, sort_keys=True, separators=(',', ':'),
+                ensure_ascii=True, allow_nan=False).encode('utf8')).hexdigest()
+            work['ordered_geometry_hash_calls'] += 1
+            object_index = parent_indices.get(oid)
+            count = len(mesh['faces'])
+            sources.append({'object_id': oid, 'instance_id': identity['object_instances'][oid],
+                'observation_object_index': object_index, 'geometry_id': None,
+                'source_triangle_count': count, 'source_triangle_index_ranges': [[0, count - 1]] if count else [],
+                'ordered_geometry_sha256': ordered_sha})
+        view = {'unit': 'm', 'coordinate_frame': 'world', 'source': captured['source'],
+            'capture_scope': 'observation_task_objects', 'capture_state': copy.deepcopy(captured.get('capture_state')),
+            'meshes': selected, 'execution_authority': False,
+            'host_identity': {'schema_version': '1.0', 'document_epoch': identity['document_epoch'],
+                'capture_scope': 'observation_task_objects',
+                'object_instances': {item['object_id']: identity['object_instances'][item['object_id']] for item in selected}},
+            'task_selection': {'selectors': query['objects'], 'bindings': bindings,
+                'pair_reason': pair_reason, 'candidate_count': len(directory)}}
+        work['reused_observation_objects'] = len(selected) - work['supplemental_objects']
+        return view, sources, work
+
+    def _observation_task_view(self, view, sources, work, query, parent_binding, geometry_ids):
+        """Finalize one derived selection with IDs from the same cached observation."""
+        from .active_observation import fingerprint
+
+        objects = parent_binding['objects']
+        if len(geometry_ids) != len(objects):
+            raise ValueError('active_observation_task_geometry_mapping_mismatch')
+        for source in sources:
+            index = source['observation_object_index']
+            if index is None:
+                continue
+            host = objects[index]
+            if host['host_id'] != source['object_id'] or host['instance_id'] != source['instance_id']:
+                raise ValueError('active_observation_task_geometry_mapping_mismatch')
+            source['geometry_id'] = geometry_ids[index]
+            work['geometry_alias_reuses'] += 1
+        selection_key = fingerprint(['observation_task', parent_binding['source_binding_sha256'], query, sources])
+        if view['capture_state'] is not None:
+            view['capture_state']['selection_key'] = selection_key
+        view['revision'] = 'observation-task:' + selection_key
+        return view
+
+    def _matching_source_region_producer(self, value, frame):
+        """Find the current producer while the read lock is held."""
+        region_ref = value['region_ref']
+        registry = self._read_context.current_prepared('source_regions')
+        if registry is None:
+            return None
+        prepared = registry['regions'].get(region_ref['region_id'])
+        if prepared is None or prepared.region_ref != region_ref or prepared.observation is None:
+            return None
+        original = prepared.observation
+        if (original['region_ref'] != region_ref or original['frames'] != [frame]
+                or original['facts']['visibility'] != value['facts']['visibility']):
+            return None
+        # The service adds runtime source status to the producer's binding.
+        binding = value['binding']
+        if any(binding.get(key) != original_value for key, original_value in prepared.binding.items()):
+            return None
+        region, original_region = value['facts']['region'], original['facts']['region']
+        if any(region[key] != original_region[key] for key in ('host_id', 'instance_id', 'object_name')):
+            return None
+        return prepared
+
+    def _source_region_sample_path(self, value, frame):
+        """Confirm the published sample and PNG against the current producer."""
+        context = self._read_context
+        if not context.lock.acquire(blocking=False):
+            return None
+        try:
+            prepared = self._matching_source_region_producer(value, frame)
+            if prepared is None:
+                return None
+            original = prepared.observation
+            visibility = original['facts']['visibility']
+            view = frame['view_name']
+            path = original['frames'][0]['image_path']
+            if 'sampled_pixel' not in visibility:
+                return path if view == 'SCENE' else None
+            pixel = visibility['sampled_pixel']
+            if type(pixel) is not dict or pixel.keys() != {'row', 'column', 'source_triangle_index'}:
+                return None
+            row, column, face = (pixel[key] for key in ('row', 'column', 'source_triangle_index'))
+            binding = prepared.binding
+            scope = binding['image_scope']
+            if (any(type(index) is not int or index < 0 for index in (row, column, face))
+                    or face not in prepared.source_triangle_indices
+                    or face not in visibility['visible_source_triangle_indices']
+                    or any(visibility[key] != frame[key] for key in ('view_name', 'image_ref', 'frame_identity'))
+                    or view not in binding['camera_policy']['order']
+                    or visibility['image_scope'] != frame['image_scope'] or frame['image_scope'] != scope
+                    or scope['participation_mask'][prepared.object_index] is not True
+                    or value['task_result']['binding'] != value['binding']):
+                return None
+            # The producer already validated these resident arrays with the
+            # original PNG. Check the cell without another NPZ read or decode.
+            stored = prepared.images._frames.get(view)
+            if stored is None or frame != {key: item for key, item in stored.items() if key != 'buffers'}:
+                return None
+            buffers = stored['buffers']
+            owners = buffers['owners']
+            offset = prepared.images._patch_mapping['arrays']['face_patch_offsets'][prepared.object_index]
+            if (row >= owners.shape[0] or column >= owners.shape[1]
+                    or owners[row, column] != prepared.object_index
+                    or buffers['triangle_ids'][row, column] != offset + face):
+                return None
+            return path
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
+            return None
+        finally:
+            context.lock.release()
+
+    def _source_region_blocker_rows(self, value, frame):
+        """Use retained classifications and bound each address by its own mesh."""
+        from .read_context import capture_key
+
+        context = self._read_context
+        if not context.lock.acquire(blocking=False):
+            return []
+        try:
+            prepared = self._matching_source_region_producer(value, frame)
+            if prepared is None or value['task_result']['binding'] != value['binding']:
+                return []
+            original = prepared.observation
+            capture = capture_key(prepared.binding)
+            generation = prepared.region_ref['capture_generation']
+            if (capture is None or capture != capture_key(original['binding']) or generation is None
+                    or capture[:3] != (generation['instance_id'], generation['epoch'], generation['revision'])):
+                return []
+            constructed = original.get('constructed_frames')
+            if (type(constructed) is not list or constructed != value.get('constructed_frames')
+                    or constructed.count(frame) != 1):
+                return []
+            attempts = original['view_attempts']
+            if (attempts != value['view_attempts']
+                    or [attempt['view_name'] for attempt in attempts] != prepared.binding['camera_policy']['order']):
+                return []
+            mask = prepared.binding['image_scope']['participation_mask']
+            rows = []
+            for attempt in attempts:
+                blocker = attempt.get('first_blocker')
+                if (attempt['status'] != 'positive_area_occlusion' or 'first_tie' in attempt
+                        or not isinstance(blocker, dict)):
+                    continue
+                index, face = blocker.get('object_index'), blocker.get('source_triangle_index')
+                area = blocker.get('overlap_area_screen_exact')
+                if (type(index) is not int or not 0 <= index < len(prepared.meshes) or mask[index] is not True
+                        or type(face) is not int or not 0 <= face < len(prepared.meshes[index].faces)
+                        or index == prepared.object_index and face in prepared.source_triangle_indices
+                        or type(area) is not str):
+                    continue
+                try:
+                    if Fraction(area) > 0:
+                        rows.append([attempt['view_name'], index, face])
+                except (ValueError, ZeroDivisionError):
+                    continue
+            return rows
+        except (KeyError, IndexError, TypeError, ValueError):
+            return []
+        finally:
+            context.lock.release()
+
+    def _measure_selective_source_region(self, session_id, query, *, include_image=False):
+        """Exercise the isolated no-image closed-box capture and exact measurement."""
+        from .query_policy import validate_source_region_query
+        from .source_region import measure_selective_region
+
+        if include_image is not False:
+            raise ValueError('selective_source_region_requires_no_image')
+        query = validate_source_region_query(query)
+        selection = query.get('region')
+        if selection is None or 'world_box_m' not in selection:
+            raise ValueError('selective_source_region_requires_world_box')
+        target, reference, box = selection['object'], query['reference'], selection['world_box_m']
+        if target == reference:
+            raise ValueError('selective_source_region_distinct_objects_required')
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        capture_pair = getattr(self.host, 'capture_source_region_pair', None)
+        if not callable(capture_pair):
+            raise ValueError('selective_source_region_host_unavailable')
+
+        started = time.perf_counter_ns()
+        with self._request_budget(), self._read_context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            remaining = self._check_request_budget('before_selective_source_region_capture')
+            deadline_ns = time.perf_counter_ns() + int((30 if remaining is None else remaining) * 1e9)
+            def checkpoint(stage):
+                self._check_request_budget(stage)
+                if time.perf_counter_ns() >= deadline_ns:
+                    raise RequestBudgetError('expired', stage)
+
+            capture_started = time.perf_counter_ns()
+            with span('host.capture_source_region_pair', kind='host'):
+                capture = capture_pair(target, reference, box, deadline_ns, 64 * 1024 * 1024)
+            capture_closed = time.perf_counter_ns()
+            checkpoint('after_selective_source_region_capture')
+            result = measure_selective_region(capture, target, reference, box,
+                getattr(self.host, '_readonly_host_source_sha256', None), checkpoint)
+            result['session_id'] = session_id
+            self._bind_read_result(result, source_check)
+            result['stages']['host_read'] = {'started_ns': capture_started, 'closed_ns': capture_closed,
+                                            'elapsed_ns': capture_closed - capture_started}
+            checkpoint('before_selective_source_region_result')
+            closed = time.perf_counter_ns()
+            result['stages']['service_total'] = {'started_ns': started, 'closed_ns': closed,
+                                                 'elapsed_ns': closed - started}
+            return result
+
+    def _observe_source_region(self, session_id, query, *, include_image):
+        from .active_observation_host import source_binding
         from .read_context import query_key
+        from .scene_cache import _validate_scene
+        from .source_region import (prepare_region, validate_region_ref, observe_region,
+                                    measure_region, ordered_geometry_identity, display_state,
+                                    resolve_region_selection)
+
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
         context = self._read_context
@@ -1398,14 +1707,229 @@ class LiveSpatialService:
             rejected, source_check = self._read_source_identity()
             if rejected is not None:
                 return copy.deepcopy(rejected)
-            self._check_request_budget('before_active_observation_capture')
+            self._check_request_budget('before_source_region_capture')
             capture_started = time.perf_counter_ns()
             with span('host.capture', kind='host'):
                 captured = self.host.capture_scene()
             capture_closed = time.perf_counter_ns()
+            self._check_request_budget('after_source_region_capture')
+            binding = source_binding(captured)
+            if binding['capture_scope'] != 'complete_scene_meshes':
+                raise ValueError('source_region_complete_scene_required')
+            validation_started = time.perf_counter_ns()
+            ordered_geometry_sha256 = ordered_geometry_identity(captured, binding)
+            self._check_request_budget('after_source_region_geometry_identity')
+            if 'region_ref' in query:
+                validate_region_ref(captured, query['region_ref'], self._check_request_budget, _binding=binding,
+                    _ordered_geometry_sha256=ordered_geometry_sha256)
+            validation_closed = time.perf_counter_ns()
+            display_started = time.perf_counter_ns()
+            display = display_state(captured, binding)
+            self._check_request_budget('after_source_region_display_validation')
+            display_closed = time.perf_counter_ns()
+            context.activate(captured, 'source_region',
+                {'binding': binding, 'ordered_geometry_sha256': ordered_geometry_sha256,
+                 'display_identity': display['identity'], 'display_status': display['status']})
+            registry, _ = context.prepared('source_regions', lambda: {'aliases': {}, 'regions': {}})
+            selection = query.get('region')
+            # Closed boxes can describe the same faces in arbitrarily many ways.
+            # Keep only the existing bounded aliases for explicit rows.
+            alias = query_key(selection) if selection is not None and 'source_triangle_indices' in selection else None
+            region_id = (registry['aliases'].get(alias) if selection is not None
+                         else query['region_ref']['region_id'])
+            prepared = registry['regions'].get(region_id)
+            prepare_started = time.perf_counter_ns()
+            prepare_query = query
+            selection_stage = scene_validation_stage = None
+            normalized_from = None
+            if prepared is None and selection is not None:
+                peer = next(iter(registry['regions'].values()), None)
+                reference, selection_stage, scene_validation_stage = resolve_region_selection(
+                    captured, selection, binding, ordered_geometry_sha256, self._check_request_budget,
+                    normalized_from=peer)
+                region_id = reference['region_id']
+                prepared = registry['regions'].get(region_id)
+                if prepared is not None and scene_validation_stage is None:
+                    # A newly resolved index alias does not vouch for fields such as edges.
+                    _validate_scene(captured)
+                    self._check_request_budget('after_source_region_alias_validation')
+                prepare_query = {'region_ref': reference}
+            prepare_hit = prepared is not None
+            if prepared is None:
+                # activate() already bound this registry to the current ordered geometry and display.
+                normalized_from = next(iter(registry['regions'].values()), None)
+                prepared = prepare_region(captured, prepare_query, self._check_request_budget, _binding=binding,
+                    _validated_region_ref='region_ref' in prepare_query,
+                    _ordered_geometry_sha256=ordered_geometry_sha256,
+                    _normalized_from=normalized_from, _scene_validation_stage=scene_validation_stage)
+                region_id = prepared.region_ref['region_id']
+                registry['regions'][region_id] = prepared
+                if len(registry['regions']) > 8:
+                    oldest = next(iter(registry['regions']))
+                    del registry['regions'][oldest]
+                    registry['aliases'] = {key: value for key, value in registry['aliases'].items() if value != oldest}
+            if alias is not None:
+                registry['aliases'][alias] = region_id
+            prepare_closed = time.perf_counter_ns()
+
+            def before_construction(view_name):
+                self._check_request_budget('before_source_region_raster')
+                construction['attempts'] += 1
+                self.record_event('source_region_render_attempt', session_id=session_id,
+                    view_name=view_name, attempt=construction['attempts'], region_id=region_id,
+                    binding_digest=binding['source_binding_sha256'])
+
+            try:
+                directory = self.state_path.parent / (self.state_path.name + '.source_region') / uuid.uuid4().hex
+                result = observe_region(prepared, directory, include_image=include_image,
+                    construction_callback=before_construction, check_budget=self._check_request_budget)
+                measurement_work = {}
+                measurement_started = time.perf_counter_ns()
+                measurement_key = query_key({'mode': 'source_region', 'region_id': region_id,
+                    'reference': query['reference'], 'requested_facts': query['requested_facts']})
+                task, task_hit = context.result(measurement_key, lambda: measure_region(
+                    prepared, query['reference'], context.scene_cache,
+                    self._check_request_budget, measurement_work))
+                measurement_closed = time.perf_counter_ns()
+            except Exception as error:
+                self.record_event('source_region_failed', session_id=session_id,
+                    task_work=getattr(error, 'source_region_work', {'raster_attempts': construction['attempts']}),
+                    error_type=type(error).__name__)
+                raise
+            result['session_id'] = session_id
+            result['task_result'] = task
+            self._bind_read_result(result, source_check)
+            self._bind_read_result(task, source_check)
+            result.setdefault('work', {}).update(capture_calls=1, prepare_cache_hit=prepare_hit,
+                prepare_calls=0 if prepare_hit else 1, ordered_geometry_identity_calls=1,
+                display_source_validation_calls=1 + int(not prepare_hit),
+                capture_source_validation_calls=1, region_ref_validation_calls=int('region_ref' in query),
+                geometry_normalization_calls=int(not prepare_hit and normalized_from is None),
+                geometry_normalization_shared_hit=normalized_from is not None,
+                region_array_preparation_calls=int(not prepare_hit), camera_preparation_calls=int(not prepare_hit))
+            if task_hit:
+                measurement_work = {key: 0 for key in measurement_work}
+            measurement_work['result_cache_hit'] = task_hit
+            result['work']['task_query'] = measurement_work
+            result.setdefault('stages', {}).update(
+                host_capture={'started_ns': capture_started, 'closed_ns': capture_closed,
+                              'elapsed_ns': capture_closed - capture_started},
+                region_ref_validation={'started_ns': validation_started, 'closed_ns': validation_closed,
+                                       'elapsed_ns': validation_closed - validation_started},
+                display_validation={'started_ns': display_started, 'closed_ns': display_closed,
+                                    'elapsed_ns': display_closed - display_started},
+                region_prepare_lookup={'started_ns': prepare_started, 'closed_ns': prepare_closed,
+                                       'elapsed_ns': prepare_closed - prepare_started},
+                task_measurement={'started_ns': measurement_started, 'closed_ns': measurement_closed,
+                                  'elapsed_ns': measurement_closed - measurement_started})
+            if not prepare_hit:
+                result['stages']['region_preparation'] = copy.deepcopy(prepared.preparation_stages)
+            if selection_stage is not None:
+                result['work']['world_box_selection_calls'] = 1
+                result['stages']['world_box_selection'] = selection_stage
+                result['stages']['world_box_scene_validation'] = scene_validation_stage
+        self.record_event('observe', session_id=session_id, status=result['status'],
+            observation_mode='source_region', task_work=result['work'])
+        self._check_request_budget('before_source_region_result')
+        closed = time.perf_counter_ns()
+        result['stages']['service_total'] = {'started_ns': started, 'closed_ns': closed,
+                                             'elapsed_ns': closed - started}
+        return result
+
+    def _region_task_observation_producer(self, binding, conditions):
+        """Return the original retained observation while its capture is current."""
+        from .read_context import query_key
+
+        context = self._read_context
+        if not context.lock.acquire(blocking=False):
+            return None
+        try:
+            key = query_key({'mode': 'active_observation', 'include_image': True, 'region_task': conditions})
+            retained = context.retained_result(binding, 'active_observation', key)
+            if retained is None or not self.state_path.is_absolute():
+                return None
+            original = retained[0]
+            if any(original['binding'][key] != binding[key] for key in
+                   ('binding_sha256', 'source_binding_sha256', 'document_epoch', 'scene_revision')):
+                return None
+            return original, self.state_path.with_name(self.state_path.name + '.active_observation')
+        finally:
+            context.lock.release()
+
+    def _observe_active_observation(self, session_id, *, include_image, selector=None, task_query=None, region_task=None,
+                                    focus=None, instruction=None):
+        from .active_observation_host import source_binding, observe_capture
+        from .read_context import capture_key, query_key
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        context = self._read_context
+        started = time.perf_counter_ns()
+        construction = {'attempts': 0}
+        target_capture = selector is not None and focus is None
+        with context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            self._check_request_budget('before_active_observation_capture')
+            capture_started = time.perf_counter_ns()
+            with span('host.capture', kind='host'):
+                if not target_capture:
+                    captured = self.host.capture_scene()
+                else:
+                    capture_target = getattr(self.host, 'capture_active_observation', None)
+                    if not callable(capture_target):
+                        raise ValueError('active_observation_target_host_not_supported')
+                    remaining = self._check_request_budget('before_active_observation_target_capture')
+                    timeout = getattr(self.host, 'timeout_s', getattr(self.host, 'timeout', 10.))
+                    deadline = time.perf_counter_ns() + int((timeout if remaining is None else min(timeout, remaining)) * 1e9)
+                    captured = capture_target(selector, deadline, 64 * 1024 * 1024)
+            capture_closed = time.perf_counter_ns()
             self._check_request_budget('after_active_observation_capture')
             binding = source_binding(captured)
-            context.activate(captured, 'active_observation', binding)
+            if not target_capture and 'observation_target' in binding:
+                raise ValueError('active_observation_complete_scene_required')
+            if target_capture and binding.get('observation_target', {}).get('selector') != selector:
+                raise ValueError('active_observation_target_request_binding_mismatch')
+            task_view = None
+            if task_query is not None:
+                task_prepare_started = time.perf_counter_ns()
+                task_view, task_sources, task_work = self._prepare_observation_task_view(captured, task_query)
+                task_prepare_closed = time.perf_counter_ns()
+            resolution = None
+            if focus is None and instruction is None:
+                context.activate(captured, 'active_observation', binding)
+            else:
+                from .observation_focus import observe_focus
+                from .source_region import display_state, ordered_geometry_identity
+                from .scene_cache import _validate_scene
+                validation_start = time.perf_counter_ns()
+                _validate_scene(captured)
+                validation_end = time.perf_counter_ns()
+                validation_stage = dict(started_ns=validation_start, closed_ns=validation_end,
+                                        elapsed_ns=validation_end - validation_start)
+                display = display_state(captured, binding)
+                ordered_sha = ordered_geometry_identity(captured, binding)
+                self._check_request_budget('after_focus_capture_validation')
+                selection = dict(session=session_id,
+                    selector=selector, focus=focus, source=binding['source_binding_sha256'],
+                    geometry=ordered_sha, display=display['identity'])
+                if instruction is not None:
+                    selection['task_focus'] = instruction
+                context.activate(captured, 'active_observation_focus', selection)
+                if instruction is not None:
+                    from .task_focus import resolve_task_focus, task_focus_unknown
+                    resolution_started = time.perf_counter_ns()
+                    (resolution, measured, resolution_work), resolution_hit = context.prepared('task_focus_roles',
+                        lambda: resolve_task_focus(captured, instruction, binding, display, ordered_sha,
+                                                    context.scene_cache, self._check_request_budget))
+                    if resolution['status'] == 'resolved':
+                        target = resolution['focal']['selected']
+                        reference = resolution['reference']['selected']
+                        selector = {'id': target['host_id']}
+                        focus = {'task_region': {'reference': {'id': reference['host_id']},
+                                                 'relation': 'nearest_surface'}}
+                        nearest_measurement = (target['host_id'], reference['host_id'], ordered_sha, measured)
+                    resolution_closed = time.perf_counter_ns()
             binding_digest = hashlib.sha256(json.dumps(binding, sort_keys=True,
                 separators=(',', ':'), ensure_ascii=True, allow_nan=False).encode()).hexdigest()
 
@@ -1416,14 +1940,37 @@ class LiveSpatialService:
                     view_name=view_name, attempt=construction['attempts'], binding_digest=binding_digest)
 
             def compute():
+                if resolution is not None and resolution['status'] != 'resolved':
+                    source = {key: binding[key] for key in ('document_epoch', 'capture_state',
+                        'source_binding_sha256', 'scene_revision', 'capture_scope')}
+                    source['display_identity'] = display['identity']
+                    return task_focus_unknown(resolution, source), ()
                 directory = self.state_path.parent / (self.state_path.name + '.active_observation') / uuid.uuid4().hex
-                return observe_capture(captured, directory, include_image=include_image,
-                    construction_callback=before_construction, check_budget=self._check_request_budget)
+                if focus is not None:
+                    options = {} if resolution is None else {'nearest_measurement': nearest_measurement}
+                    observed = observe_focus(captured, selector, focus, directory, context, binding, display,
+                        ordered_sha, validation_stage, include_image=include_image,
+                        construction_callback=before_construction, check_budget=self._check_request_budget, **options)
+                    if resolution is not None:
+                        observed['facts']['task_focus'] = resolution
+                    return observed, ()
+                geometry_ids = []
+                region_options = {} if region_task is None else {'region_task': region_task}
+                if region_task is not None and capture_key(captured) is not None:
+                    region_options['_prepare_global_index'] = partial(context.prepared, 'region_task_global_index')
+                observed = observe_capture(captured, directory, include_image=include_image,
+                    construction_callback=before_construction, check_budget=self._check_request_budget,
+                    _geometry_ids_callback=geometry_ids.append, **region_options)
+                return observed, geometry_ids[0]
 
             lookup_started = time.perf_counter_ns()
             try:
-                result, hit = context.result(query_key({'mode': 'active_observation',
-                    'include_image': include_image}), compute)
+                request_key = {'mode': 'active_observation', 'include_image': include_image}
+                if selector is not None:
+                    request_key['objects'] = [selector]
+                if region_task is not None:
+                    request_key['region_task'] = region_task
+                (result, geometry_ids), hit = context.result(query_key(request_key), compute)
             except Exception as error:
                 self.record_event('active_observation_failed', session_id=session_id,
                     task_work=getattr(error, 'active_observation_work',
@@ -1438,17 +1985,74 @@ class LiveSpatialService:
             if hit:
                 result['work'] = {key: 0 for key in generation_work}
                 result['stages'] = {}
-            result.setdefault('work', {}).update(capture_calls=1,
-                result_cache_hit=hit, frame_reuses=len(result.get('frames', [])) if hit else 0)
+            work = result.setdefault('work', {})
+            work.update(capture_calls=1, result_cache_hit=hit,
+                        frame_reuses=len(result.get('frames', [])) if hit else work.get('frame_reuses', 0))
+            if target_capture:
+                result['work']['target_acquisition'] = copy.deepcopy(captured['observation_target']['work'])
             result['stages'].update(
                 host_capture={'started_ns': capture_started, 'closed_ns': capture_closed,
                               'elapsed_ns': capture_closed - capture_started},
                 result_lookup={'started_ns': lookup_started, 'closed_ns': lookup_closed,
                                'elapsed_ns': lookup_closed - lookup_started})
+            if resolution is not None:
+                work['task_focus'] = {key: 0 for key in resolution_work} if resolution_hit else resolution_work
+                work['task_focus']['result_cache_hit'] = resolution_hit
+                result['stages']['task_focus_resolution'] = {'started_ns': resolution_started,
+                    'closed_ns': resolution_closed, 'elapsed_ns': resolution_closed - resolution_started}
             result['session_id'] = session_id
             self._bind_read_result(result, source_check)
+            if region_task is not None:
+                for scope in result['scopes']:
+                    self._bind_read_result({'binding': scope['binding']}, source_check)
+            if task_view is not None:
+                from .task_query import task_result
+                task_finalize_started = time.perf_counter_ns()
+                if result['binding']['source_binding_sha256'] != binding['source_binding_sha256']:
+                    raise ValueError('active_observation_task_source_binding_mismatch')
+                task_view = self._observation_task_view(task_view, task_sources, task_work,
+                    task_query, result['binding'], geometry_ids)
+                task_finalize_closed = time.perf_counter_ns()
+                task_started = time.perf_counter_ns()
+                context.activate(task_view, 'observation_task', {
+                    'parent_binding_sha256': result['binding']['binding_sha256'], 'task_query': task_query})
+                task_work.update(normalization_calls=0, exact_pair_count=0,
+                    surface_pair_count=0, closed_solid_pair_count=0)
+                def normalize_task():
+                    task_work['normalization_calls'] += 1
+                    return _validated_scene(task_view, _observation_task_capture=True, _annotate_scene=False)
+                scene, meshes, task_fingerprint = context.normalized(normalize_task)
+                task_work.update(normalized_objects=len(meshes),
+                    normalized_vertices=sum(len(mesh.vertices) for mesh in meshes),
+                    normalized_triangles=sum(len(mesh.faces) for mesh in meshes),
+                    normalized_array_payload_bytes=sum(mesh.vertices.nbytes + mesh.faces.nbytes + mesh.edges.nbytes for mesh in meshes))
+                task, task_hit = context.result(query_key(task_query), lambda: task_result(
+                    scene, meshes, task_fingerprint, task_query, context.scene_cache,
+                    self._check_request_budget, diagnostics=task_work))
+                task_work['result_cache_hit'] = task_hit
+                task['binding']['observation_source'] = {
+                    'schema': 'active-observation-task-source-v1', 'measurement_scope': 'whole_objects',
+                    'capture_scope': 'observation_task_objects',
+                    'parent_binding_sha256': result['binding']['binding_sha256'],
+                    'parent_source_binding_sha256': result['binding']['source_binding_sha256'],
+                    'parent_capture_scope': result['binding']['capture_scope'],
+                    'capture_state': copy.deepcopy(task_view['capture_state']), 'objects': task_sources}
+                self._bind_read_result(task, source_check)
+                result['task_result'] = task
+                result['work']['task_query'] = task_work
+                task_closed = time.perf_counter_ns()
+                result['stages'].update(
+                    task_source_prepare={'started_ns': task_prepare_started, 'closed_ns': task_prepare_closed,
+                        'elapsed_ns': task_prepare_closed - task_prepare_started},
+                    task_source_finalize={'started_ns': task_finalize_started, 'closed_ns': task_finalize_closed,
+                        'elapsed_ns': task_finalize_closed - task_finalize_started},
+                    task_measurement={'started_ns': task_started, 'closed_ns': task_closed,
+                        'elapsed_ns': task_closed - task_started})
+        event_fields = {}
+        if target_capture:
+            event_fields['target_view_classifications'] = result['target_view_classifications']
         self.record_event('observe', session_id=session_id, status=result['status'],
-            observation_mode='active_observation', task_work=result['work'])
+            observation_mode='active_observation', task_work=result['work'], **event_fields)
         self._check_request_budget('before_active_observation_result')
         result['stages']['service_total'] = {'started_ns': started,
             'closed_ns': time.perf_counter_ns()}
@@ -1585,7 +2189,7 @@ class LiveSpatialService:
         self._check_request_budget('before_surface_nearest_result')
         return result
 
-    def _observe_task(self, session_id, query):
+    def _observe_task(self, session_id, query, *, include_witness_triangles=False):
         """Finite current-capture query, independent of action persistence."""
         from .task_query import task_result
         if not self.config.get('enabled', True):
@@ -1610,11 +2214,23 @@ class LiveSpatialService:
                 scene, meshes, fingerprint = context.normalized(
                     lambda: _validated_scene(captured, _task_capture=selected_capture))
             with span('observation.task_facts'):
-                from .read_context import query_key
+                from .read_context import capture_key, query_key
                 work = {'exact_pair_count': 0, 'surface_pair_count': 0, 'closed_solid_pair_count': 0}
-                result, hit = context.result(query_key(query), lambda: task_result(
+                key = query_key(query)
+                evidence = {}
+                if include_witness_triangles and selected_capture and geometry is None:
+                    token = capture_key(captured)
+                    identity = scene['host_identity']
+                    if (token is not None and all((token[0], token[3]))
+                            and scene['revision'] == captured['revision']
+                            and identity == captured['host_identity']):
+                        binding = {'document_epoch': identity['document_epoch'],
+                                   'capture_state': dict(zip(('instance_id', 'epoch', 'revision', 'selection_key'), token))}
+                        evidence['witness_capture'] = binding
+                        key = 'whole-object-witness-triangles:' + key
+                result, hit = context.result(key, lambda: task_result(
                     scene, meshes, fingerprint, query, context.scene_cache,
-                    self._check_request_budget, diagnostics=work))
+                    self._check_request_budget, diagnostics=work, **evidence))
                 work['result_cache_hit'] = hit
             if geometry is not None:
                 from .task_query import project_task_geometry
