@@ -206,6 +206,9 @@ def validate_query(query, *, object_ids=None, focal_id=None):
     allocation. Explicit label IDs are a separately bounded visual request,
     normalized by full ID; they do not consume exact-pair work slots.
     """
+    if type(query) is dict and query.get('mode') == 'registered_frame_pick':
+        from .registered_frame_pick import validate_query as validate_frame_pick
+        return validate_frame_pick(query)
     if type(query) is dict and query.get('mode') == 'source_region':
         return validate_source_region_query(query)
     if type(query) is dict and query.get('mode') == 'active_observation':

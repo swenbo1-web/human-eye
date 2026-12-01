@@ -98,7 +98,18 @@ _QUERY_SCHEMA = {
     "type": "object",
     "description": "Selectors use name OR id. Legacy exact_pairs/nearest/top1 use object_ids/max_exact_pairs. nearest needs complete exact nonpenetrating order; top1 may prune by strict outward bounds and reports ties. Unknown/budget-limited proofs do not certify nearest.",
     "properties": {
-        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region"]},
+        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region", "registered_frame_pick"]},
+        "frame": {"type": "object", "required": ["image_ref", "frame_identity", "image_sha256"],
+            "additionalProperties": False, "properties": {
+                "image_ref": {"type": "string", "pattern": "^(active-host-image|source-region-image):[0-9a-f]{64}$"},
+                "frame_identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+        "pixel": {"type": "object", "required": ["row", "column", "width", "height"],
+            "additionalProperties": False, "properties": {
+                "row": {"type": "integer", "minimum": 0},
+                "column": {"type": "integer", "minimum": 0},
+                "width": {"type": "integer", "minimum": 2, "maximum": 2048},
+                "height": {"type": "integer", "minimum": 2, "maximum": 2048}}},
         "region": {"type": "object", "required": ["object"],
             "properties": {"object": copy.deepcopy(SELECTOR_SCHEMA),
                 "source_triangle_indices": copy.deepcopy(_SOURCE_TRIANGLE_ROWS_SCHEMA),
@@ -161,7 +172,11 @@ _QUERY_SCHEMA = {
         "visual_diagnostic": {"type": "string", "enum": ["contact_section"],
             "description": "Analytical full-mesh contact section beside natural views; not visibility evidence or action permission."},
     },
-    "allOf": [{"if": {"properties": {"mode": {"const": "source_region"}}, "required": ["mode"]},
+    "allOf": [{"if": {"required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}},
+               "then": {"required": ["frame", "pixel"], "properties": {"mode": {}, "frame": {}, "pixel": {}},
+                        "additionalProperties": False},
+               "else": {"properties": {"frame": False, "pixel": False}}},
+              {"if": {"properties": {"mode": {"const": "source_region"}}, "required": ["mode"]},
                "then": {"required": ["reference", "requested_facts"],
                         "properties": {"mode": {}, "region": {}, "region_ref": {}, "reference": {},
                             "requested_facts": {"const": ["surface_proximity"]}},
@@ -259,6 +274,12 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "object-table references, original distance_m and derived distance_mm. Explicit full returns detailed current "
             "evidence with witnesses. Combine observations using their scene/source binding."
             " For finite active observation use {\"query\":{\"mode\":\"active_observation\"},\"include_image\":true}; add query.objects=[{\"name\":\"Target\"}] for one visual target with scene occluders. Returns brief source-bound region locations, owned-pixel anchors and remaining unknowns with up to six 512px native PNGs. Optional query.task_query supplies one ordered task query over whole objects. Its task_result, requested values, witnesses and source bindings appear in both brief and full. Explicit response_detail=full includes diagnostics."
+            " Originals carrying a registered_frame_pick entry can be inspected with "
+            "query={mode:registered_frame_pick,frame:<entry.frame>,pixel:{row,column,width,height}}. "
+            "Use zero-based row and column in the original PNG with the issued width and height. "
+            "This text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
+            "Background, the layer behind the first surface and complete visibility remain unknown. "
+            "Use a current original, since locator images, scene changes and expired frames are rejected."
             " Optional query.region_task={area_min_m2,area_max_m2,normal_z_min} discovers whole-scene rectangular regions with inclusive area and directed unit-normal z limits, then obtains needed local evidence. It combines with task_query. Its region rows and image references identify each scope and actual frame, including repeated view names."
             " For an explicit evaluated triangle subset use query={mode:source_region,region:{object:{name:Target},source_triangle_indices:[0,1]},reference:{name:Reference},requested_facts:[surface_proximity]}. For world bounds, replace source_triangle_indices with world_box_m:{min:[0,0,0],max:[1,1,1]} to select triangles whose three vertices are inside the closed box. A returned top-level region_ref replaces region on later requests. Image depth uses the captured active view layer's effective visible meshes, retaining complete source indices. Measurements cover every selected triangle, including unseen portions and an explicitly selected hidden reference. Missing current display evidence or zero selected image pixels returns partial/evidence_insufficient with the measured task_result preserved. Default brief includes distance, nearest points with source faces, and region_ref. Use response_detail=full for face mappings and diagnostics."
         ),
@@ -272,7 +293,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
                 "goal": copy.deepcopy(_GOAL_SCHEMA),
                 "query": copy.deepcopy(_QUERY_SCHEMA),
                 "include_image": {"type": "boolean", "default": True,
-                    "description": "False returns text evidence without rendering. surface_scan defaults to false and accepts only false. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
+                    "description": "False returns text evidence without rendering. surface_scan and registered_frame_pick default to false and accept only false. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
@@ -281,6 +302,10 @@ LIVE_MCP_TOOLS_SCHEMA = [
               {"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"const": "source_region"}}}}},
                 "then": {"properties": {"task_instruction": {"const": ""}}}},
+              {"if": {"required": ["query"], "properties": {"query": {
+                    "required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}}}},
+                "then": {"properties": {"include_image": {"const": False, "default": False}, "task_instruction": {"const": ""},
+                    "focal_id": False, "reference_id": False, "goal": False, "scene_delta": False, "task_context": False}}},
               {"if": {"required": ["query", "task_instruction"], "properties": {
                     "query": {"required": ["mode"], "properties": {"mode": {"const": "active_observation"}}},
                     "task_instruction": {"minLength": 1}}},
@@ -579,6 +604,10 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
             if (arguments.get('include_image', True) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
+        if selected_query['mode'] == 'registered_frame_pick':
+            if (arguments.get('include_image', False) or arguments.get('task_instruction', '')
+                    or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))):
+                raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
         if selected_query['mode'] == 'active_observation':
             if any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta')):
                 raise ValueError('active_observation accepts visual observation without instruction, pair, goal or scene_delta')
@@ -2349,7 +2378,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 source_region_image_root=None, target_observation_image_root=None,
                                 source_region_sample_path=None, source_region_blocker_rows=None,
                                 region_task_observation_producer=None, source_region_measurement_evidence=False,
-                                source_region_image_evidence=False):
+                                source_region_image_evidence=False, frame_pick_offer=None):
     started = time.perf_counter_ns()
     audit.update(status='encoding', started_ns=started, frames=[],
         native_blocks_constructed=0, mcp_content_ready=False,
@@ -2366,7 +2395,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         metadata['binding'] = {key: copy.deepcopy(item) for key, item in value['binding'].items()
             if key != 'camera_specification'}
     frames = value.get('frames')
-    content = []
+    content, dimensions = [], []
     try:
         if type(frames) is not list or len(frames) > (1 if source_region else 6):
             raise ValueError('Active observation requires at most six frame references')
@@ -2412,6 +2441,9 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             public = _public_native_png(raw)
             if public != raw or public[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00':
                 raise ValueError('Active observation requires the registered 512px PNG bytes')
+            if frame_pick_offer is not None:
+                from .registered_frame_pick import png_size
+                dimensions.append(png_size(public))
             row.update(validate_ns=time.perf_counter_ns()-mark, status='encoding')
             mark = time.perf_counter_ns()
             data = base64.b64encode(public).decode('ascii')
@@ -2464,7 +2496,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             projected = metadata
         else:
             if source_region:
-                metadata = copy.deepcopy(value)
+                metadata = copy.deepcopy({key: item for key, item in value.items() if key != '_registered_pick_source'})
                 metadata['facts']['visibility'].pop('sampled_pixel', None)
             metadata['image_delivery'] = image_delivery
         if region_task:
@@ -2502,6 +2534,11 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 for key in ('binding_sha256', 'source_binding_sha256'))):
                     # Keep the bound measurement together at the end of the full reply.
                     metadata['task_result'] = metadata.pop('task_result')
+        if frame_pick_offer is not None and not is_error and dimensions:
+            rows = frame_pick_offer(value, dimensions)
+            if rows:
+                # Keep the original-frame token available during brief clipping.
+                metadata = {'registered_frame_pick': rows, **metadata}
         text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         audit.update(status='constructed', mcp_content_ready=True,
             public_text_bytes=len(text.encode('utf8')),
@@ -2570,7 +2607,8 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                  active_delivery_audit=None, observation_task_query=None, source_region_image_root=None,
                  target_observation_image_root=None, source_region_sample_path=None,
                  source_region_blocker_rows=None, region_task_observation_producer=None,
-                 source_region_measurement_evidence=False, source_region_image_evidence=False) -> dict:
+                 source_region_measurement_evidence=False, source_region_image_evidence=False,
+                 frame_pick_offer=None) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Live service returned an invalid result")
     if value.get('result_kind') in ('active_observation', 'source_region'):
@@ -2582,7 +2620,7 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
             source_region_sample_path=source_region_sample_path, source_region_blocker_rows=source_region_blocker_rows,
             region_task_observation_producer=region_task_observation_producer,
             source_region_measurement_evidence=source_region_measurement_evidence,
-            source_region_image_evidence=source_region_image_evidence)
+            source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
     if response_detail is None:
         response_detail = 'brief' if value.get('result_kind') == 'surface_scan' else 'full'
     if (value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory')
@@ -2718,13 +2756,13 @@ class LiveSpatialMCPServer:
                       'human_eye_connection_status': 'mcp.status'}
         args = arguments if isinstance(arguments, dict) else {}
         query = args.get('query')
-        scan = isinstance(query, dict) and query.get('mode') == 'surface_scan'
+        text_only = isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick')
         operation = operations.get(name, 'mcp.invalid') if isinstance(name, str) else 'mcp.invalid'
         with factory(operation,
                      session_id=args.get('session_id', self.default_session_id)) as trace:
             set_image_request(False if name in {'human_eye_spatial_relations', 'human_eye_surface_nearest', 'human_eye_arm_twist_observe'} else
                               args.get('include_image', False) if name == 'human_eye_clearance_segment' else
-                              args.get('include_image', not scan) if name == 'human_eye_scene_observe' else
+                              args.get('include_image', not text_only) if name == 'human_eye_scene_observe' else
                               True if name == 'human_eye_transform' else None,
                               source_name='mcp_transport')
             if mcp_request_id is not _NO_RPC_ID:
@@ -2808,7 +2846,7 @@ class LiveSpatialMCPServer:
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
         if name == "human_eye_scene_observe":
             query = args.get('query')
-            if isinstance(query, dict) and query.get('mode') == 'surface_scan':
+            if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick'):
                 args.setdefault('include_image', False)
             witness_triangles = (
                 self.region_task_evidence and not self.spatial_task_only and args.get('include_image') is False
@@ -2833,6 +2871,8 @@ class LiveSpatialMCPServer:
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown'}
             if value.get('result_kind') in ('active_observation', 'source_region'):
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown', 'predicted'}
+            if value.get('result_kind') == 'registered_frame_pick':
+                is_error = value.get('status') not in {'observed', 'unknown'}
             if value.get('result_kind') in ('structure_task','surface_task') and value.get('status')=='receipt':is_error=False
         elif name == 'human_eye_arm_twist_observe':
             value = self.service.observe_arm_twist(session_id, args['selection'], **context_kwargs)
@@ -2847,6 +2887,8 @@ class LiveSpatialMCPServer:
         else:
             value = self.service.status()
             is_error = value.get("status") in {"blocked", "error", "unavailable", "disconnected"}
+        frame_pick_cards = []
+        register_frames = getattr(self.service, '_register_observation_frames', None)
         with span('mcp.content_encode', kind='encoding'):
             if spatial_relations:
                 value = _project_spatial_relations(value)
@@ -2878,6 +2920,18 @@ class LiveSpatialMCPServer:
                           or isinstance(value.get('binding'), dict) and value['binding'].get(
                               'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
+            frame_pick_offer = None
+            if value.get('_registered_pick_source') is not None and callable(register_frames):
+                state_path = self.service.state_path
+                suffix = '.source_region' if kind == 'source_region' else '.active_observation'
+                root = state_path.with_name(state_path.name + suffix)
+
+                def frame_pick_offer(value, dimensions):
+                    from .registered_frame_pick import offered_frames
+                    cards = offered_frames(value, dimensions, root)
+                    frame_pick_cards.extend(card for _, card in cards)
+                    return [card.public_token(index) for index, card in cards]
+
             try:
                 displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
                 result = _tool_result(displayed, is_error=is_error,
@@ -2897,15 +2951,18 @@ class LiveSpatialMCPServer:
                     region_task_observation_producer=(getattr(self.service, '_region_task_observation_producer', None)
                           if region_task_evidence else None),
                     source_region_measurement_evidence=source_region_measurement_evidence,
-                    source_region_image_evidence=source_region_image_evidence)
+                    source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
             finally:
                 recorder = getattr(self.service, 'record_event', None)
                 if delivery_audit is not None and callable(recorder):
                     recorder('source_region_mcp_content' if value.get('result_kind') == 'source_region'
                         else 'active_observation_mcp_content', session_id=session_id,
                         image_delivery=delivery_audit)
-        if value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory', 'active_observation', 'source_region'):
+        if value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory',
+                                        'active_observation', 'source_region', 'registered_frame_pick'):
             self.service._check_request_budget('before_task_publication')
+        if frame_pick_cards:
+            register_frames(frame_pick_cards)
         return result
 
     def handle_jsonrpc_message(self, req: Any) -> dict | None:

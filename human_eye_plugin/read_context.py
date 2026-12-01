@@ -33,6 +33,7 @@ class ReadContext:
         self._capture = None
         self._generation = None
         self._selections = OrderedDict()
+        self._registered_frames = OrderedDict()
         self._normalized = None
         self._results = OrderedDict()
         self._surface_scan_key = None
@@ -59,6 +60,23 @@ class ReadContext:
         self.scene_cache._bind_read_meshes(
             key if self._versioned and self._normalized is not None else None,
             self._normalized[1] if self._normalized is not None else ())
+
+    def register_observation_frames(self, cards):
+        for card in cards:
+            if card.source.generation != self._generation:
+                continue
+            key = card.token['image_ref']
+            self._registered_frames[key] = card
+            self._registered_frames.move_to_end(key)
+        while len(self._registered_frames) > 16:
+            self._registered_frames.popitem(last=False)
+
+    def expire_observation_frames(self):
+        self._registered_frames.clear()
+
+    def registered_observation_frame(self, token):
+        card = self._registered_frames.get(token['image_ref'])
+        return card if card is not None and card.token == token else None
 
     def normalized(self, normalize):
         if self._normalized is None:

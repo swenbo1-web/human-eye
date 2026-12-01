@@ -213,7 +213,7 @@ def _request(operation):
                     result = method(self, *args, **kwargs)
                 if isinstance(result, dict):
                     self._remember_execution_result(result)
-                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region'):
+                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region','registered_frame_pick'):
                         pair = (args[1] if len(args) > 1 else kwargs.get('action')) if operation != 'observe' else kwargs
                         result = scoped_result(result, operation=operation, goal=kwargs.get('goal'), pair=pair)
                     route = result.get('routing') or {}
@@ -1047,6 +1047,11 @@ class LiveSpatialService:
         if type(include_image) is not bool:
             raise ValueError("include_image must be boolean")
         query = validate_query(query)
+        if query['mode'] == 'registered_frame_pick':
+            if (include_image or task_instruction or focal_id is not None or reference_id is not None
+                    or goal is not None or scene_delta is not None or task_context is not None):
+                raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
+            return self._observe_registered_frame_pick(session_id, query)
         if query['mode'] == 'source_region':
             if (task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None):
@@ -1676,6 +1681,47 @@ class LiveSpatialService:
                                                  'elapsed_ns': closed - started}
             return result
 
+    def _register_observation_frames(self, cards):
+        with self._read_context.lock:
+            self._read_context.register_observation_frames(cards)
+
+    def _observe_registered_frame_pick(self, session_id, query):
+        from .active_observation_host import source_binding
+        from .registered_frame_pick import frame_source, sample
+
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        started = time.perf_counter_ns()
+        context = self._read_context
+        with context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            card = context.registered_observation_frame(query['frame'])
+            if card is None:
+                raise ValueError('registered_frame_pick_frame_not_registered_or_expired')
+            pixel = query['pixel']
+            if card.size != (pixel['width'], pixel['height']):
+                raise ValueError('registered_frame_pick_frame_size_mismatch')
+            self._check_request_budget('before_registered_frame_pick_capture')
+            capture_started = time.perf_counter_ns()
+            with span('host.capture', kind='host'):
+                capture = self.host.capture_scene()
+            capture_closed = time.perf_counter_ns()
+            self._check_request_budget('after_registered_frame_pick_capture')
+            binding = source_binding(capture)
+            if frame_source(capture, binding) != card.source:
+                context.expire_observation_frames()
+                raise ValueError('registered_frame_pick_current_source_mismatch')
+            validate_closed = time.perf_counter_ns()
+            value = sample(card, capture, binding, pixel, self._check_request_budget)
+            self._bind_read_result(value, source_check)
+        value['stages'].update(host_capture_ns=capture_closed - capture_started,
+            current_binding_ns=validate_closed - capture_closed, service_total_ns=time.perf_counter_ns() - started)
+        self.record_event('observe', session_id=session_id, status=value['status'],
+            observation_mode='registered_frame_pick', task_work=value['work'])
+        return value
+
     def _observe_source_region(self, session_id, query, *, include_image):
         from .active_observation_host import source_binding
         from .read_context import query_key
@@ -1786,6 +1832,10 @@ class LiveSpatialService:
             result['task_result'] = task
             self._bind_read_result(result, source_check)
             self._bind_read_result(task, source_check)
+            if result['frames']:
+                from .registered_frame_pick import frame_source
+                result['_registered_pick_source'] = frame_source(captured, binding, display=display,
+                    ordered_sha=ordered_geometry_sha256)
             result.setdefault('work', {}).update(capture_calls=1, prepare_cache_hit=prepare_hit,
                 prepare_calls=0 if prepare_hit else 1, ordered_geometry_identity_calls=1,
                 display_source_validation_calls=1 + int(not prepare_hit),
@@ -1846,6 +1896,7 @@ class LiveSpatialService:
                                     focus=None, instruction=None):
         from .active_observation_host import source_binding, observe_capture
         from .read_context import capture_key, query_key
+        from .registered_frame_pick import frame_source
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
         context = self._read_context
@@ -1882,8 +1933,13 @@ class LiveSpatialService:
                 task_view, task_sources, task_work = self._prepare_observation_task_view(captured, task_query)
                 task_prepare_closed = time.perf_counter_ns()
             resolution = None
+            pick_source = None
             if focus is None and instruction is None:
-                context.activate(captured, 'active_observation', binding)
+                if include_image and not target_capture and region_task is None:
+                    pick_source = frame_source(captured, binding)
+                selection = (binding if pick_source is None else
+                             [binding, pick_source.display_identity, pick_source.ordered_sha256])
+                context.activate(captured, 'active_observation', selection)
             else:
                 from .observation_focus import observe_focus
                 from .source_region import display_state, ordered_geometry_identity
@@ -1895,6 +1951,8 @@ class LiveSpatialService:
                                         elapsed_ns=validation_end - validation_start)
                 display = display_state(captured, binding)
                 ordered_sha = ordered_geometry_identity(captured, binding)
+                if include_image:
+                    pick_source = frame_source(captured, binding, display=display, ordered_sha=ordered_sha)
                 self._check_request_budget('after_focus_capture_validation')
                 selection = dict(session=session_id,
                     selector=selector, focus=focus, source=binding['source_binding_sha256'],
@@ -1966,6 +2024,8 @@ class LiveSpatialService:
                 raise
             lookup_closed = time.perf_counter_ns()
             generation_work = copy.deepcopy(result.get('work', {}))
+            if pick_source is not None and result.get('frames'):
+                result['_registered_pick_source'] = pick_source
             result['generation_work'] = generation_work
             result['generation_stages'] = copy.deepcopy(result.get('stages', {}))
             if hit:
