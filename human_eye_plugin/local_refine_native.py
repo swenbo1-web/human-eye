@@ -1266,7 +1266,10 @@ def periphery(spec, scope, obj):
                        "write_digest": arrays_digest(coordinates_after)}
             detected = transition_detection({**spec, "preview_ref": draft}, current, obj, after, live,
                 spec["preview_ref"], live.geometry(), allowed, [], "current_trial", effects=effects,
-                visibility_endpoints=(observed["before"], observed["after"]))
+                visibility_endpoints=(observed["before"], observed["after"]),
+                reach_options={"maximum_extra_mm": cap_mm, "maximum_cumulative_mm": 2 * cap_mm,
+                               "maximum_gradient": MAX_SLOPE, "extra_total_mm": permit["extra_total_mm"],
+                               "geometry_error_mm": POSITION_TOLERANCE_M * 1000})
             require(not scope["dirty"] and detected["status"] == "measured"
                     and detected["center"]["target_depth_mm"] is not None,
                     "local_refine_transition_actual_target_readback_unknown")
@@ -1372,7 +1375,7 @@ def detection_images(prepared, signal=None):
 
 
 def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_digest, support, images,
-                         phase, *, history=None, effects=None, visibility_endpoints=None):
+                         phase, *, history=None, effects=None, visibility_endpoints=None, reach_options=None):
     from . import local_refine_detection as detection
     from . import local_refine_sparse as sparse
 
@@ -1423,7 +1426,8 @@ def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_di
                               baseline_visibility=baseline_endpoint.points if baseline_endpoint else None,
                               center_visibility=current_endpoint.center(),
                               baseline_center_visibility=baseline_endpoint.center() if baseline_endpoint else None,
-                              image_rows=images, image_points=image_points, detail=detail, archive=history is not None)
+                              image_rows=images, image_points=image_points, detail=detail, archive=history is not None,
+                              paired_trial_summary=phase == "current_trial", reach_options=reach_options)
     output["point_visibility_work"] = {"before": baseline_endpoint.work() if baseline_endpoint else None,
                                        "after": current_endpoint.work()}
     if history is None:
@@ -1444,6 +1448,11 @@ def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_di
                "approved_reference_sha256": output.get("reference", {}).get("reference_sha256"),
                "historical_trial": history,
                "image_binding": [{"role": row["role"], "sha256": row["sha256"]} for row in images]}
+    if "remaining_reach" in output:
+        output["remaining_reach"].update(
+            basis_preview_ref=selected_ref, basis_geometry_sha256=base_digest,
+            basis_shape_key_coordinate_sha256=permit["selected_shape_key_coordinate_sha256"],
+            basis_reference_sha256=binding["approved_reference_sha256"])
     witness = [binding, output["motion"], output["inspection_counts"], output["residual_counts"],
                output["center"], output["coordinate_checks"]]
     return {**output, "binding": binding, "detection_attestation_sha256": fingerprint(witness)}
@@ -1507,6 +1516,11 @@ def review(spec, scope, obj):
                                             visibility_endpoints=regional["visibility_endpoints"])
             if effects["status"] != "pass":
                 facts["status"] = effects["status"]
+            captured = regional["automatic_detection"].get("remaining_reach")
+            if (captured and captured["basis_geometry_sha256"] == detected["binding"]["selected_geometry_sha256"]
+                    and captured["basis_reference_sha256"] is not None
+                    and captured["basis_reference_sha256"] == detected["binding"]["approved_reference_sha256"]):
+                detected["remaining_reach"] = captured
             payload["transition_detection"] = detected
             if "detection_detail" in spec:
                 regional["detection_attestation_sha256"] = detected["detection_attestation_sha256"]

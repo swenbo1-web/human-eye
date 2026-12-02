@@ -132,9 +132,23 @@ def _center_evidence(mesh, proof, measured, in_scope, witness):
     return None, None, reason or "exact_registered_center_visibility_unverified"
 
 
+def _prove_from_observed_medium(scope, baseline, in_scope, qualified_pair, support, signed_before,
+                                before_measured, options):
+    from .local_refine_reach import prove_remaining_reach
+
+    if before_measured["status"] != "measured":
+        return {"status": "insufficient_evidence", "reason": "no_bound_approved_baseline_reference"}
+    mm = 1000 * scope["metres"]
+    old_axial_mm = (baseline.world - scope["original"].world) @ scope["direction"] * mm
+    return prove_remaining_reach(signed_before, in_scope, qualified_pair, support, old_axial_mm,
+        scope["edges"], 1000 * scope["lengths"], threshold_mm=before_measured["classification_threshold_mm"],
+        gap_error_mm=before_measured["evidence_error_mm"] + before_measured["native_alignment_guard_mm"], **options)
+
+
 def report(config, proof, scope, obj, live, baseline, inspection, authorized, writable_support, *,
            visibility, image_rows, image_points, detail, archive=False,
-           baseline_visibility=None, center_visibility=None, baseline_center_visibility=None):
+           baseline_visibility=None, center_visibility=None, baseline_center_visibility=None,
+           paired_trial_summary=False, reach_options=None):
     """Use observed geometry and retained source identity; never use forecast positions."""
     began = perf_counter_ns()
     digest = live.geometry()
@@ -255,6 +269,25 @@ def report(config, proof, scope, obj, live, baseline, inspection, authorized, wr
         "new_axial_change_mm": float(np.asarray(proof["barycentric"]) @ axial[points]) if center_comparable else None,
         "source": {"source_triangle": proof["source_triangle"], "source_vertices": points,
                    "barycentric": proof["barycentric"]}}
+    if paired_trial_summary:
+        improved_ids = np.flatnonzero(improvement)
+        gains = np.abs(signed_before[improved_ids]) - np.abs(signed[improved_ids])
+        top = np.lexsort((improved_ids, -gains))[:3]
+        result["observed_repair"] = {
+            "comparable_points": int(both.sum()),
+            "before_remaining_dent_points": int((both & (signed_before > upper)).sum()),
+            "trial_remaining_dent_points": int((both & remaining).sum()),
+            "confirmed_improved_points": int(improved_ids.size),
+            "representative_improved_source_vertices": improved_ids[top].tolist(),
+            "center_before_mm": old_center,
+            "center_trial_mm": new_center,
+            "before_only_points": int((qualified_before & ~qualified).sum()),
+            "trial_only_points": int((qualified & ~qualified_before).sum()),
+            "neither_endpoint_qualified_points": int((in_scope & ~(qualified | qualified_before)).sum()),
+        }
+    if reach_options is not None:
+        result["remaining_reach"] = _prove_from_observed_medium(
+            scope, baseline, in_scope, both, support, signed_before, before_measured, reach_options)
     if not (qualified.any() or qualified_before.any() or new_center is not None or old_center is not None):
         result.update(status="target_depth_unknown",
                       reason=measured.get("reason", "no_exact_measurement_evidence_in_requested_region"))
