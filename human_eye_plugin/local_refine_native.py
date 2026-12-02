@@ -1,4 +1,4 @@
-"""A typed, one-shape-key local repair in the armed Blender scene.
+"""A typed local repair and its delivery in the armed Blender scene.
 
 All mutable references live in the current Blender session. The connector
 validates the public schema and supplies the trusted registration and file
@@ -12,6 +12,7 @@ from heapq import heappop, heappush
 from math import inf, nextafter
 import json
 from pathlib import Path
+import os
 import re
 from time import perf_counter_ns
 from uuid import uuid4
@@ -34,6 +35,7 @@ from .local_refine_sparse_profile import (
 
 STORE = "_human_eye_local_refine_v1"
 KEY_NAME = "Human Eye · Local Lift"
+STROKE_KEY_NAME = "Human Eye \u00b7 Last Stroke"
 STRENGTH_FRACTIONS = {"subtle": .036, "light": .08, "moderate": .12}
 MAX_SLOPE = .55
 MAX_NONZERO_VERTICES = 256
@@ -1087,6 +1089,101 @@ def prior_commit(state, spec, root):
     return file, receipt, result
 
 
+def save_staged_blend(staged, original, *, remap_resources=False):
+    result = bpy.ops.wm.save_as_mainfile(filepath=str(staged), copy=True, check_existing=False,
+                                         relative_remap=remap_resources)
+    require(result == {"FINISHED"} and staged.is_file() and Path(bpy.data.filepath).resolve() == original,
+            "local_refine_native_copy_save_failed")
+
+
+def resource_path_identity():
+    paths = bpy.utils.blend_paths(absolute=True, packed=False, local=False)
+    return fingerprint(sorted(os.path.normcase(os.path.normpath(path)) for path in paths))
+
+
+def stage_last_stroke(staged, spec, scope, obj, original, live):
+    """Package the already evaluated endpoints, then restore the active preview."""
+    started = perf_counter_ns()
+    selected = scope["regional_selected"]
+    accepted = owned_key_live(scope, obj)
+    keys = obj.data.shape_keys
+    blocks = keys.key_blocks
+    require(keys.animation_data is None and blocks.get(STROKE_KEY_NAME) is None
+            and accepted.relative_key == keys.reference_key
+            and accepted.slider_min <= 0.0 <= 1.0 <= accepted.slider_max
+            and not accepted.is_property_readonly("value")
+            and all(block.relative_key != accepted for block in blocks if block != accepted),
+            "local_refine_last_stroke_relative_keys_unsupported")
+    selected_coords = selected["coordinates"]
+    current_coords = coordinates(accepted.data, "co", 3, np.float32)
+    require(arrays_digest(selected_coords) == selected["write_digest"]
+            and arrays_digest(current_coords) == scope["write_digest"],
+            "local_refine_last_stroke_saved_coordinates_unverified")
+    prior_keys = key_state(obj)
+    untouched_keys = key_state(obj, (KEY_NAME,))
+    resources = resource_path_identity()
+    stroke = None
+
+    def add_stroke():
+        nonlocal stroke
+        stroke = obj.shape_key_add(name=STROKE_KEY_NAME, from_mix=False)
+        require(stroke.name == STROKE_KEY_NAME, "local_refine_last_stroke_key_name_already_owned")
+        stroke.relative_key = accepted
+        stroke.vertex_group = ""
+        stroke.data.foreach_set("co", current_coords.ravel())
+        accepted.data.foreach_set("co", selected_coords.ravel())
+        obj.active_shape_key_index = blocks.find(STROKE_KEY_NAME)
+
+    def set_weights(accepted_weight, stroke_weight):
+        accepted.value = accepted_weight
+        stroke.value = stroke_weight
+
+    state_digests = {
+        "1/0": selected["mesh"].geometry(), "1/1": live.geometry(), "0/0": scope["original"].geometry(),
+    }
+    try:
+        mutation_update(scope, obj, add_stroke)
+        require(key_state(obj, (KEY_NAME, STROKE_KEY_NAME)) == untouched_keys
+                and arrays_digest(coordinates(accepted.data, "co", 3, np.float32)) == selected["write_digest"]
+                and arrays_digest(coordinates(stroke.data, "co", 3, np.float32)) == scope["write_digest"]
+                and stroke.relative_key == accepted and stroke.slider_min == 0 and stroke.slider_max == 1,
+                "local_refine_last_stroke_staged_layer_identity_unverified")
+        for first, second in ((1, 0), (1, 1), (0, 0), (1, 1)):
+            guard_deadline(spec)
+            mutation_update(scope, obj, lambda: set_weights(first, second))
+            require(mesh_read(obj).geometry() == state_digests[f"{first}/{second}"],
+                    f"local_refine_last_stroke_staged_weights_{first}_{second}_mismatch")
+        guard_deadline(spec)
+        save_staged_blend(staged, original, remap_resources=True)
+    finally:
+        def restore():
+            if stroke is not None:
+                obj.shape_key_remove(stroke)
+                accepted.data.foreach_set("co", current_coords.ravel())
+                accepted.value = 1.0
+            obj.active_shape_key_index = scope["active_index_before"]
+
+        try:
+            mutation_update(scope, obj, restore)
+            exact = (key_state(obj) == prior_keys and resource_path_identity() == resources
+                     and verify_unchanged_context(scope, obj, {**spec, "deadline_ns": 2**63-1}).geometry()
+                     == live.geometry())
+        except Exception:
+            scope["dirty"] = True
+            raise
+        if not exact:
+            scope["dirty"] = True
+        require(exact, "local_refine_last_stroke_live_preview_restoration_failed")
+    return {"accepted_layer": KEY_NAME, "stroke_layer": STROKE_KEY_NAME,
+            "accepted_shape_key_coordinate_sha256": selected["write_digest"],
+            "unchanged_shape_keys_sha256": fingerprint(untouched_keys),
+            "connected_resource_paths_sha256": resources,
+            "weights_to_state": {"1/0": "accepted_draft", "1/1": "selected_last_stroke", "0/0": "original_source"},
+            "default_weights": [1, 1],
+            "relative_relationship": "last_stroke_relative_to_accepted",
+            "packaging_and_restore_wall_ns": perf_counter_ns() - started}
+
+
 def commit(state, spec, path, receipt, original):
     scope, obj = bound_scope(state, spec)
     require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
@@ -1095,38 +1192,62 @@ def commit(state, spec, path, receipt, original):
             "local_refine_review_is_not_for_this_preview")
     require(record[2]["status"] == "pass",
             "local_refine_required_checks_" + record[2]["status"])
-    verify_unchanged_context(scope, obj, spec)
+    live = verify_unchanged_context(scope, obj, spec)
+    regional = scope.get("regional_selected")
+    last_stroke_enabled = regional is not None and spec.get("require_regional_visual_review") is True
+    if last_stroke_enabled:
+        binding = {"preview_ref": spec["preview_ref"], "review_ref": spec["review_ref"],
+                   "selected_geometry_sha256": regional["mesh"].geometry(),
+                   "evaluated_geometry_sha256": live.geometry()}
+        if spec.get("regional_visual_confirmed") != binding:
+            return {"status": "awaiting_visual_review", "saved": False, "scope_ref": scope["ref"],
+                    "operation_id": spec["operation_id"], **binding}
+        _, appearance, _ = visual.context(bpy.context.scene, obj, live.geometry())
+        require(appearance == regional["visual"]["appearance"], "local_refine_commit_reviewed_appearance_changed")
     require(file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
     staged = path.with_name("." + uuid4().hex + ".blend")
+    provisional_receipt = staged.with_suffix(".json")
+    identity = result_identity(spec)
     guard_deadline(spec)
     try:
-        result = bpy.ops.wm.save_as_mainfile(filepath=str(staged), copy=True, check_existing=False, relative_remap=False)
-        require(result == {"FINISHED"} and staged.is_file() and Path(bpy.data.filepath).resolve() == original,
-                "local_refine_native_copy_save_failed")
-        digest = file_hash(staged)
+        if last_stroke_enabled:
+            details = stage_last_stroke(staged, spec, scope, obj, original, live)
+        else:
+            save_staged_blend(staged, original)
+            details = None
+        result = {"status": "saved", "preview_ref": spec["preview_ref"], "review_ref": spec["review_ref"],
+                  "operation_id": spec["operation_id"], "layer": KEY_NAME if details is None else STROKE_KEY_NAME,
+                  "object": obj.name, "saved_host_pid": os.getpid(), "path": str(path),
+                  "saved_sha256": file_hash(staged), "bytes": staged.stat().st_size,
+                  "base_geometry_sha256": scope["original"].geometry(), "evaluated_geometry_sha256": scope["evaluated"],
+                  "shape_key_coordinate_sha256": scope["write_digest"], "native_setter_reapplied_on_commit": False,
+                  "reopen": "verification_pending"}
+        if regional is not None:
+            result.update(regional_draft=True, selected_preview_ref=regional["preview_ref"],
+                          selected_geometry_sha256=regional["mesh"].geometry())
+        if details is not None:
+            result["last_stroke"] = details
+        with provisional_receipt.open("x", encoding="utf8") as output:
+            json.dump({"identity": identity, "result": result}, output, ensure_ascii=False,
+                      allow_nan=False, separators=(",", ":"))
+            output.flush()
+            os.fsync(output.fileno())
         guard_deadline(spec)
-        # Publish the owned staged file without replacing an existing delivery.
-        # Keeping both paths on this volume makes the link atomic.
-        import os
+        # Each publication is exclusive. Undo only our new link if publishing
+        # its completed receipt fails, leaving any prior delivery untouched.
         os.link(staged, path)
+        try:
+            os.link(provisional_receipt, receipt)
+        except OSError:
+            if path.samefile(staged):
+                path.unlink()
+            raise
+        state["commits"][spec["operation_id"]] = (identity, result)
+        state["scope"] = None
+        return result
     finally:
         staged.unlink(missing_ok=True)
-    result = {"status": "saved", "preview_ref": spec["preview_ref"], "review_ref": spec["review_ref"],
-              "operation_id": spec["operation_id"], "layer": KEY_NAME, "object": obj.name,
-              "saved_host_pid": os.getpid(), "path": str(path),
-              "saved_sha256": digest, "bytes": path.stat().st_size,
-              "base_geometry_sha256": scope["original"].geometry(), "evaluated_geometry_sha256": scope["evaluated"],
-              "shape_key_coordinate_sha256": scope["write_digest"], "native_setter_reapplied_on_commit": False,
-              "reopen": "verification_pending",
-              **({"regional_draft": True, "selected_preview_ref": scope["regional_selected"]["preview_ref"],
-                  "selected_geometry_sha256": scope["regional_selected"]["mesh"].geometry()}
-                 if "regional_selected" in scope else {})}
-    identity = result_identity(spec)
-    state["commits"][spec["operation_id"]] = (identity, result)
-    with receipt.open("x", encoding="utf8") as output:
-        json.dump({"identity": identity, "result": result}, output, ensure_ascii=False, separators=(",", ":"))
-    state["scope"] = None
-    return result
+        provisional_receipt.unlink(missing_ok=True)
 
 
 def archive_subject(spec):

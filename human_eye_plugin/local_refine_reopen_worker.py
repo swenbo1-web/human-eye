@@ -48,6 +48,16 @@ def _geometry(subject):
     return digest, sha256(points.tobytes(order="C")).hexdigest(), len(points)
 
 
+def _key_state(shape_keys, skip=()):
+    return [(block.name, block.value, block.mute, block.vertex_group, block.relative_key.name,
+             block.slider_min, block.slider_max, _digest(_rows(block.data, "co", 3, np.float32)))
+            for block in shape_keys.key_blocks if block.name not in skip] if shape_keys else []
+
+
+def _fingerprint(value):
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf8")).hexdigest()
+
+
 def _measure(req, obj, geometry_sha):
     product_source = Path(__file__).with_name("local_refine_measure.py")
     loader = spec_from_file_location("local_refine_measure_delivery", product_source)
@@ -66,12 +76,70 @@ def _measure(req, obj, geometry_sha):
         polygons=_rows(mesh.loop_triangles, "polygon_index", 1, np.int32),
         matrix=matrix,
     )
-    shape_keys = obj.data.shape_keys
-    pose = [(block.name, block.value, block.mute, block.vertex_group, block.relative_key.name,
-             block.slider_min, block.slider_max,
-             _digest(_rows(block.data, "co", 3, np.float32))) for block in shape_keys.key_blocks] if shape_keys else []
+    # The two newly created delivery layers are already verified. The
+    # comparator uses the same original non-delivery pose as the live scope.
+    last = req.get("last_stroke")
+    skip = (last["accepted_layer"], last["stroke_layer"]) if last else ()
+    pose = _key_state(obj.data.shape_keys, skip)
     return product.measure(req["measurement"], req["registration"], data, obj.name, obj.data.name,
                            pose, geometry_sha)
+
+
+def _read_last_stroke(req, target, key_set, stroke, stroke_editable, initial):
+    expected = req["last_stroke"]
+    accepted = key_set.key_blocks.get(expected["accepted_layer"]) if key_set else None
+    related = bool(stroke_editable and accepted and key_set.animation_data is None
+                   and stroke.relative_key == accepted and accepted.relative_key == key_set.reference_key
+                   and not accepted.is_property_readonly("value") and accepted.value == 1.0
+                   and not accepted.mute and not accepted.vertex_group and not stroke.vertex_group
+                   and accepted.slider_min <= 0.0 <= 1.0 <= accepted.slider_max
+                   and stroke.slider_min == 0 and stroke.slider_max == 1)
+    accepted_hash = _digest(_rows(accepted.data, "co", 3, np.float32)) if accepted else None
+    other_keys = _fingerprint(_key_state(key_set, (expected["accepted_layer"], expected["stroke_layer"])))
+    resource_paths = _fingerprint(sorted(os.path.normcase(os.path.normpath(path)) for path in
+                                        bpy.utils.blend_paths(absolute=True, packed=False, local=False)))
+    states = {}
+
+    def read(first, second):
+        accepted.value = first
+        stroke.value = second
+        target.data.update()
+        bpy.context.view_layer.update()
+        geometry, position, count = _geometry(target)
+        states[(first, second)] = (geometry, position, count)
+
+    if related:
+        try:
+            read(1, 0)
+            read(1, 1)
+            read(0, 0)
+        finally:
+            # The independent copy is read-only on disk. Finish at its actual
+            # persisted starting weights even if a check stops the sequence.
+            accepted.value = stroke.value = 1.0
+            target.data.update()
+            bpy.context.view_layer.update()
+        states["restored"] = _geometry(target)
+    labels = {(1, 0): "1/0", (1, 1): "1/1", (0, 0): "0/0", "restored": "restored_1/1"}
+    by_weight = {labels[key]: record[0] for key, record in states.items()}
+    positions = {labels[key]: record[1] for key, record in states.items()}
+    verified = {"last_stroke_relative_to_accepted": related,
+                "accepted_key_coordinates": accepted_hash == expected["accepted_shape_key_coordinate_sha256"],
+                "other_shape_keys_unchanged": other_keys == expected["unchanged_shape_keys_sha256"],
+                "connected_resource_paths_unchanged": resource_paths == expected["connected_resource_paths_sha256"],
+                "stroke_off_exact_accepted_draft": by_weight.get("1/0") == req["selected_geometry_sha256"]}
+    facts = {"accepted_layer": expected["accepted_layer"], "stroke_layer": req["layer"],
+             "accepted_layer_value": accepted.value if accepted else None,
+             "stroke_layer_value": stroke.value if stroke else None,
+             "accepted_shape_key_coordinate_sha256": accepted_hash,
+             "unchanged_shape_keys_sha256": other_keys, "connected_resource_paths_sha256": resource_paths,
+             "geometry_by_weight": by_weight, "evaluated_positions_sha256_by_weight": positions}
+    # A live round trip must independently match both the 1/1 intermediate
+    # evaluation and the starting saved state.
+    restored = by_weight.get("restored_1/1")
+    if restored != by_weight.get("1/1") or restored != initial:
+        restored = None
+    return by_weight.get("0/0"), restored, verified, facts
 
 
 def run(job, output):
@@ -93,8 +161,11 @@ def run(job, output):
     editable = bool(key and key_set.use_relative and not key.is_property_readonly("value")
                     and not key.mute and key.value == 1.0 and not target.show_only_shape_key)
     key_digest = _digest(_rows(key.data, "co", 3, np.float32)) if key else None
-    disabled = restored = None
-    if editable:
+    disabled = restored = last_facts = None
+    checks_extra = {}
+    if "last_stroke" in req:
+        disabled, restored, checks_extra, last_facts = _read_last_stroke(req, target, key_set, key, editable, initial)
+    elif editable:
         weight = key.value
         try:
             key.value = 0.0
@@ -114,13 +185,16 @@ def run(job, output):
               "same_named_key_coordinates": key_digest == req["shape_key_coordinate_sha256"],
               "live_named_key_is_editable": editable,
               "zero_weight_exact_original": disabled == req["base_geometry_sha256"],
-              "restored_weight_exact_candidate": restored == initial == req["evaluated_geometry_sha256"]}
+              "restored_weight_exact_candidate": restored == initial == req["evaluated_geometry_sha256"],
+              **checks_extra}
     facts = {"pid": os.getpid(), "blender": bpy.app.version_string, "path": str(source),
              "object": target.name, "layer": req["layer"], "layer_value": key.value if key else None,
              "frame": frame, "units_m": units, "evaluated_point_count": count,
              "evaluated_positions_sha256": position, "evaluated_geometry_sha256": initial,
              "base_geometry_sha256_from_zero_weight": disabled, "restored_geometry_sha256": restored,
              "shape_key_coordinate_sha256": key_digest, "checks": checks, "wall_ns": perf_counter_ns() - started}
+    if last_facts is not None:
+        facts["last_stroke"] = last_facts
     if "measurement" in req and all(checks.values()):
         facts["measurement"] = _measure(req, target, restored)
     with output.open("x", encoding="utf-8") as handle:

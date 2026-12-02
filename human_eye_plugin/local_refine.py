@@ -144,7 +144,8 @@ class LocalRefinement:
         if (not service.production_mode or type(settings) is not dict
                 or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
                                                                 "sparse_targets", "guided_actions", "partial_light",
-                                                                "regional_permission", "regional_visual"}):
+                                                                "regional_permission", "regional_visual",
+                                                                "require_regional_visual_review"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -193,6 +194,8 @@ class LocalRefinement:
         self.regional_permission = settings.get("regional_permission")
         self.regional_visual = settings.get("regional_visual", self.visual)
         self._regional_viewed = None
+        self._regional_delivery = None
+        self.require_regional_visual_review = settings.get("require_regional_visual_review", False)
         if "regional_permission" in settings:
             permit = self.regional_permission
             digests = ("selected_geometry_sha256", "selected_shape_key_coordinate_sha256")
@@ -254,6 +257,11 @@ class LocalRefinement:
                     or type(self.reopen["blender_sha256"]) is not str
                     or re.fullmatch(r"[0-9a-f]{64}", self.reopen["blender_sha256"]) is None):
                 raise ValueError("local_refine_trusted_independent_blender_required")
+        if (type(self.require_regional_visual_review) is not bool or self.require_regional_visual_review
+                and (self.regional_permission is None or self.regional_visual is None or self.reopen is None)):
+            raise ValueError("local_refine_required_regional_visual_review_needs_owned_delivery")
+        if self.require_regional_visual_review:
+            self.spec["require_regional_visual_review"] = True
         service.host.enable_local_refine()
 
     def tool_schema(self):
@@ -278,6 +286,12 @@ class LocalRefinement:
                 "explicitly send next_actions.preview_periphery. Compare the selected draft with the new trial using "
                 "next_actions.view_complete, then review and keep or revert the new trial. Reverting the regional "
                 "trial restores the selected draft. Unmeasured or protected skin stays fixed.")
+            if self.require_regional_visual_review:
+                tool["description"] += (
+                    " Saving a regional trial requires the same-draft complete comparison and the registered "
+                    "close-up when available. If commit returns awaiting_visual_review, no file was saved. "
+                    "Use the offered missing views, then explicitly decide whether to commit or revert. "
+                    "The editable copy records the selected draft and the optional last stroke as separate layers.")
         if self.sparse_targets is None:
             schema["properties"]["op"]["enum"].remove("measure_sparse")
         else:
@@ -442,9 +456,74 @@ class LocalRefinement:
                 evidence_ref=region["region_id"], layer="shape_key", goal=args["goal"], protect=list(protection))}
         return GuidedBindError(reason, details)
 
+    def _required_regional_views(self):
+        return ("complete", "closeup") if self.regional_visual.get("closeup") is not None else ("complete",)
+
+    def _matching_regional_delivery(self, **identity):
+        evidence = self._regional_delivery
+        return (evidence if evidence is not None
+                and all(evidence["identity"][key] == value for key, value in identity.items()) else None)
+
+    def _missing_regional_views(self, **identity):
+        evidence = self._matching_regional_delivery(**identity)
+        return [view for view in self._required_regional_views()
+                if evidence is None or view not in evidence["png_refs"]]
+
+    def record_regional_publication(self, args, default_session, result):
+        """Record one actual stdio publication after the content and wire checks pass."""
+        session = args.get("session_id", default_session)
+        if (args.get("op") != "view_preview" or session != self.session_id
+                or result.get("isError") is not False):
+            return
+        content = result["content"]
+        value = json.loads(content[0]["text"])
+        view = value.get("view_set")
+        required = self._required_regional_views()
+        if (value.get("status") != "preview_view" or value.get("regional_draft") is not True
+                or view not in required or value.get("preview_ref") != args["preview_ref"]
+                or value.get("base_geometry_sha256") != self.regional_permission["selected_geometry_sha256"]
+                or value.get("evaluated_geometry_sha256") == value["base_geometry_sha256"]):
+            return
+        roles = [name + "_" + state for name in _VIEW_SETS[view] for state in ("before", "preview")]
+        photos = value["images"]
+        if (len(content) != len(roles) + 1 or [row["role"] for row in photos] != roles
+                or any(row["content_index"] != i or content[i].get("type") != "image"
+                       or content[i].get("mimeType") != "image/png" or not content[i].get("data")
+                       for i, row in enumerate(photos, 1))):
+            return
+        if view == required[-1]:
+            sampling = value.get("closeup_sampling" if view == "closeup" else "regional_sampling") or {}
+            if not any(mark["before"]["native_source_ray"] == mark["preview"]["native_source_ray"]
+                       == "same_open_triangle" and sum(pixel ** 2 for pixel in mark["motion_px"]) >= 4
+                       for mark in sampling.get("marks", ())):
+                return
+        identity = {key: value[key] for key in ("scope_ref", "preview_ref", "evaluated_geometry_sha256",
+                                                "camera_registration_sha256", "render_appearance_sha256",
+                                                "base_render_state_sha256", "preview_render_state_sha256")}
+        identity.update(session_id=session, selected_geometry_sha256=value["base_geometry_sha256"])
+        evidence = self._matching_regional_delivery(**identity)
+        prior = {} if evidence is None else evidence["png_refs"]
+        self._regional_delivery = {"identity": identity, "png_refs": {**prior,
+            view: tuple(row["sha256"] for row in photos)}}
+
     def regional_result(self, value, args):
         op, status = args["op"], value.get("status")
         draft = value.get("preview_ref")
+        if self.require_regional_visual_review:
+            if status in {"bound", "previewed", "reverted"} or (
+                    status == "saved" and self._matching_regional_delivery(preview_ref=draft) is not None):
+                self._regional_delivery = None
+        if self.require_regional_visual_review and op == "commit" and status == "awaiting_visual_review":
+            missing = self._missing_regional_views(
+                session_id=self.session_id, preview_ref=draft, scope_ref=value["scope_ref"],
+                selected_geometry_sha256=value["selected_geometry_sha256"],
+                evaluated_geometry_sha256=value["evaluated_geometry_sha256"])
+            return {**value, "saved": False, "writes": 0, "automatic_retry": False,
+                    "missing_view_sets": missing,
+                    "guidance": ("No file was saved. Get the missing comparison views for this draft, "
+                                 "then make a new, explicit decision to save or revert."),
+                    "next_actions": {"view_" + view: self._action("view_preview", preview_ref=draft, view_set=view)
+                                     for view in missing}}
         if op == "commit" and status == "saved" and value.get("regional_draft") and self.reopen is not None:
             self._regional_viewed = None
             return {**value, "next_actions": {
@@ -475,7 +554,7 @@ class LocalRefinement:
             if self.regional_visual is not None and self.regional_visual.get("closeup") is not None:
                 required_views.add("closeup")
                 actions["view_closeup"] = self._action("view_preview", preview_ref=draft, view_set="closeup")
-            if op == "view_preview" and status == "preview_view":
+            if op == "view_preview" and status == "preview_view" and not self.require_regional_visual_review:
                 view_set = value["view_set"]
                 images = value.get("images", ())
                 camera_marks = (value.get("closeup_sampling") if view_set == "closeup"
@@ -489,9 +568,15 @@ class LocalRefinement:
                     _, previous = (self._regional_viewed if self._regional_viewed is not None
                                    and self._regional_viewed[0] == draft else (draft, set()))
                     self._regional_viewed = (draft, previous | {view_set})
-            if (op == "review" and value.get("checks", {}).get("status") == "pass"
-                    and self._regional_viewed is not None and self._regional_viewed[0] == draft
-                    and required_views <= self._regional_viewed[1] and self.reopen is not None):
+            checked = op == "review" and value.get("checks", {}).get("status") == "pass"
+            if checked and self.require_regional_visual_review:
+                viewed = not self._missing_regional_views(session_id=self.session_id, preview_ref=draft,
+                    scope_ref=value["scope_ref"], selected_geometry_sha256=value["checks"]["selected_geometry_sha256"],
+                    evaluated_geometry_sha256=value["evaluated_geometry_sha256"])
+            else:
+                viewed = (self._regional_viewed is not None and self._regional_viewed[0] == draft
+                          and required_views <= self._regional_viewed[1])
+            if checked and viewed and self.reopen is not None:
                 identity = sha256(draft.encode("utf8")).hexdigest()[:32]
                 actions["save_if_selected"] = self._action("commit", preview_ref=draft,
                     review_ref=value["review_ref"], operation_id="regional-" + identity, delivery="save_copy_and_reopen")
@@ -841,6 +926,13 @@ class LocalRefinement:
     def execute(self, args, default_session):
         spec = self._request(args, default_session)
         service = self.service
+        if self.require_regional_visual_review and spec["op"] == "commit":
+            identity = {"session_id": spec["session_id"], "preview_ref": spec["preview_ref"]}
+            if not self._missing_regional_views(**identity):
+                evidence = self._matching_regional_delivery(**identity)["identity"]
+                spec["regional_visual_confirmed"] = {key: evidence[key] for key in
+                    ("preview_ref", "selected_geometry_sha256", "evaluated_geometry_sha256")}
+                spec["regional_visual_confirmed"]["review_ref"] = spec["review_ref"]
         if self.guided_actions and spec["op"] in {"bind", "preview", "commit", "revert"}:
             self.remember_observation(None)
         if not service.config.get("enabled", True):

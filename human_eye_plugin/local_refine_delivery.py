@@ -22,6 +22,10 @@ _REOPEN_WORKER = Path(__file__).resolve().with_name("local_refine_reopen_worker.
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 _FACTS = ("evaluated_geometry_sha256", "base_geometry_sha256", "shape_key_coordinate_sha256")
+_LAST_STROKE_STATES = {"1/0": "accepted_draft", "1/1": "selected_last_stroke", "0/0": "original_source"}
+_LAST_STROKE_CHECKS = {"last_stroke_relative_to_accepted", "accepted_key_coordinates",
+                       "stroke_off_exact_accepted_draft", "other_shape_keys_unchanged",
+                       "connected_resource_paths_unchanged"}
 
 
 def _require(value, message):
@@ -93,6 +97,22 @@ def _bind_saved(spec, root):
         _require(type(saved.get(key)) is str and _SHA.fullmatch(saved[key]), "delivery_commit_digest_invalid")
     for key in ("preview_ref", "review_ref", "layer"):
         _require(type(saved.get(key)) is str and 0 < len(saved[key]) <= 128, "delivery_commit_reference_invalid")
+    if "last_stroke" in saved:
+        row = saved["last_stroke"]
+        digests = ("accepted_shape_key_coordinate_sha256", "unchanged_shape_keys_sha256",
+                   "connected_resource_paths_sha256")
+        _require(type(row) is dict and saved.get("regional_draft") is True
+                 and type(saved.get("selected_geometry_sha256")) is str
+                 and _SHA.fullmatch(saved["selected_geometry_sha256"])
+                 and type(saved.get("selected_preview_ref")) is str
+                 and 0 < len(saved["selected_preview_ref"]) <= 128
+                 and row.get("accepted_layer") == "Human Eye \u00b7 Local Lift"
+                 and row.get("stroke_layer") == saved["layer"] == "Human Eye \u00b7 Last Stroke"
+                 and row.get("relative_relationship") == "last_stroke_relative_to_accepted"
+                 and row.get("default_weights") == [1, 1]
+                 and row.get("weights_to_state") == _LAST_STROKE_STATES
+                 and all(type(row.get(key)) is str and _SHA.fullmatch(row[key]) for key in digests),
+                 "delivery_last_stroke_receipt_invalid")
     identity = [spec["session_id"], op, saved["preview_ref"], saved["review_ref"], "save_copy_and_reopen"]
     _require(sha256(_canonical(identity)).hexdigest() == receipt["identity"], "delivery_operation_session_mismatch")
     return path, saved, {"receipt_file": str(record), "receipt_sha256": sha256(data).hexdigest(),
@@ -116,6 +136,9 @@ def _inspect(path, saved, spec, executable, worker, folder):
     requested = {"path": str(path), "object": saved["object"], "layer": saved["layer"],
                  "frame": subject["frame"], "units_m": subject["units_m"], "saved_host_pid": saved["saved_host_pid"],
                  **{key: saved[key] for key in _FACTS}}
+    last_stroke = saved.get("last_stroke")
+    if last_stroke is not None:
+        requested.update(last_stroke=last_stroke, selected_geometry_sha256=saved["selected_geometry_sha256"])
     if "measurement" in spec:
         requested.update(measurement=spec["measurement"], registration=spec["registration"])
     output = folder / "READBACK.json"
@@ -156,11 +179,27 @@ def _inspect(path, saved, spec, executable, worker, folder):
     expected_checks = {"independent_blender_process", "same_registered_pose", "same_selected_evaluated_mesh",
                        "same_named_key_coordinates", "live_named_key_is_editable", "zero_weight_exact_original",
                        "restored_weight_exact_candidate"}
+    if last_stroke is not None:
+        expected_checks |= _LAST_STROKE_CHECKS
     _require(out.get("pid") == child.pid and child.pid != saved["saved_host_pid"]
              and out.get("object") == saved["object"] and out.get("layer") == saved["layer"]
              and out.get("path") == str(path) and type(out.get("checks")) is dict
              and set(out["checks"]) == expected_checks, "delivery_worker_result_identity_mismatch")
     state = "verified" if all(out["checks"][name] is True for name in expected_checks) else "verification_failed"
+    if state == "verified" and last_stroke is not None:
+        evidence = out.get("last_stroke")
+        digests = {"1/0": saved["selected_geometry_sha256"], "1/1": saved["evaluated_geometry_sha256"],
+                   "0/0": saved["base_geometry_sha256"], "restored_1/1": saved["evaluated_geometry_sha256"]}
+        _require(type(evidence) is dict and evidence.get("geometry_by_weight") == digests
+                 and evidence.get("accepted_layer") == last_stroke["accepted_layer"]
+                 and evidence.get("stroke_layer") == last_stroke["stroke_layer"]
+                 and evidence.get("accepted_layer_value") == evidence.get("stroke_layer_value") == 1.0
+                 and evidence.get("accepted_shape_key_coordinate_sha256")
+                 == last_stroke["accepted_shape_key_coordinate_sha256"]
+                 and evidence.get("connected_resource_paths_sha256")
+                 == last_stroke["connected_resource_paths_sha256"]
+                 and evidence.get("unchanged_shape_keys_sha256") == last_stroke["unchanged_shape_keys_sha256"],
+                 "delivery_worker_last_stroke_evidence_mismatch")
     facts = {"status": state, "readback_record": str(output), "readback": out, "process": lifecycle}
     if state == "verification_failed":
         facts["reason"] = "independent_blender_readback_mismatch"

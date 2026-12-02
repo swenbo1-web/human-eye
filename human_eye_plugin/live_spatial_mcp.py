@@ -3052,6 +3052,11 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                         if pipe_closed:break
                         published=True
                         annotate(output_bytes=len(encoded.encode('utf8')),delivery='stdio_write_completed')
+                        if traced and params.get('name') == 'human_eye_local_refine':
+                            editor = getattr(service, 'local_refinement', None)
+                            if getattr(editor, 'require_regional_visual_review', False):
+                                editor.record_regional_publication(
+                                    params.get('arguments', {}), server.default_session_id, response.get('result', {}))
             except Exception as exc:
                 # Handler/encoder/trace failures belong to this request. A
                 # completed write must never get a second response or dispatch.
