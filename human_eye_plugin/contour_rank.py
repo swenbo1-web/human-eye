@@ -586,10 +586,10 @@ class _SurfaceSupport:
         self.counts["adjacency_ns"] += perf_counter_ns() - start
         return edges
 
-    def _distances(self, witness):
+    def _distances(self, witness, *, predecessors=None):
         self.counts["path_queries"] += 1
         address = (witness["yaw"], *witness["pixel_rc"])
-        retained = self.paths.get(address)
+        retained = self.paths.get(address) if predecessors is None else None
         if retained is not None:
             self.counts["path_cache_hits"] += 1
             return retained
@@ -621,11 +621,40 @@ class _SurfaceSupport:
                     if estimate <= self.limit and estimate < scheduled.get(nxt, float("inf")):
                         scheduled[nxt] = estimate
                         heappush(heap, (estimate, nxt))
+                        if predecessors is not None:
+                            predecessors[nxt] = edge
         self.counts["path_nodes"] += len(scanned)
         self.counts["path_limits_reached"] += bool(heap)
         self.counts["path_search_ns"] += perf_counter_ns() - start
-        self.paths[address] = scanned
+        if predecessors is None:
+            self.paths[address] = scanned
+        else:
+            # Counts container payload only. Python objects referenced by these
+            # structures and allocator overhead are not included.
+            self.counts["outline_path_containers_peak_bytes"] = max(
+                self.counts["outline_path_containers_peak_bytes"],
+                sum(getsizeof(container) for container in (scheduled, heap, scanned, predecessors)))
         return scanned
+
+    def outline_path(self, a, b):
+        """Return a path certificate using only original oppositely oriented shared edges."""
+        if a["triangle"] == b["triangle"]:
+            return {"world_length": dist(a["xyz_world"], b["xyz_world"]), "shared_edges": []}
+        predecessors = {}
+        before = self.counts["path_limits_reached"]
+        reached = self._distances(a, predecessors=predecessors)
+        if self.counts["path_limits_reached"] != before:
+            return None
+        best = min(((reached[edge] + dist(b["xyz_world"], self.midpoints[edge]), edge)
+                    for edge in self._edges(b["triangle"]) if edge in reached), default=None)
+        if best is None or best[0] > self.limit:
+            return None
+        length, edge = best
+        edges = []
+        while edge is not None:
+            edges.append([edge, int(self.twins[edge])])
+            edge = predecessors.get(edge)
+        return {"world_length": length, "shared_edges": edges[::-1]}
 
     def _short_path(self, a, b):
         if a["triangle"] == b["triangle"]:
@@ -884,6 +913,216 @@ def _select_public(details, height, *, audit=None):
     return [details[i] for i in public]
 
 
+class _OutlineContinuity:
+    """Current short paths and conservative component separation for issued outlines."""
+
+    MAX_VERTICES = 150_000
+    MAX_TRIANGLES = 250_000
+
+    def __init__(self, surface, source_identity):
+        self.surface = surface
+        self.source_identity = source_identity
+        self.step = surface.limit / 6
+        self.coordinates = None
+        self.parents = None
+        self.work = Counter(dict.fromkeys(("component_vertices", "coincident_vertex_rows",
+                                           "component_faces", "component_edges", "component_ns",
+                                           "component_array_bytes", "component_parent_bytes",
+                                           "component_work_array_bytes", "component_work_list_bytes"), 0))
+
+    def _root(self, vertex):
+        while self.parents[vertex] >= 0:
+            parent = self.parents[vertex]
+            if self.parents[parent] >= 0:
+                self.parents[vertex] = self.parents[parent]
+            vertex = parent
+        return vertex
+
+    def _join(self, left, right):
+        a, b = self._root(left), self._root(right)
+        if a == b:
+            return
+        if self.parents[b] < self.parents[a]:
+            a, b = b, a
+        self.parents[a] += self.parents[b]
+        self.parents[b] = a
+
+    def _components(self):
+        start = perf_counter_ns()
+        self.surface.check()
+        world, faces = self.surface.world, self.surface.triangles
+        # Connect even at a shared vertex, including exact coordinate duplicates.
+        # This can only withhold a separation certificate at contact or a seam.
+        # It never supplies an edge for a continuous-surface path.
+        positions, self.coordinates = np.unique(world, axis=0, return_inverse=True)
+        self.parents = [-1] * len(positions)
+        chunk_rows = 1024
+        work_array_bytes = work_list_bytes = 0
+        for i in range(0, len(faces), chunk_rows):
+            self.surface.check()
+            indices = self.coordinates[faces[i:i + chunk_rows]]
+            triples = indices.tolist()
+            work_array_bytes = max(work_array_bytes, indices.nbytes)
+            # Conservative size of the lists and three Python integers per row.
+            work_list_bytes = max(work_list_bytes, getsizeof(triples) + len(triples) *
+                                  (getsizeof(triples[0]) + 3 * getsizeof(0)))
+            for a, b, c in triples:
+                self._join(a, b)
+                self._join(a, c)
+        self.work.update(component_vertices=len(world), coincident_vertex_rows=len(world) - len(positions),
+                         component_faces=len(faces), component_edges=2 * len(faces),
+                         component_ns=perf_counter_ns() - start,
+                         component_array_bytes=self.coordinates.nbytes,
+                         component_parent_bytes=getsizeof(self.parents) + len(self.parents) * getsizeof(0),
+                         component_work_array_bytes=positions.nbytes + work_array_bytes,
+                         component_work_list_bytes=work_list_bytes)
+
+    def _source_point(self, sample):
+        identity = sample.get("source_object_id"), sample.get("source_uid")
+        row = sample.get("triangle")
+        if (sample["status"] != _VISIBLE or (self.source_identity is not None and identity != self.source_identity)
+                or type(row) is not int or not 0 <= row < len(self.surface.triangles)):
+            return None
+        indices = self.surface.triangles[row]
+        if indices.tolist() != sample.get("vertices") or not self.surface._triangle_valid(row):
+            return None
+        barycentric = np.asarray(sample.get("barycentric"))
+        witness = np.asarray(sample.get("xyz_world"))
+        if (barycentric.shape != (3,) or witness.shape != (3,) or not np.isfinite(barycentric).all()
+                or not np.isfinite(witness).all() or np.min(barycentric) <= 0
+                or abs(barycentric.sum() - 1) > 1e-12):
+            return None
+        vertices = self.surface.world[indices]
+        point = (barycentric @ vertices).tolist()
+        if dist(witness, point) > self.step * .01:
+            return None
+        return point, vertices
+
+    def _component_pair(self, samples, vertices):
+        # Require positive clearance between the two witnessed faces as well as
+        # the point jump. Contact or overlapping bounds supply no split proof.
+        left, right = vertices
+        clearance = float(np.max(np.maximum(left.min(axis=0) - right.max(axis=0),
+                                           right.min(axis=0) - left.max(axis=0))))
+        if clearance <= self.step:
+            return None
+        if self.coordinates is None:
+            self._components()
+        roots = tuple(sorted(self._root(int(self.coordinates[self.surface.triangles[w["triangle"], 0]]))
+                             for w in samples))
+        return (roots, clearance) if roots[0] != roots[1] else None
+
+    def classify(self, group, detail):
+        pairs = {}
+        counts = Counter()
+        directions = _COMMON.intersection(detail["_independent_detection_yaws"])
+        for item in group:
+            proposal = item["proposal"]
+            yaw = proposal["yaw"]
+            if (yaw not in directions or proposal["kind"] != _KINDS[0] or proposal["sign"] != detail["sign"]):
+                continue
+            # A nomination samples a single outside outline. A pair must stay
+            # on that nomination, with neighboring original rows in its view.
+            addresses = set(map(tuple, proposal["grid_samples"][:7]))
+            own = sorted((hit for hit in item["direct"] if hit["yaw"] == yaw
+                          and tuple(hit["pixel_rc"]) in addresses), key=lambda hit: hit["pixel_rc"])
+            for a, b in zip(own, own[1:]):
+                if b["pixel_rc"][0] == a["pixel_rc"][0] + 1:
+                    key = yaw, *a["pixel_rc"], *b["pixel_rc"]
+                    pairs.setdefault(key, ([yaw, proposal["row"], proposal["column"]], (a, b)))
+
+        separated = {}
+        nearby = []
+        for proposal, samples in pairs.values():
+            self.surface.check()
+            left, right = (self._source_point(sample) for sample in samples)
+            if left is None or right is None:
+                counts["unbound_pairs"] += 1
+                continue
+            points, vertices = zip(left, right)
+            jump = dist(*points)
+            receipt = {"nomination_yaw_row_column": proposal, "endpoints": list(samples),
+                       "reconstructed_points_world": list(points), "point_gap_world": jump}
+            if jump <= self.surface.limit:
+                nearby.append(receipt)
+                continue
+            split = self._component_pair(samples, vertices)
+            if split is None:
+                counts["long_or_contact_unresolved"] += 1
+                continue
+            roots, clearance = split
+            counts["separated_pairs"] += 1
+            separated.setdefault(roots, {}).setdefault(
+                proposal[0], {**receipt, "component_roots": list(roots),
+                              "face_axis_clearance_world": clearance})
+
+        for proof in separated.values():
+            if len(proof) >= 2:
+                return {"classification": "separated_outline", "pairs_considered": len(pairs),
+                        "pair_counts": dict(counts), "certificates": list(proof.values())}
+        if separated:
+            return {"classification": "unknown", "reason": "unconfirmed_component_jump",
+                    "pairs_considered": len(pairs), "pair_counts": dict(counts),
+                    "certificates": [row for proof in separated.values() for row in proof.values()]}
+
+        continuous = {}
+        before = self.surface.counts["path_limits_reached"]
+        reason = "insufficient_directions"
+        for receipt in nearby:
+            yaw = receipt["nomination_yaw_row_column"][0]
+            if yaw in continuous:
+                continue
+            a, b = ({**witness, "xyz_world": point} for witness, point in zip(
+                receipt["endpoints"], receipt["reconstructed_points_world"], strict=True))
+            counts["short_path_queries"] += 1
+            path = self.surface.outline_path(a, b)
+            if self.surface.counts["path_limits_reached"] != before:
+                reason = "path_budget_exhausted"
+                break
+            if path is not None:
+                continuous[yaw] = {**receipt, "path": path}
+        result = {"pairs_considered": len(pairs), "pair_counts": dict(counts), "certificates": list(continuous.values())}
+        if len(continuous) >= 2 and reason != "path_budget_exhausted":
+            return {**result, "classification": "continuous_outline"}
+        return {**result, "classification": "unknown", "reason": reason}
+
+
+def _order_public_outlines(public, details, outline_groups, surface, source_identity, audit):
+    start = perf_counter_ns()
+    ordinals = {id(row): i for i, row in enumerate(details, 1)}
+    baseline = [ordinals[id(row)] for row in public]
+    slots = [i for i, row in enumerate(public) if row["kind"] == _KINDS[0]]
+    before_paths = surface.counts.copy()
+    continuity = _OutlineContinuity(surface, source_identity)
+    evidence, moves = {}, []
+    if (len(slots) >= 2 and surface.world is not None and surface.triangles is not None
+            and len(surface.world) <= continuity.MAX_VERTICES and len(surface.triangles) <= continuity.MAX_TRIANGLES):
+        for i in slots:
+            row = public[i]
+            evidence[ordinals[id(row)]] = ({"classification": "unknown", "reason": "partly_obstructed"}
+                                         if row["checks"]["partly_obstructed"]
+                                         else continuity.classify(outline_groups[id(row)], row))
+        # Unknown slots are barriers. Only invert a proved split/continuity pair
+        # in adjacent outline slots, even if recess slots lie between them.
+        for i, current in enumerate(slots[1:], 1):
+            promoted = ordinals[id(public[current])]
+            if evidence.get(promoted, {}).get("classification") != "continuous_outline":
+                continue
+            for previous in reversed(slots[:i]):
+                passed = ordinals[id(public[previous])]
+                if evidence.get(passed, {}).get("classification") != "separated_outline":
+                    break
+                moves.append({"promoted_detail": promoted, "passed_detail": passed,
+                              "public_slots": [previous + 1, current + 1]})
+                public[previous], public[current] = public[current], public[previous]
+                current = previous
+    audit.update(baseline_detail_ordinals=baseline, issued_detail_ordinals=[ordinals[id(row)] for row in public],
+                 outline_slots=[i + 1 for i in slots], relations=moves, evidence=evidence,
+                 world_scan_step=continuity.step, short_path_limit_world=surface.limit,
+                 work={**continuity.work, "path_work": dict(surface.counts - before_paths),
+                       "correspondence_rays": 0, "new_rasters": 0, "ordering_ns": perf_counter_ns() - start})
+
+
 def _priority_order(summaries, details, public):
     retained = {id(row): ordinal for ordinal, row in enumerate(details, 1)}
     issued = {id(row): ordinal for ordinal, row in enumerate(public, 1)}
@@ -963,8 +1202,14 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
                 groups[:] = [existing for existing in groups if existing is not old]
         groups.append(group)
     surface = _SurfaceSupport(world, triangles, 6 * height / HEIGHT_PIXELS, check)
-    summaries = sorted((_summarize(group, height, surface, source_identity) for group in groups),
-                       key=lambda row: row["_priority"], reverse=True)
+    summaries = []
+    outline_groups = {}
+    for group in groups:
+        summary = _summarize(group, height, surface, source_identity)
+        summaries.append(summary)
+        if summary["kind"] == _KINDS[0]:
+            outline_groups[id(summary)] = group
+    summaries.sort(key=lambda row: row["_priority"], reverse=True)
     per_kind = Counter()
     details = []
     for row in summaries:
@@ -976,6 +1221,8 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         details.append(row)
     public_recess_priority = {}
     public = _select_public(details, height, audit=public_recess_priority)
+    public_outline_continuity = {}
+    _order_public_outlines(public, details, outline_groups, surface, source_identity, public_outline_continuity)
     priority_order = _priority_order(summaries, details, public)
     for row in details:
         del row["_priority"]
@@ -988,7 +1235,8 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         "candidates": public,
         "details": details,
         "_priority_order": priority_order,
-        "_surface_support_work": {**surface.metrics(), "public_recess_priority": public_recess_priority},
+        "_surface_support_work": {**surface.metrics(), "public_recess_priority": public_recess_priority,
+                                  "public_outline_continuity": public_outline_continuity},
         "_local_peak_work": dict(peak_work),
         "_local_peak_order": list(orders.values()),
         "unresolved": unresolved[:MAX_DETAILS],

@@ -1,9 +1,15 @@
 """Publication uses the verified order of the retained surface details."""
 
 import unittest
+from unittest.mock import patch
+
+import numpy as np
 
 from human_eye_plugin.blender_host import BlenderSceneHost
-from human_eye_plugin.contour_rank import MAX_PUBLIC_REGIONS, _VISIBLE, _common_view_witnesses, _select_public
+from human_eye_plugin.contour_rank import (
+    MAX_PUBLIC_REGIONS, _OutlineContinuity, _SurfaceSupport, _VISIBLE,
+    _common_view_witnesses, _order_public_outlines, _select_public,
+)
 
 
 RECESS = "local_recess_of_visible_surface"
@@ -94,6 +100,98 @@ class TestCurrentViewCoverage(unittest.TestCase):
         self.assertTrue(callable(rank.select))
         self.assertTrue(callable(producer.observe))
         self.assertEqual(host._whole_shape_modules(), [rank, producer])
+
+
+class TestOutlineContinuity(unittest.TestCase):
+    identity = ("subject", "current")
+
+    def setUp(self):
+        self.world = np.array([(0., 0., 0.), (2., 0., 0.), (0., 2., 0.), (0., 0., 2.),
+                               (10., 0., 0.), (12., 0., 0.), (10., 2., 0.),
+                               (0., 0., 0.), (2., 0., 0.), (0., -.2, 2.),
+                               (0., 0., .05), (2., 0., .05), (0., 2., .05)])
+        self.faces = np.array([(0, 1, 2), (1, 0, 3), (4, 5, 6), (8, 7, 9), (10, 11, 12)])
+
+    def surface(self):
+        return _SurfaceSupport(self.world, self.faces, 3., lambda: None)
+
+    def outline(self, x):
+        return {**detail(x, kind=OUTLINE), "checks": {"partly_obstructed": False},
+                "_independent_detection_yaws": [0, 25, -25]}
+
+    def group(self, a, b, *, yaws=(0, 25), rows=(10, 11), instance="current"):
+        result = []
+        for yaw in yaws:
+            direct = []
+            for triangle, row in zip((a, b), rows, strict=True):
+                vertices = self.faces[triangle]
+                barycentric = [.4, .3, .3]
+                point = np.asarray(barycentric) @ self.world[vertices]
+                direct.append({**hit(yaw, triangle, instance, vertices),
+                               "pixel_rc": [row, 20], "barycentric": barycentric, "xyz_world": point.tolist()})
+            result.append({"proposal": {"kind": OUTLINE, "sign": -1, "yaw": yaw, "row": rows[0], "column": 20,
+                                        "grid_samples": [w["pixel_rc"] for w in direct]}, "direct": direct})
+        return result
+
+    def classify(self, a, b, **options):
+        return _OutlineContinuity(self.surface(), self.identity).classify(self.group(a, b, **options), self.outline(0))
+
+    def test_fold_requires_original_shared_edge_and_two_current_directions(self):
+        result = self.classify(0, 1)
+        self.assertEqual(result["classification"], "continuous_outline")
+        self.assertEqual([row["path"]["shared_edges"] for row in result["certificates"]], [[[0, 3]], [[0, 3]]])
+        self.assertEqual(self.classify(0, 1, yaws=(0,))["classification"], "unknown")
+        self.assertEqual(self.classify(0, 1, rows=(10, 12))["classification"], "unknown")
+        self.assertEqual(self.classify(0, 1, instance="old")["classification"], "unknown")
+
+    def test_seam_close_independent_faces_and_far_connected_paths_are_unknown(self):
+        self.assertEqual(self.classify(0, 3)["classification"], "unknown")
+        self.assertEqual(self.classify(0, 4)["classification"], "unknown")
+        self.assertEqual(self.classify(0, 2)["classification"], "separated_outline")
+        self.faces = np.vstack((self.faces, (1, 4, 5), (0, 1, 5)))
+        self.assertEqual(self.classify(0, 2)["classification"], "unknown")
+        # When the far geometry only touches an exact-coordinate duplicate,
+        # treating that vertex conservatively must also withhold separation.
+        self.faces[-1] = (7, 4, 5)
+        self.faces = np.delete(self.faces, -2, axis=0)
+        self.assertEqual(self.classify(0, 2)["classification"], "unknown")
+
+    def test_conflicting_components_different_directions_are_unknown(self):
+        self.world = np.vstack((self.world, self.world[[4, 5, 6]] * -1.))
+        self.faces = np.vstack((self.faces, (13, 14, 15)))
+        candidate = _OutlineContinuity(self.surface(), self.identity)
+        groups = self.group(0, 2, yaws=(0,)) + self.group(0, 5, yaws=(25,))
+        self.assertEqual(candidate.classify(groups, self.outline(0))["reason"], "unconfirmed_component_jump")
+
+    def test_limited_path_and_changed_witness_point_cannot_supply_proof(self):
+        surface = self.surface()
+        candidate = _OutlineContinuity(surface, self.identity)
+        with patch.object(surface, "MAX_NODES", 0):
+            self.assertEqual(candidate.classify(self.group(0, 1), self.outline(0))["reason"],
+                             "path_budget_exhausted")
+        changed = self.group(0, 1)
+        for item in changed:
+            item["direct"][0]["xyz_world"][0] += 3
+        self.assertEqual(candidate.classify(changed, self.outline(0))["pair_counts"], {"unbound_pairs": 2})
+
+    def test_recess_slots_are_fixed_and_unknown_outline_prevents_indirect_move(self):
+        first, middle, last = [self.outline(i) for i in range(3)]
+        dent = detail(3.)
+        groups = {id(first): self.group(0, 2), id(middle): self.group(0, 3), id(last): self.group(0, 1)}
+        for roster, order in (([first, dent, last], [3, 2, 1]),
+                              ([first, dent, middle, last], [1, 2, 3, 4])):
+            public, audit = list(roster), {}
+            _order_public_outlines(public, roster, groups, self.surface(), self.identity, audit)
+            self.assertEqual(audit["issued_detail_ordinals"], order)
+            self.assertIs(public[1], dent)
+
+    def test_checkpoint_aborts_component_walk(self):
+        def cancel():
+            raise TimeoutError("test cancellation")
+
+        candidate = _OutlineContinuity(_SurfaceSupport(self.world, self.faces, 3., cancel), self.identity)
+        with self.assertRaises(TimeoutError):
+            candidate._components()
 
 
 if __name__ == "__main__":
