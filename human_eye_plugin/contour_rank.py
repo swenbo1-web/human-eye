@@ -753,17 +753,96 @@ def _summarize(group, height, surface):
     }
 
 
-def _select_public(details, height):
-    public = []
-    # Details already follow their verified evidence priority. Only suppress
-    # regions that repeat a surface area already included in the first reply.
-    for row in details:
-        if any(_repeated_public_area(row, chosen, height) for chosen in public):
+def _recess_priority_barrier(row):
+    if row.get("kind") != _KINDS[1] or row.get("sign") != "behind_wider_local_surface":
+        return "other_surface_signal"
+    if row.get("status") != "suggested_review" or row.get("artistic_defect_confirmed") is not False:
+        return "not_a_review_suggestion"
+    if tuple(row.get("_priority", ())[:2]) != (1, 1):
+        return "insufficient_current_view_addresses"
+    checks = row.get("checks", {})
+    if checks.get("blocked_addresses") != 0 or checks.get("partly_obstructed") is not False:
+        return "obstructed_or_unverified_visibility"
+    common = _COMMON.intersection(row.get("_independent_detection_yaws", ()))
+    if len(common) < 2:
+        return "insufficient_independent_common_detections"
+    support = row.get("_surface_support") or {}
+    if not any(comparison.get("supported") is True and comparison.get("yaw") in common
+               for comparison in support.get("comparisons", ())):
+        return "no_corroborating_surface_comparison"
+    for metric in (row.get("amount_world"), row.get("mirror_local_contrast_world")):
+        if type(metric) not in (int, float) or not isfinite(metric) or metric <= 0:
+            return "unusable_physical_measurement"
+    return None
+
+
+def _order_recess_run(details, start, stop):
+    metrics = [(row["amount_world"], row["mirror_local_contrast_world"]) for row in details[start:stop]]
+    incoming = [0] * len(metrics)
+    outgoing = [[] for _ in metrics]
+    for i, (depth, contrast) in enumerate(metrics):
+        for j in range(i + 1, len(metrics)):
+            other_depth, other_contrast = metrics[j]
+            if (depth, contrast) == (other_depth, other_contrast):
+                continue
+            if depth >= other_depth and contrast >= other_contrast:
+                outgoing[i].append(j)
+                incoming[j] += 1
+            elif other_depth >= depth and other_contrast >= contrast:
+                outgoing[j].append(i)
+                incoming[i] += 1
+    pending = list(range(len(metrics)))
+    ordered = []
+    while pending:
+        # Pick the earliest retained detail that no remaining detail dominates.
+        first = next(i for i in pending if incoming[i] == 0)
+        pending.remove(first)
+        ordered.append(start + first)
+        for following in outgoing[first]:
+            incoming[following] -= 1
+    n = len(metrics)
+    return ordered, n * (n - 1) // 2
+
+
+def _select_public(details, height, *, audit=None):
+    started = perf_counter_ns()
+    barriers = [_recess_priority_barrier(row) for row in details]
+    ordered = []
+    comparison_count = 0
+    start = 0
+    for i, reason in enumerate([*barriers, "end"]):
+        if reason is None:
             continue
-        public.append(row)
+        if i > start:
+            run, compared = _order_recess_run(details, start, i)
+            ordered.extend(run)
+            comparison_count += compared
+        if i < len(details):
+            ordered.append(i)
+        start = i + 1
+    if audit is not None:
+        audit.update(comparison_count=comparison_count, ordering_ns=perf_counter_ns() - started,
+                     ordered_detail_ordinals=[i + 1 for i in ordered])
+
+    public = []
+    suppressed = {}
+    # Keep the existing spatial suppression and four-region limit after ordering.
+    for i in ordered:
+        duplicate = next((chosen for chosen in public if _repeated_public_area(details[i], details[chosen], height)), None)
+        if duplicate is not None:
+            suppressed[i] = duplicate
+            continue
+        public.append(i)
         if len(public) == MAX_PUBLIC_REGIONS:
             break
-    return public
+    if audit is not None:
+        audit["issued_detail_ordinals"] = [i + 1 for i in public]
+        audit["details"] = [
+            {"detail_ordinal": i + 1, "ordering_barrier": reason, "duplicate_of_detail_ordinal": suppressed[i] + 1}
+            if i in suppressed else {"detail_ordinal": i + 1, "ordering_barrier": reason}
+            for i, reason in enumerate(barriers)
+        ]
+    return [details[i] for i in public]
 
 
 def _priority_order(summaries, details, public):
@@ -851,7 +930,8 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
             continue
         per_kind[row["kind"]] += 1
         details.append(row)
-    public = _select_public(details, height)
+    public_recess_priority = {}
+    public = _select_public(details, height, audit=public_recess_priority)
     priority_order = _priority_order(summaries, details, public)
     for row in details:
         del row["_priority"]
@@ -863,7 +943,7 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         "candidates": public,
         "details": details,
         "_priority_order": priority_order,
-        "_surface_support_work": surface.metrics(),
+        "_surface_support_work": {**surface.metrics(), "public_recess_priority": public_recess_priority},
         "_local_peak_work": dict(peak_work),
         "_local_peak_order": list(orders.values()),
         "unresolved": unresolved[:MAX_DETAILS],
