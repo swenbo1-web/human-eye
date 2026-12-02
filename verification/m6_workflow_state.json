@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在插件真实落笔后某点才被前景遮住时，是否能给出局部未知、完整恢复上一稿，并保持其可正常读取和复核；两种无遮挡对照是否仍按原范围获得同样修复？"
+    "next_research_question": "同一笔修形之后，插件能否只在已核准的局部和紧邻皮肤上，把值得复看的成片外观变化与固定点处的低幅零散色差、光照更替和遮挡分开，同时准确报告剩余凹深及本笔保护范围？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-NEIGHBOR-APPEARANCE-035",
+    "status": "dispatched_read_only_appearance_qualification",
+    "contract": "docs/M6_PLUGIN_REFINE_NEIGHBOR_APPEARANCE_035_TASK.md",
+    "contract_commit": "beec38305bc4c120812edb277fb3c251442e52f7",
+    "contract_blob": "864470cf1094afd0643e8ccff2ad2090e1eed2ea",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "3d875ca9d9770b0235b04b23403e62dedebc9de3",
+    "implementation_start_product": "777585174c472f96b1c3aa6bce36dd1b7433e851",
+    "scope": "用真实同机位图片和皮肤原生位置核验笔触周围是否有成片变化值得查看，分清零散色差、几何移动和未知。只读，资格成立才最小接入，零模型及部署。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_refine_after_stroke_visibility_034": {
     "id": "M6-PLUGIN-REFINE-AFTER-STROKE-VISIBILITY-034",
-    "status": "dispatched_ordinary_post_stroke_visibility_and_recovery",
+    "status": "accepted_post_stroke_recovery_and_retained_state_separation",
     "contract": "docs/M6_PLUGIN_REFINE_AFTER_STROKE_VISIBILITY_034_TASK.md",
     "contract_commit": "426e9705a6ac992af41f29029fc47cd9cf4c7a27",
     "contract_blob": "625d833ec775ac9570359d0c9e0441afda80bbef",
@@ -45,9 +62,20 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_evidence_commit": "3d875ca9d9770b0235b04b23403e62dedebc9de3",
+    "implementation_product_commit": "777585174c472f96b1c3aa6bce36dd1b7433e851",
+    "review_doc": "docs/M6_PLUGIN_REFINE_AFTER_STROKE_VISIBILITY_034_REVIEW.md",
+    "review_commit": "beec38305bc4c120812edb277fb3c251442e52f7",
+    "audit": "verification/m6_after_stroke_visibility_034_review/RESULTS.json",
+    "picture_readback": "verification/m6_after_stroke_visibility_034_review/PICTURE_READBACK.json",
+    "raw_count": 2934,
+    "raw_inventory_sha256": "c7026ddf1a31316d80c48d0ae3063e83f3d73c3bba36426739624bfd5fae80d2",
+    "independently_reopened_engineering_files": 2,
+    "formal_model_runs": 0,
+    "findings": "两角色真实暂写后均精确恢复。旧回包当前栏仍列 91/3 可写点，修正后为 0/0，临时深度明确归已拒试稿。实图上雷彻的固定区外皮肤出现少量分散色差，尚无损伤结论。"
   },
   "prior_plugin_refine_point_visibility_033": {
     "id": "M6-PLUGIN-REFINE-POINT-VISIBILITY-033",
@@ -2133,6 +2161,14 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-REFINE-NEIGHBOR-APPEARANCE-035",
+    "contract_commit": "beec38305bc4c120812edb277fb3c251442e52f7",
+    "accepted": true,
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_refine_after_stroke_visibility_034_history": {
     "cycle_id": "M6-PLUGIN-REFINE-AFTER-STROKE-VISIBILITY-034",
     "contract_commit": "426e9705a6ac992af41f29029fc47cd9cf4c7a27",
     "accepted": true,
