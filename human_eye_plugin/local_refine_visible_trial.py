@@ -1,6 +1,8 @@
 """One-shot, scoped confirmation for a fixed lift on the proved visible support."""
 from __future__ import annotations
 
+from math import fsum, isfinite, nextafter
+
 import numpy as np
 
 from . import local_refine_occlusion as occlusion
@@ -138,6 +140,7 @@ def actual_matches(proposal, after):
 def record(scope, proposal, previous, old_coordinates):
     scope.pop("visible_lift_support", None)
     scope.pop("visible_lift_previous", None)
+    scope.pop("visible_lift_measurement", None)
     if proposal is None:
         return {}
     accepted = {**proposal["proof"], "preview_ref":scope["active"],
@@ -153,7 +156,8 @@ def prior_state(scope):
         return None
     return {key: scope[key] for key in (
         "active", "write_digest", "evaluated", "strength", "stroke_mode",
-        "deformation_visibility", "deformation_contact_snapshot", "deformation_mask", "visible_lift_support")
+        "deformation_visibility", "deformation_contact_snapshot", "deformation_mask", "visible_lift_support",
+        "visible_lift_measurement")
             if key in scope}
 
 
@@ -187,10 +191,138 @@ def revert_previous(spec, scope, obj):
     scope.update(saved, review=None)
     scope.pop("visible_lift_previous")
     scope.pop("visible_lift_plan", None)
-    if "visible_lift_support" not in saved:
-        scope.pop("visible_lift_support", None)
+    for name in ("visible_lift_support", "visible_lift_measurement"):
+        if name not in saved:
+            scope.pop(name, None)
     return {"status":"reverted", "preview_ref":spec["preview_ref"], "owned_key_removed":False,
             "restored_selected_preview_ref":scope["active"], "selected_draft_restored_exactly":True,
             "scope_ref":scope["ref"],
             "base_evaluated_geometry_exact":False, "evaluated_geometry_sha256":scope["evaluated"],
             "shape_key_coordinate_sha256":scope["write_digest"]}
+def section_delta(earlier, later, *, from_original, uncertainty=None, drift_limit=None):
+    """Compare actual endpoints on the common registered, original-anchored sightline."""
+    unknown = {"status": "unknown", "reason": "section_endpoints_or_material_binding_unverified"}
+    if not earlier or not later or earlier.get("status") != "measured" or later.get("status") != "measured":
+        return unknown
+    before = earlier["before" if from_original else "after"]
+    after = later["after"]
+    if before.get("status") != "measured" or after.get("status") != "measured":
+        return unknown
+    if not from_original:
+        if (earlier["before"] != later["before"] or earlier["full_width_mm"] != later["full_width_mm"]
+                or drift_limit is None):
+            return unknown
+        drift = [row.get("max_material_tangent_drift_mm") for row in (earlier, later)]
+        if not all(value is not None and isfinite(value) and value >= 0 for value in drift):
+            return unknown
+        upper = nextafter(fsum(nextafter(value, float("inf")) for value in drift), float("inf"))
+        if upper > drift_limit:
+            return {**unknown, "reason": "combined_material_tangent_drift_exceeds_limit"}
+    depth0, depth1 = before.get("center_sag_mm"), after.get("center_sag_mm")
+    if uncertainty is None or any(value is None or not isfinite(value) for value in (depth0, depth1)):
+        return unknown
+    delta = depth0 - depth1
+    change = ("within_error" if abs(delta) <= uncertainty else
+              "shallower_at_center" if delta > 0 else "deeper_at_center")
+    return {"status": "measured", "before_center_sag_mm": depth0, "after_center_sag_mm": depth1,
+            "center_sag_decrease_mm": delta, "shape_change": change}
+
+
+def preview_comparison(spec, scope, obj, live, after, snapshot, previous):
+    """Attach read-only comparison evidence to an already accepted native stroke."""
+    from . import local_refine_native as n
+
+    profile = n.live_profile_summary(spec, scope, obj, after, snapshot, None)
+    registration = spec["registration"]
+    if not spec.get("session_id") or "frame" not in registration:
+        return {"local_profile": profile}
+    original = scope["original"]
+    base_sha, current_sha = original.geometry(), after.geometry()
+    earlier_ref = previous["active"] if previous is not None else None
+    earlier_sha = previous["evaluated"] if previous is not None else base_sha
+    source = scope["visible_lift_support"]
+
+    def endpoint(kind, ref, digest):
+        return {"kind": kind, "preview_ref": ref, "evaluated_geometry_sha256": digest}
+
+    baseline = endpoint("original", None, base_sha)
+    current = endpoint("current_active", scope["active"], current_sha)
+    basis = endpoint("previous_active", earlier_ref, earlier_sha) if previous is not None else baseline
+    binding = {"session_id": spec["session_id"], "scope_ref": scope["ref"], "object_name": obj.name_full,
+               "source_triangle": registration["source_triangle"], "frame": registration["frame"],
+               "layer": n.KEY_NAME, "original": baseline, "previous": basis, "current": current}
+    stamp = n.fingerprint([registration, spec.get("visual")])
+    remembered = previous.get("visible_lift_measurement") if previous else None
+    earlier_profile = remembered["profile"] if remembered and remembered["stamp"] == stamp else None
+
+    def bound(measure, ref, digest):
+        return measure and measure.get("binding") == {
+            "phase": "active_trial", "scope_ref": scope["ref"], "preview_ref": ref, "before_preview_ref": None,
+            "before_geometry_sha256": base_sha, "current_geometry_sha256": digest}
+
+    current_profile = profile if bound(profile, scope["active"], current_sha) else {}
+    paired = (bound(earlier_profile, earlier_ref, earlier_sha) and all(
+        earlier_profile.get(key) == current_profile.get(key) and current_profile.get(key) is not None
+        for key in ("registered_triangle", "origin_world", "units_m", "comparison_uncertainty_mm",
+                    "depth_uncertainty_mm", "material_drift_limit_mm")))
+    uncertainty = current_profile.get("comparison_uncertainty_mm")
+    drift_limit = current_profile.get("material_drift_limit_mm")
+    sections = {}
+    for name, row in current_profile.get("sections", {}).items():
+        cumulative = section_delta(row, row, from_original=True, uncertainty=uncertainty)
+        incremental = (cumulative if previous is None else section_delta(
+            earlier_profile.get("sections", {}).get(name) if paired else None,
+            row, from_original=False, uncertainty=uncertainty, drift_limit=drift_limit))
+        sections[name] = {"full_width_mm": row["full_width_mm"], "relative_to_previous": incremental,
+                          "relative_to_original": cumulative}
+    if not sections:
+        for axis in ("horizontal", "vertical"):
+            for divisor in (4, 2):
+                unknown = {"status": "unknown", "reason": "registered_section_unverified"}
+                sections[f"{axis}_radius_div_{divisor}"] = {
+                    "full_width_mm": 2000 * registration["max_radius_m"] / divisor,
+                    "relative_to_previous": unknown, "relative_to_original": unknown}
+
+    proof = n.current_deformation_proof(spec, scope, after)
+    before_proof, current_proof = (proof.get(key, {}) for key in ("before", "after"))
+    clear = (proof.get("status") == "clear" and before_proof.get("status") == "clear"
+             and current_proof.get("status") == "clear")
+    basis_bound = (source["basis_preview_ref"] == earlier_ref and source["before_geometry_sha256"] == earlier_sha
+                   and live.geometry() == earlier_sha and source["evaluated_geometry_sha256"] == current_sha)
+    unknown_center = {"status": "unknown", "reason": "registered_center_or_actual_endpoint_unverified"}
+    centers = {"relative_to_previous": unknown_center, "relative_to_original": unknown_center}
+    if clear and basis_bound:
+        ids = original.faces[registration["source_triangle"]]
+        weights = np.asarray(registration["barycentric"], dtype=np.float64)
+        weights = weights / weights.sum()
+        outward = n.unit(registration["view_direction_outward"])
+        for label, start in (("relative_to_previous", live), ("relative_to_original", original)):
+            move = weights @ (after.world[ids] - start.world[ids]) * scope["metres"] * 1000
+            signed = float(move @ outward)
+            centers[label] = {"status": "measured", "outward_mm": signed, "distance_mm": float(np.linalg.norm(move)),
+                              "direction": "outward" if signed > 0 else "inward" if signed < 0 else "unchanged"}
+    if not basis_bound:
+        for row in sections.values():
+            row["relative_to_previous"] = {"status": "unknown", "reason": "actual_previous_endpoint_unverified"}
+    visible = {"status": "clear" if clear and basis_bound else "unknown",
+               "scope": "actual_changed_faces_in_registered_finite_direction",
+               "previous_changed_face_count": before_proof.get("coverage", {}).get("changed_faces"),
+               "current_changed_face_count": current_proof.get("coverage", {}).get("changed_faces")}
+    comparison = {"binding": binding, "center": centers, "sections": sections, "visibility": visible,
+                  "section_sightline": "fixed_to_original_registration_for_both_drafts",
+                  "section_comparison_uncertainty_mm": uncertainty, "healthy_depth_mm": None, "writes": 0}
+    scope["visible_lift_measurement"] = {"stamp": stamp, "profile": profile, "comparison": comparison}
+    return {"local_profile": profile, "draft_comparison": comparison}
+
+
+def review_comparison(scope, digest):
+    evidence = scope.get("visible_lift_measurement")
+    if evidence is None:
+        return {}
+    comparison = evidence["comparison"]
+    binding = comparison["binding"]
+    current = binding["current"]
+    if (binding["scope_ref"], current["preview_ref"], current["evaluated_geometry_sha256"]) != (
+            scope["ref"], scope["active"], digest):
+        return {}
+    return {"draft_comparison": comparison}

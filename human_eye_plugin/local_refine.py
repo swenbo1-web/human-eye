@@ -928,6 +928,39 @@ class LocalRefinement:
             if (0 < index < len(parts) and parts[index].get("type") == "image"
                     and parts[index].get("mimeType") == "image/png"):
                 known["signed_view_roles"].add(image["role"])
+                role = image["role"]
+                if (known.get("comparison_basis") and role in
+                        {"target_angle_preview", "portrait_preview", "closeup_preview"}
+                        and image["preview_ref"] == known["ref"]
+                        and image["evaluated_geometry_sha256"] == known["geometry"]):
+                    known["signed_comparison_images"][role] = {
+                        "preview_ref": known["ref"], "evaluated_geometry_sha256": known["geometry"],
+                        "sha256": image["sha256"], "bytes": image["bytes"],
+                        "width": image["width"], "height": image["height"],
+                        "camera_sha256": sha256(json.dumps(image["camera"], sort_keys=True).encode("utf8")).hexdigest(),
+                        "appearance_sha256": value["render_appearance_sha256"]}
+
+    @staticmethod
+    def _comparison_pictures(comparison, known):
+        binding = comparison["binding"]
+        before = binding["previous"]
+        now = binding["current"]
+        retained = known.get("previous_comparison_images", {})
+        published = known.get("signed_comparison_images", {})
+        views = {}
+        for role in ("target_angle_preview", "portrait_preview", "closeup_preview"):
+            prior, active = retained.get(role), published.get(role)
+            matched = (prior and active and
+                       (prior["preview_ref"], prior["evaluated_geometry_sha256"]) ==
+                       (before["preview_ref"], before["evaluated_geometry_sha256"]) and
+                       (active["preview_ref"], active["evaluated_geometry_sha256"]) ==
+                       (now["preview_ref"], now["evaluated_geometry_sha256"]) and
+                       all(prior[key] == active[key] for key in
+                           ("camera_sha256", "appearance_sha256", "width", "height")))
+            views[role] = ({"status": "paired", "previous": prior, "current": active} if matched else
+                           {"status": "unknown", "reason": "both_matching_draft_images_not_published"})
+        return {"default_view_preview_basis": {"before": binding["original"], "preview": now},
+                "already_published_previous_to_current": views}
 
     def _ordinary_result(self, value, args):
         op, status = args["op"], value.get("status")
@@ -973,13 +1006,26 @@ class LocalRefinement:
                 visible_lift_plan_ref=value["plan_ref"])}}
         if op == "preview" and status == "previewed":
             self._ordinary_observation = None
+            old = self._ordinary_draft
             self._ordinary_draft = {"ref": draft, "scope": scope, "geometry": value["evaluated_geometry_sha256"],
                                     "view_roles": set(), "signed_view_roles": set(), "review_ref": None}
+            if comparison := value.get("draft_comparison"):
+                binding = comparison["binding"]
+                earlier = binding["previous"]
+                same_scope = (old and old["scope"] == scope and old["ref"] == earlier["preview_ref"]
+                              and old["geometry"] == earlier["evaluated_geometry_sha256"])
+                self._ordinary_draft.update(
+                    comparison_basis=binding["original"], signed_comparison_images={},
+                    previous_comparison_images=(old.get("signed_comparison_images", {}) if same_scope else {}))
         if op == "revert" and status == "reverted" and value.get("restored_selected_preview_ref"):
             self._ordinary_observation = None
+            old = self._ordinary_draft
             self._ordinary_draft = {"ref":value["restored_selected_preview_ref"], "scope":value["scope_ref"],
                 "geometry":value["evaluated_geometry_sha256"], "view_roles":set(),
                 "signed_view_roles":set(), "review_ref":None}
+            if (old and old["scope"] == value["scope_ref"] and old["ref"] == value["preview_ref"]
+                    and "comparison_basis" in old):
+                self._ordinary_draft.update(comparison_basis=old["comparison_basis"], signed_comparison_images={})
             return value
         if (op == "revert" and status == "reverted") or (op == "commit" and status == "saved"):
             self._ordinary_draft = None
@@ -997,8 +1043,15 @@ class LocalRefinement:
         if op == "view_preview":
             # image_content already validated the source, pose, PNG bytes and role identities.
             known["view_roles"].update(image["role"] for image in value.get("images", ()))
+            if "comparison_basis" in known:
+                value = {**value, "comparison_image_basis": {"before": known["comparison_basis"],
+                        "preview": {"kind": "current_active", "preview_ref": draft,
+                                    "evaluated_geometry_sha256": known["geometry"]}}}
         if op == "review":
             known["review_ref"] = value["review_ref"] if value["checks"]["status"] == "pass" else None
+        if comparison := value.get("draft_comparison"):
+            value = {**value, "draft_comparison": {**comparison,
+                      "images": self._comparison_pictures(comparison, known)}}
         profile = {"profile_detail": "summary"} if self.profile_enabled else {}
         actions = {"review": self._action("review", preview_ref=draft, **profile),
                    "revert": self._action("revert", preview_ref=draft)}

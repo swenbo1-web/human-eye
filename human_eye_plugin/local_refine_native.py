@@ -885,7 +885,7 @@ def preview(spec, scope, obj):
                      deformation_mask=actual)
     support = visible_trial.record(scope, offered, previous, old_co)
     if offered is not None:
-        support["local_profile"] = live_profile_summary(spec, scope, obj, after, after_scene, None)
+        support.update(visible_trial.preview_comparison(spec, scope, obj, live, after, after_scene, previous))
     return {"status": "previewed", **support, "scope_ref": scope["ref"], "preview_ref": reference, "layer": KEY_NAME,
             "strength": spec["strength"], "maximum_displacement_mm": float(distance.max()*1000),
             "affected_control_vertices": int(moved.sum()), "independent_shape_key": True,
@@ -1642,6 +1642,7 @@ def review(spec, scope, obj):
         payload["deformation_visibility"] = visibility
         if support := scope.get("visible_lift_support"):
             payload["visible_support"] = visible_trial.public(support, spec.get("support_detail")=="faces")
+            payload.update(visible_trial.review_comparison(scope, live.geometry()))
         if facts["status"] == "pass" and visibility["status"] != "clear":
             facts["status"] = "unknown"
     if regional is not None:
