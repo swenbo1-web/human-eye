@@ -41,7 +41,9 @@ def worker(source):
     from human_eye_plugin.scene_cache import SpatialSceneCache
     require(Path(task_query.__file__).resolve().is_relative_to(source.resolve()), 'mixed source')
     identity = runtime_identity()
-    print(json.dumps({'runtime': identity['source_sha256'], 'files': len(identity['source_files'])}), flush=True)
+    host_sha = next(f['sha256'] for f in identity['source_files'] if f['path'] == 'human_eye_plugin/blender_host.py')
+    print(json.dumps({'runtime': identity['source_sha256'], 'host': host_sha, 'files': len(identity['source_files'])}),
+          flush=True)
     for line in sys.stdin:
         request = json.loads(line)
         packet = json.loads(Path(request['packet']).read_bytes())
@@ -82,21 +84,25 @@ def raw_lower(a, b, proof):
     return gap(axis)**2 / Fraction(sum(x*x for x in axis))
 
 
-def audit(packet, a, b):
+def audit(packet, a, b, host_sources=None):
     require(a['pairs'] == b['pairs'], 'exact per-pair result or full work ledger changed')
     old, new, proofs = a['result'], b['result'], b['proofs']
     require(old.keys() == new.keys(), 'result field set')
     for k in old.keys() - {'binding', 'coverage', 'excluded'}:
         require(old[k] == new[k], 'public field changed: ' + k)
-    require(dict(old['binding'], runtime_source_sha256=None) ==
-            dict(new['binding'], runtime_source_sha256=None), 'source binding')
+    bindings = [dict(v['binding'], runtime_source_sha256=None) for v in (old, new)]
+    if host_sources is not None:
+        require([v.pop('host_source_sha256') for v in bindings] == host_sources, 'runtime host sources')
+    require(bindings[0] == bindings[1], 'source binding')
+    require(all(proofs.get(oid) == value for oid, value in a['proofs'].items()), 'existing proof changed')
+    added = proofs.keys() - a['proofs'].keys()
     c, d = old['coverage'], new['coverage']
-    require(d == dict(c, distance_valid=c['distance_valid']-len(proofs),
-                      strictly_excluded=c['strictly_excluded']+len(proofs)), 'coverage delta')
+    require(d == dict(c, distance_valid=c['distance_valid']-len(added),
+                      strictly_excluded=c['strictly_excluded']+len(added)), 'coverage delta')
     require(d['targets_excluding_focal'] == d['strictly_excluded']+d['distance_valid']+d['unresolved'],
             'coverage accounting')
-    require([row for row in new['excluded'] if row['object_id'] not in proofs] == old['excluded'],
-            'host exclusions changed')
+    require([row for row in new['excluded'] if row['object_id'] not in added] == old['excluded'],
+            'existing exclusions changed')
     require({row['object_id'] for row in new['excluded']} ==
             set(proofs) | {row['object_id'] for row in old['excluded']}, 'exclusion IDs')
     by_id = {m['object_id']: m for m in packet['capture']['meshes']}
@@ -117,6 +123,22 @@ def paired(rows):
                 rounds=len(rows))
 
 
+def compare_captures(packets, host_sources):
+    normalized = []
+    for packet, host_sha in zip(packets, host_sources):
+        require(packet['binding']['host_source_sha256'] == host_sha, 'captured host source')
+        scene = packet['capture']
+        if 'capture_state' in scene:
+            state = dict(scene['capture_state'])
+            instance = state.pop('instance_id')
+            require(type(instance) is str and len(instance) == 32 and all(c in '0123456789abcdef' for c in instance),
+                    'resident instance identity')
+            scene = dict(scene, capture_state=state)
+        normalized.append(dict(packet, binding=dict(packet['binding'], host_source_sha256=None),
+                               capture=scene))
+    require(normalized[0] == normalized[1], 'native geometry, directory or capture metadata changed')
+
+
 def compare(args):
     args.output.mkdir(parents=True, exist_ok=False)
     children = {}
@@ -135,27 +157,35 @@ def compare(args):
                                  text=True, encoding='utf8')
             children[arm] = p
             identities[arm] = json.loads(p.stdout.readline())
-        require(identities['base']['runtime'] == '589f9fdc068fcf1607caba4dbf4acc7e9122be4ee44852548fc2a03b38828288',
-                'baseline is not frozen 050-P0')
+        require(identities['base']['runtime'] == args.base_sha256, 'baseline source identity')
+        if args.candidate_sha256:
+            require(identities['candidate']['runtime'] == args.candidate_sha256, 'candidate source identity')
         packets = sorted(args.packets.glob('*/capture.json'))
         require(packets and args.rounds > 0, 'supply at least one capture and one pair')
         for path in packets:
             label = path.parent.name
-            a, b = call('base', path, True), call('candidate', path, True)
+            other = args.candidate_packets / label / 'capture.json' if args.candidate_packets else path
+            paths = {'base': path, 'candidate': other}
+            packet = json.loads(path.read_bytes())
+            host_sources = [identities[k]['host'] for k in paths]
+            if args.candidate_packets:
+                compare_captures((packet, json.loads(other.read_bytes())), host_sources)
+            a, b = call('base', path, True), call('candidate', other, True)
             save(args.output / (label + '-audit.json'), dict(base=a, candidate=b))
-            audit(json.loads(path.read_bytes()), a, b)
+            audit(packet, a, b, host_sources)
             raw = []
             for i in range(args.rounds):
                 order = ['base', 'candidate'] if i % 2 == 0 else ['candidate', 'base']
                 row = dict(order=order)
                 for arm in order:
-                    value = call(arm, path)
+                    value = call(arm, paths[arm])
                     expected = a if arm == 'base' else b
                     require(value['answer'] == expected['answer'] and value['kernels'] == expected['kernels'],
                             'repeated result or kernel count drifted')
                     row[arm] = value['ns']
                 raw.append(row)
             scenes[label] = dict(packet_sha256=hashlib.sha256(path.read_bytes()).hexdigest(), raw_ns=raw,
+                                 candidate_packet_sha256=hashlib.sha256(other.read_bytes()).hexdigest(),
                                  timing=paired(raw), baseline_kernels=a['kernels'], candidate_kernels=b['kernels'],
                                  pair_parity=len(a['pairs']), proofs=len(b['proofs']))
             save(args.output / 'comparison.json', dict(identity=identities, scenes=scenes))
@@ -178,8 +208,11 @@ if __name__ == '__main__':
     parser.add_argument('--base', type=Path)
     parser.add_argument('--candidate', type=Path)
     parser.add_argument('--packets', type=Path)
+    parser.add_argument('--candidate-packets', type=Path, help='Matching captures acquired from the candidate host itself.')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--rounds', type=int, default=12)
+    parser.add_argument('--base-sha256', default='589f9fdc068fcf1607caba4dbf4acc7e9122be4ee44852548fc2a03b38828288')
+    parser.add_argument('--candidate-sha256')
     options = parser.parse_args()
     if options.worker:
         worker(options.worker)

@@ -124,10 +124,12 @@ def service_slot(release, native, folder, scene, one_shot):
     return times, answers
 
 
-def equivalent(a, b, *, nearest):
+def equivalent(a, b, *, nearest, host_sources=None):
     check(a.keys() == b.keys() and 'trace_id' in a and 'trace_id' in b, 'response schema')
-    check(dict(a['binding'], runtime_source_sha256=None) == dict(b['binding'], runtime_source_sha256=None),
-          'capture/source binding difference')
+    bindings = [dict(answer['binding'], runtime_source_sha256=None) for answer in (a, b)]
+    if host_sources is not None:
+        check([binding.pop('host_source_sha256') for binding in bindings] == host_sources, 'installed host sources')
+    check(bindings[0] == bindings[1], 'capture/source binding difference')
     excluded = {'trace_id', 'binding'}
     if nearest:
         excluded.add('coverage')
@@ -144,6 +146,8 @@ def main():
     for name in ('base', 'candidate', 'native-helper', 'blender', 'scenes', 'output'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--rounds', type=int, default=6)
+    parser.add_argument('--base-sha256', default='589f9fdc068fcf1607caba4dbf4acc7e9122be4ee44852548fc2a03b38828288')
+    parser.add_argument('--candidate-sha256')
     parser.add_argument('--one-shot', action='store_true',
                         help='Time a fresh MCP process from launch through one nearest receipt and EOF.')
     args = parser.parse_args()
@@ -153,10 +157,14 @@ def main():
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
     arms = {'base': args.base, 'candidate': args.candidate}
+    host_sources = [next(r['sha256'] for r in installed(v)[1]['source_files']
+                         if r['path'] == 'human_eye_plugin/blender_host.py') for v in arms.values()]
     result = dict(blender_sha256=sha(args.blender), helper_sha256=sha(args.native_helper),
-                  sources={k: installed(v)[1]['identity'] for k, v in arms.items()}, scenes={})
-    check(result['sources']['base']['source_sha256'] ==
-          '589f9fdc068fcf1607caba4dbf4acc7e9122be4ee44852548fc2a03b38828288', 'baseline')
+                  sources={k: installed(v)[1]['identity'] for k, v in arms.items()},
+                  host_source_sha256=dict(zip(arms, host_sources)), scenes={})
+    check(result['sources']['base']['source_sha256'] == args.base_sha256, 'baseline identity')
+    if args.candidate_sha256:
+        check(result['sources']['candidate']['source_sha256'] == args.candidate_sha256, 'candidate identity')
     for scene in scenes:
         rows = []
         asset = Path(scene['asset'])
@@ -173,7 +181,7 @@ def main():
                 for arm in order:
                     times[arm], answers[arm] = service_slot(arms[arm], native, path/arm, scene, args.one_shot)
                 for label, a in answers['base'].items():
-                    equivalent(a, answers['candidate'][label], nearest=label.startswith('nearest'))
+                    equivalent(a, answers['candidate'][label], nearest=label.startswith('nearest'), host_sources=host_sources)
                 for arm in order:
                     for label, repeat in answers[arm].items():
                         if label.endswith('_repeat'):
