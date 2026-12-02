@@ -164,18 +164,24 @@ class SceneDeltaDecoder:
                     resources={key:value['revision'] for key,value in self._resources.items()})
 
     def apply(self,packet):
+        return self._decode(packet, owned_payload=False)
+
+    def _decode(self, packet, *, owned_payload):
         self._surface_scan_binding=None
-        try:return self._apply(packet)
+        try:return self._apply(packet, owned_payload=owned_payload)
         except (KeyError,TypeError,IndexError,OverflowError) as exc:
             raise ValueError('malformed_scene_delta_packet') from exc
 
-    def _apply(self,packet):
+    def _apply(self,packet, *, owned_payload=False):
         if type(packet) is not dict:raise ValueError('scene_delta_packet_object')
         if packet.get('schema')!=PROTOCOL:
             self._state=None;self._resources={};self._world={}
             self._resource_admissions={}
             return deepcopy(packet)
-        payload=deepcopy(packet['capture']);scene=payload.get('capture',payload);state=scene.get('capture_state')
+        # A fresh, privately parsed nearest response can transfer its metadata.
+        # Resource admissions and the committed decoder state still own their copies.
+        payload = packet['capture'] if owned_payload else deepcopy(packet['capture'])
+        scene=payload.get('capture',payload);state=scene.get('capture_state')
         scan = payload.get('protocol') == 'single-read-surface-scan-v1'
         if (type(state) is not dict or type(state.get('instance_id')) is not str
                 or any(type(state.get(k)) is not int or state[k]<0 for k in ('epoch','revision'))

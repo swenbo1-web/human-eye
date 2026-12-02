@@ -744,7 +744,9 @@ class BlenderMCPHost:
                 self._resident_ready = True
                 if command == _SELECTIVE_SOURCE_REGION and time.perf_counter_ns() >= params['deadline_ns']:
                     raise ValueError('selective_source_region_deadline')
-                if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
+                if command == 'capture_nearest_candidates':
+                    result = self._scene_decoder._decode(result, owned_payload=True)
+                elif command in {'capture', 'capture_task', 'capture_active_observation', 'capture_surface_scan'}:
                     result = self._scene_decoder.apply(result)
                 if command == 'capture_directory':
                     self._record_observation_document(result.get('binding', {}))
