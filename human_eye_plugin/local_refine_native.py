@@ -2115,6 +2115,25 @@ def measure_live(spec, host, original):
     return {**measure_pose(spec, obj, live), "region_id": region["region_id"]}
 
 
+def _lift_draft_identity(op, result, scope):
+    """Expose the current lift only when the native operation checked that endpoint."""
+    if scope["dirty"] or scope["goal"] != "lift_dent":
+        return result
+    if (op, result["status"]) not in {
+        ("plan_visible_lift", "visible_lift_plan"), ("plan_visible_lift", "no_repair"),
+        ("preview", "previewed"), ("review", "reviewed"), ("view_preview", "preview_view"),
+        ("view_preview", "impact_view"), ("revert", "reverted"),
+    }:
+        return result
+    active = scope["active"]
+    if active is None:
+        draft = {"status": "none"}
+    else:
+        draft = {"status": "active", "preview_ref": active, "strength": scope["strength"],
+                 "evaluated_geometry_sha256": scope["evaluated"]}
+    return {**result, "_native_lift_draft": draft}
+
+
 def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
     require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",
@@ -2142,4 +2161,5 @@ def dispatch(spec, host=None):
                 "plan_visible_lift": visible_trial.plan,
                 "measure_sparse": measure_sparse, "measure_periphery": periphery, "preview_periphery": periphery,
                 "measure_transition": periphery, "preview_transition": periphery}
-    return handlers[op](spec, scope, obj)
+    result = handlers[op](spec, scope, obj)
+    return _lift_draft_identity(op, result, scope) if spec.get("_ordinary_lift_strength") is True else result

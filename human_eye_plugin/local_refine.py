@@ -17,6 +17,8 @@ from .source_region import validate_region_ref
 TOOL_NAME = "human_eye_local_refine"
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 _STRENGTHS = ("subtle", "light", "moderate")
+_LIFT_STRENGTH_NAMES = {"subtle": "轻微档", "light": "轻档"}
+_LIFT_STRENGTH_ALIASES = {name: code for code, name in _LIFT_STRENGTH_NAMES.items()}
 
 _FIELDS = {
     "bind": {"region_ref", "evidence_ref", "layer", "goal", "protect"},
@@ -90,6 +92,10 @@ TOOL_SCHEMA = {
         },
     },
 }
+
+
+def _lift_strength(code):
+    return {"code": code, "label_zh": _LIFT_STRENGTH_NAMES.get(code)}
 
 
 class RefineArgumentsError(ValueError):
@@ -478,7 +484,16 @@ class LocalRefinement:
         if self.reopen is not None and self.review_file is None:
             tool["description"] += " Measure operation_id to independently read and re-measure the saved draft."
         if self.ordinary_guidance:
+            strength = schema["properties"]["strength"]
+            strength["enum"].extend(_LIFT_STRENGTH_ALIASES)
+            strength["description"] = (
+                "For a bound fixed lift, 轻微档 = subtle and 轻档 = light. "
+                "Chinese names apply only to plan_visible_lift or preview with edit=lift_dent. "
+                "A strength name specifies neither intent nor direction."
+            )
             tool["description"] = (
+                "For an explicitly authorized fixed lift, 轻微档 = subtle and 轻档 = light. "
+                "Use active_lift_draft to identify the current draft. "
                 "Refine only the registered skin in the configured editable Blender copy. After "
                 "human_eye_scene_observe confirms the current source face, use its next_actions to send "
                 "a complete non-editing binding with the exact source evidence, reversible shape_key layer "
@@ -783,7 +798,26 @@ class LocalRefinement:
             if regional is not value:
                 return regional
         if self.ordinary_guidance:
-            return self._ordinary_result(value, args)
+            active = value.pop("_native_lift_draft", None)
+            result = self._ordinary_result(value, args)
+            status = result.get("status")
+            strengths = {}
+            if status == "bound" and result.get("goal") == "lift_dent":
+                actions = result["next_actions"]
+                strengths["available_lift_strengths"] = [
+                    _lift_strength(code) for code in _LIFT_STRENGTH_NAMES
+                    if "plan_visible_lift_" + code in actions
+                ]
+                active = {"status": "none"}
+            if status == "visible_lift_plan":
+                strengths["requested_lift_strength"] = _lift_strength(result["strength"])
+            if active is not None:
+                code = active.pop("strength", None)
+                if code is not None:
+                    active["strength"] = _lift_strength(code)
+                strengths["active_lift_draft"] = active
+            # Put brief state facts before the native geometry and picture metadata.
+            return {"status": status, **strengths, **result} if strengths else result
         if not self.guided_actions:
             return value
         op, status = args["op"], value.get("status")
@@ -1213,6 +1247,10 @@ class LocalRefinement:
                 if op == "bind" and (self.guided_actions or self.ordinary_guidance):
                     raise self._bind_error(args, error, conflicting=(key,))
                 raise ValueError(error)
+        if self.ordinary_guidance and (op == "plan_visible_lift" or op == "preview" and args["edit"] == "lift_dent"):
+            code = _LIFT_STRENGTH_ALIASES.get(args["strength"])
+            if code is not None:
+                args = {**args, "strength": code}
         if "allowed_strengths" in args:
             allowed = args["allowed_strengths"]
             if (type(allowed) is not list or not allowed
@@ -1298,7 +1336,10 @@ class LocalRefinement:
                 raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
         elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
             raise ValueError("local_refine_independent_verification_or_operation_unavailable")
-        return {**args, **self.spec}
+        spec = {**args, **self.spec}
+        if self.ordinary_guidance and op in {"plan_visible_lift", "preview", "review", "view_preview", "revert"}:
+            spec["_ordinary_lift_strength"] = True
+        return spec
 
     def _deadline(self):
         remaining = self.service._remaining_request_budget()
