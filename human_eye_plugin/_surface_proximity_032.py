@@ -6,7 +6,7 @@ checked arithmetic. This module has no solid qualification or action callers.
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import cmp_to_key
+from functools import cmp_to_key, partial
 import heapq
 import math
 from numbers import Integral
@@ -768,6 +768,15 @@ class _ProjectionCredit:
 
 
 def _nearest_tree(prepared, roots, budget, witness_pair=None, *, feature_tests=None):
+    box_bound = _aabb_exceeds_best
+    plane_bound = _triangle_plane_bounds
+    if feature_tests is not None:
+        from . import surface_proximity as kernels
+        # The root bounds cover all referenced coordinates in this common
+        # integer frame. Keep a checked path even for custom leaf callables.
+        if kernels._roots_fit_fast(roots):
+            box_bound = partial(kernels._aabb_exceeds_best, fast_ints=True)
+            plane_bound = partial(kernels._triangle_plane_bounds, fast_ints=True)
     largest_span = max(max(a, b)-min(c, d) for a,b,c,d in
         zip(roots[0][1], roots[1][1], roots[0][0], roots[1][0]))
     # One common priority scale protects extreme inputs. Safe pruning below
@@ -811,10 +820,10 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, feature_tests=N
                     planes = None
                     if best is not None:
                         budget.tick('aabb_bound_tests')
-                        if _aabb_exceeds_best(a[4], b[4], best):
+                        if box_bound(a[4], b[4], best):
                             budget.counts['aabb_pruned_pairs'] += 1
                             continue
-                        pruned,planes = _triangle_plane_bounds(a,b,best,budget)
+                        pruned,planes = plane_bound(a,b,best,budget)
                         if pruned:
                             budget.counts['plane_pruned_pairs'] += 1
                             continue

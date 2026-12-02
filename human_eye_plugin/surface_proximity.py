@@ -124,6 +124,10 @@ def _bounds_fit_fast(side):
     return True
 
 
+def _roots_fit_fast(roots):
+    return all(abs(coord) < _FAST_COORD_LIMIT for root in roots for bound in root[:2] for coord in bound)
+
+
 def _orient(a, b, c, axes):
     x, y = axes
     return _bounded(_bounded(_bounded(b[x] - a[x]) * _bounded(c[y] - a[y]))
@@ -2031,8 +2035,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
         'mandatory_031_dequeue_aabb' if proj_enabled
         else ('paid_dequeue_reference' if mode == 'off_paid_dequeue_ref' else 'none')
     )
-    limit = _FAST_COORD_LIMIT
-    fast_ints = all(-limit < r < limit for s in (0, 1) for b in (roots[s][0], roots[s][1]) for r in b)
+    fast_ints = _roots_fit_fast(roots)
     na, nb = len(prepared[0]), len(prepared[1])
     bary_a = [None] * na if fast_ints else None
     bary_b = [None] * nb if fast_ints else None
@@ -2868,7 +2871,7 @@ def _bounded_032_features(roots):
     # differences are < 2**501, face/edge normals < 2**1003, and the
     # squared plane height < 2**3012. Feature predicates and unreduced
     # distance ratios fit MAX_BITS. Contact and publication remain checked.
-    if any(abs(coord) >= _FAST_COORD_LIMIT for root in roots for bound in root[:2] for coord in bound):
+    if not _roots_fit_fast(roots):
         return None
     return (partial(_point_faces, fast_ints=True), partial(_point_edges, fast_ints=True),
             partial(_edge_edges, fast_ints=True))
