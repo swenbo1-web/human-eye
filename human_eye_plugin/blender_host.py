@@ -3215,7 +3215,7 @@ class BlenderSceneHost:
         root = Path(__file__).resolve().parent
         modules = []
         for name, expected in (('contour_rank', '87db9f2c7437f2fab52b9c8b40fdc7e5ddce44aa43ec3d646d4808ac868d96e0'),
-                               ('native_whole_shape', '2764078d01a1e0b1ed49512c5c9f85bce6ebbe35c5437a22f032d3d8c64ebbe0')):
+                               ('native_whole_shape', 'e2f8ee8a9bf124db62238a0a86c53b83feebd00e3c8d8c45767fdff7bc416e3d')):
             source = root / (name + '.py')
             if source.resolve() != source:
                 raise BlenderHostError('whole_shape_source_path_changed')
@@ -3239,14 +3239,17 @@ class BlenderSceneHost:
             modules.append(module)
         return modules
 
-    def whole_shape_observe(self, deadline_ns, evidence_ref):
+    def whole_shape_observe(self, deadline_ns, evidence_ref, *, expected_source=None):
         self._main_thread()
         if evidence_ref is not None and (not isinstance(evidence_ref, str)
                 or not evidence_ref.startswith('whole-shape:') or not _hex_string(evidence_ref[12:], 64)):
             raise BlenderHostError('invalid_whole_shape_evidence_reference')
+        if expected_source is not None and (evidence_ref is not None or type(expected_source) is not dict
+                or set(expected_source) != {'document_epoch', 'display_sha256', 'object_instances_sha256', 'capture_state'}):
+            raise ValueError('whole_shape_first_look_invalid_source')
         with self._lock:
             rank, native = self._whole_shape_modules()
-            return native.observe(self, rank, deadline_ns, evidence_ref)
+            return native.observe(self, rank, deadline_ns, evidence_ref, expected_source=expected_source)
 
     def render_native_appearance(self, deadline_ns):
         return self._native_appearance_module().render(self, deadline_ns)

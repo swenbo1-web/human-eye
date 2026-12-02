@@ -3,6 +3,7 @@
 from collections import Counter
 from copy import deepcopy
 from hashlib import sha256
+import json
 from time import perf_counter_ns
 import uuid
 
@@ -19,6 +20,12 @@ _PROVEN = 'verified_visible_native_surface'
 def _checkpoint(deadline_ns):
     if perf_counter_ns() >= deadline_ns:
         raise TimeoutError('whole_shape_observation_deadline')
+
+
+def _canonical_digest(value):
+    encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'),
+                         allow_nan=False).encode('utf8')
+    return sha256(encoded).hexdigest()
 
 
 def _direct_source(obj, graph):
@@ -76,7 +83,7 @@ def _principal_mesh(visible, graph):
     return None
 
 
-def _current_source(host):
+def _current_source(host, expected_source=None):
     graph = host._depsgraph()
     scale = host._scale()
     meshes = host._objects(graph)
@@ -99,6 +106,13 @@ def _current_source(host):
     binding = {'document_epoch': identity['document_epoch'], 'display_sha256': display['sha256'],
                'capture_state': host._residency.token(sha256(b'whole_shape_observe').hexdigest()),
                'scope': 'whole_shape_visible_meshes'}
+    if expected_source is not None:
+        current = {'document_epoch': identity['document_epoch'], 'display_sha256': display['sha256'],
+                   'object_instances_sha256': _canonical_digest(identity['object_instances']),
+                   'capture_state': host._residency.token(_canonical_digest(['scene']))}
+        if (current != expected_source or
+                any(type(expected_source['capture_state'][field]) is not int for field in ('epoch', 'revision'))):
+            raise ValueError('whole_shape_first_look_scene_changed')
     return graph, scale, visible, binding
 
 
@@ -225,7 +239,7 @@ def _reread(host, obj, visible_uids, graph, binding, evidence_ref, checkpoint, V
                 'new_render_count': 0, 'new_grid_rays': 0}}
 
 
-def observe(host, rank, deadline_ns, evidence_ref):
+def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
 
@@ -236,7 +250,7 @@ def observe(host, rank, deadline_ns, evidence_ref):
     def checkpoint():
         _checkpoint(deadline_ns)
 
-    graph, scale, visible, binding = _current_source(host)
+    graph, scale, visible, binding = _current_source(host, expected_source)
     checkpoint()
     subject = _principal_mesh(visible, graph)
     visible_uids = {obj.session_uid for obj in visible}
@@ -244,8 +258,14 @@ def observe(host, rank, deadline_ns, evidence_ref):
         return _reread(host, subject, visible_uids, graph, binding, evidence_ref, checkpoint, Vector, BVHTree)
     host._whole_shape_lease = None
     if subject is None:
-        return {'status': 'unknown', 'reason': 'principal_whole_subject_ambiguous', 'binding': binding,
-                'candidates': [], 'work': {'new_render_count': 0, 'new_grid_rays': 0}}
+        result = {'status': 'unknown', 'reason': 'principal_whole_subject_ambiguous', 'binding': binding,
+                  'candidates': [], 'work': {'new_render_count': 0, 'new_grid_rays': 0}}
+        if expected_source is not None:
+            _current_source(host, expected_source)
+            checkpoint()
+            result['_first_look_source'] = expected_source
+            result['_first_look_regions_sha256'] = _canonical_digest([])
+        return result
     world, faces, polygons, source_sha = _direct_source(subject, graph)
     height, cameras = rank.views(world)
     rays = sum(v.height * v.width for v in cameras.values())
@@ -281,10 +301,19 @@ def observe(host, rank, deadline_ns, evidence_ref):
               'source_uid': str(subject.session_uid), 'source_sha256': source_sha,
               'scene_units_to_m': scale, 'whole_object_height_scene_units': height, 'binding': binding,
               'reference_comparison_used': False, 'artistic_defect_confirmed': False}
+    first_look = {}
+    if expected_source is not None:
+        # No additional mesh capture. The registered invalidation handlers make
+        # the checked generation sensitive to geometry, pose, and display edits.
+        first_look = {'_first_look_source': expected_source,
+                      '_first_look_regions_sha256': _canonical_digest(regions)}
+        _current_source(host, expected_source)
+        checkpoint()
     host._whole_shape_lease = {**source, 'public_source': source, 'cameras': cameras, 'accuracy': accuracy,
                              'registered_views': camera_rows,
                              'regions': {region['evidence_ref']: region for region in regions}}
-    return {**source, 'status': 'observed_whole_subject', 'registered_views': camera_rows,
+    return {**source, **first_look,
+            'status': 'observed_whole_subject', 'registered_views': camera_rows,
             'coverage': coverage, 'candidates': regions,
             'visibility_unknown_regions': selection['unresolved'][:10],
             '_priority_order': selection['_priority_order'],

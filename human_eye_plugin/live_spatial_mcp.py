@@ -2955,7 +2955,12 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
         content.append({"type": "image", "mimeType": "image/png", "data": picture["data"]})
     # Keep image bytes in a native MCP image block only, rather than repeating
     # base64 in the JSON text the model needs to read.
-    full_text = json.dumps(metadata, ensure_ascii=False, allow_nan=False)
+    shape_first_look = metadata.get('whole_shape_first_look')
+    if shape_first_look is not None:
+        # Keep initial evidence references ahead of the overview details in the model's packet.
+        metadata = {'whole_shape_first_look': shape_first_look, **metadata}
+    full_text = json.dumps(metadata, ensure_ascii=False, allow_nan=False,
+                           separators=(',', ':') if shape_first_look is not None else None)
     if metadata.get('result_kind') in ('structure_task','surface_task') and 'accounted_public_text_bytes' in metadata:
         charge=metadata['accounted_public_text_bytes']
         if type(charge) is not int or not len(full_text.encode('utf8'))<=charge<=96*1024:
@@ -2999,6 +3004,7 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
         # Keep the point-check token near the start of the public text. The
         # MCP call delivered evidence even if the analytical route was blocked.
         text = json.dumps({'registered_frame_pick': visual.pop('registered_frame_pick'),
+            **({'whole_shape_first_look': shape_first_look} if shape_first_look is not None else {}),
             'native_first_look': {'reason': native_first_look['reason'], **visual},
             **json.loads(text)}, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         content.extend(image_result['content'][1:])
@@ -3019,7 +3025,7 @@ class LiveSpatialMCPServer:
 
     def __init__(self, service: Any, default_session_id: str | None = None, *,
                  spatial_task_only=False, region_task_evidence=False, source_region_measurement=False,
-                 paired_closeup=False):
+                 paired_closeup=False, whole_shape_first_look=False):
         if type(spatial_task_only) is not bool:
             raise ValueError('spatial_task_only must be boolean')
         if type(region_task_evidence) is not bool:
@@ -3030,7 +3036,10 @@ class LiveSpatialMCPServer:
             raise ValueError('source_region_measurement requires the scene observation tool')
         if type(paired_closeup) is not bool or (paired_closeup and spatial_task_only):
             raise ValueError('paired_closeup requires the live scene observation tool')
+        if type(whole_shape_first_look) is not bool or (whole_shape_first_look and spatial_task_only):
+            raise ValueError('whole_shape_first_look requires the live scene observation tool')
         self.paired_closeup = paired_closeup
+        self.whole_shape_first_look = whole_shape_first_look
         self.service = service
         self.spatial_task_only = spatial_task_only
         self.region_task_evidence = region_task_evidence
@@ -3127,6 +3136,7 @@ class LiveSpatialMCPServer:
             self.service._check_request_budget('before_task_publication')
             return {'content': [{'type': 'text', 'text': text}], 'isError': False}
         ordinary_observe = name == 'human_eye_scene_observe'
+        first_look_request = self.whole_shape_first_look and ordinary_observe and not arguments
         spatial_relations = name == 'human_eye_spatial_relations'
         if spatial_relations:
             arguments = {'query': _spatial_task_query(arguments), 'include_image': False}
@@ -3165,6 +3175,7 @@ class LiveSpatialMCPServer:
                 **context_kwargs,
                 **delta_kwargs,
                 **({'paired_closeup': True} if paired_request else {}),
+                **({'whole_shape_first_look': True} if first_look_request else {}),
                 **({'_include_witness_triangles': True} if witness_triangles else {}),
             )
             is_error = value.get("status") not in {"observed", "overview", "partial"}
@@ -3200,6 +3211,9 @@ class LiveSpatialMCPServer:
             kind = value.get('result_kind')
             response_detail = args.get('response_detail')
             query = args.get('query')
+            if 'whole_shape_first_look' in value and (
+                    not first_look_request or not isinstance(value['whole_shape_first_look'], dict)):
+                raise ValueError('whole_shape_first_look response does not match its request')
             closeup_requested = (isinstance(query, dict) and query.get('mode') == 'whole_shape_observe'
                                  and args.get('include_image') is True and 'evidence_ref' in query)
             if ('evidence_closeup' in value or (closeup_requested and kind == 'source_region')) and (
@@ -3281,9 +3295,10 @@ class LiveSpatialMCPServer:
                     recorder('source_region_mcp_content' if value.get('result_kind') == 'source_region'
                         else 'active_observation_mcp_content', session_id=session_id,
                         image_delivery=delivery_audit)
-        if value.get('_native_first_look') is not None or value.get('result_kind') in (
+        if ('whole_shape_first_look' in value or value.get('_native_first_look') is not None
+                or value.get('result_kind') in (
                 'task_query', 'surface_nearest', 'surface_scan', 'scene_directory',
-                'active_observation', 'source_region', 'registered_frame_pick', 'whole_shape_observe'):
+                'active_observation', 'source_region', 'registered_frame_pick', 'whole_shape_observe')):
             self.service._check_request_budget('before_task_publication')
         if frame_pick_cards:
             register_frames(frame_pick_cards)
@@ -3340,6 +3355,13 @@ class LiveSpatialMCPServer:
                     "gives a paired closeup. It returns the near original and, when verified, a second original "
                     "with three same-surface correspondences, indexed by zero-based rows and columns. "
                     "If the second view is unproven, the reply gives the near original and an unknown reason.")
+            if self.whole_shape_first_look:
+                observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
+                observe['description'] += (
+                    " On this endpoint, an empty request {} adds a whole_shape_first_look with up to four "
+                    "inspection suggestions for the current visible subject. Continue with "
+                    "query={mode:whole_shape_observe,evidence_ref:...} for detailed evidence or request a "
+                    "closeup with include_image=true. Each suggestion identifies a verified first surface.")
             result = {"tools": tools}
         elif method == "tools/call":
             if not isinstance(params.get("name"), str):
@@ -3366,14 +3388,15 @@ def handle_jsonrpc_message(req: Any, service: Any = None, *, server: LiveSpatial
 def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                          output_stream: TextIO | None = None, *, spatial_task_only=False,
                          region_task_evidence=False, source_region_measurement=False,
-                         paired_closeup=False) -> None:
+                         paired_closeup=False, whole_shape_first_look=False) -> None:
     """Serve newline-delimited MCP JSON-RPC without writing logs to stdout."""
     incoming = sys.stdin if input_stream is None else input_stream
     outgoing = sys.stdout if output_stream is None else output_stream
     server = LiveSpatialMCPServer(service, spatial_task_only=spatial_task_only,
                                   region_task_evidence=region_task_evidence,
                                   source_region_measurement=source_region_measurement,
-                                  paired_closeup=paired_closeup)
+                                  paired_closeup=paired_closeup,
+                                  whole_shape_first_look=whole_shape_first_look)
     try:
         for req,error in wire.requests(incoming):
             if error is not None:

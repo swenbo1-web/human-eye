@@ -67,6 +67,21 @@ _NATIVE_FIRST_LOOK_REFUSALS = frozenset({
     'native_appearance_world_volume_unsupported',
 })
 
+_WHOLE_SHAPE_FIRST_LOOK_REFUSALS = frozenset({
+    'whole_shape_first_look_scene_changed',
+    'whole_shape_current_display_source_unavailable',
+    'whole_shape_current_invalidation_unavailable',
+    'whole_shape_visible_mesh_budget',
+    'whole_shape_direct_source_unavailable',
+    'whole_shape_evaluated_topology_unbound',
+    'whole_shape_primary_geometry_budget',
+    'whole_shape_native_source_rows_do_not_match',
+    'whole_shape_nonfinite_world_points',
+    'whole_shape_grid_budget',
+    'whole_shape_observation_deadline',
+    'invalid_primary_scene_extent',
+})
+
 
 def _same_first_look_source(expected, reply, current):
     from .read_context import capture_key
@@ -81,6 +96,96 @@ def _same_first_look_source(expected, reply, current):
         and start[3] == before[3] == after[3] and start[2] <= before[2] <= after[2]
         and expected.keys() == current.keys()
         and all(value == current[key] for key, value in expected.items() if key != 'capture_state'))
+
+
+def _whole_shape_first_look_digest(value):
+    encoded = json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(',', ':'),
+                         allow_nan=False).encode('utf8')
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _whole_shape_first_look_anchor(captured):
+    from .read_context import capture_key
+
+    digest = _whole_shape_first_look_digest
+    token = capture_key(captured)
+    identity, display = (captured.get(key) or {} for key in ('host_identity', 'display_snapshot'))
+    if (token is None or token[3] != digest(['scene'])
+            or type(identity) is not dict or type(display) is not dict
+            or identity.get('capture_scope') != 'complete_scene_meshes'
+            or captured.get('capture_scope', 'complete_scene_meshes') != 'complete_scene_meshes'
+            or type(identity.get('document_epoch')) is not str
+            or type(identity.get('object_instances')) is not dict
+            or display.get('status') != 'captured'
+            or display.get('sha256') != digest({key: field for key, field in display.items() if key != 'sha256'})):
+        return None
+    return {'capture_state': captured['capture_state'], 'document_epoch': identity['document_epoch'],
+            'object_instances_sha256': digest(identity['object_instances']), 'display_sha256': display['sha256']}
+
+
+def _compact_whole_shape_first_look(captured, reply, anchor, public):
+    from .read_context import capture_key
+
+    binding = reply['binding']
+    generation = capture_key(binding)
+    if (reply.get('_first_look_source') != anchor or generation is None
+            or generation[:3] != capture_key(captured)[:3]
+            or binding.get('scope') != 'whole_shape_visible_meshes'
+            or binding.get('document_epoch') != anchor['document_epoch']
+            or binding.get('display_sha256') != anchor['display_sha256']):
+        raise ValueError('whole_shape_first_look_unbound_reply')
+    candidates = reply['candidates']
+    if (type(candidates) is not list or len(candidates) > 4
+            or _whole_shape_first_look_digest(candidates) != reply.get('_first_look_regions_sha256')):
+        raise ValueError('whole_shape_first_look_invalid_candidates')
+    if reply['status'] == 'unknown' and not candidates and reply.get('reason') == 'principal_whole_subject_ambiguous':
+        return {**public, 'reason': reply['reason']}
+    if reply['status'] != 'observed_whole_subject':
+        raise ValueError('whole_shape_first_look_invalid_reply_status')
+    object_id, instance = reply['source_object_id'], reply['source_uid']
+    instances = captured['host_identity']['object_instances']
+    subject = next((row for row in captured['meshes'] if row['object_id'] == object_id), None)
+    if (subject is None or instances.get(object_id) != instance or type(instance) is not str
+            or subject['name'] != reply['source_object']):
+        raise ValueError('whole_shape_first_look_source_instance_mismatch')
+    scale = reply['scene_units_to_m']
+    if type(scale) not in (int, float) or not math.isfinite(scale) or scale <= 0:
+        raise ValueError('whole_shape_first_look_source_unit_mismatch')
+    rows = []
+    seen = set()
+    for region in candidates:
+        reference = region['evidence_ref']
+        validate_query({'mode': 'whole_shape_observe', 'evidence_ref': reference})
+        witness = region['witnesses'][0]
+        yaw, pixel, triangle = (witness[field] for field in ('yaw', 'pixel_rc', 'triangle'))
+        view = reply['registered_views'][str(yaw)]
+        point = [position * scale for position in witness['xyz_world']]
+        if (reference in seen or type(region['kind']) is not str
+                or region['status'] not in ('suggested_review', 'insufficient_multiview_support')
+                or witness['status'] != 'verified_visible_native_surface'
+                or witness['source_object_id'] != object_id or witness['source_uid'] != instance
+                or type(yaw) is not int or view['yaw_degrees'] != yaw
+                or type(pixel) is not list or len(pixel) != 2
+                or any(type(i) is not int or not 0 <= i < view[dim] for i, dim in zip(pixel, ('height', 'width')))
+                or type(triangle) is not int or not 0 <= triangle < len(subject['faces'])
+                or list(subject['faces'][triangle]) != witness['vertices']
+                or len(point) != 3 or not all(math.isfinite(position) for position in point)):
+            raise ValueError('whole_shape_first_look_invalid_witness')
+        seen.add(reference)
+        rows.append({'kind': region['kind'], 'status': region['status'], 'evidence_ref': reference,
+                     'first_surface': {'yaw': yaw, 'pixel_rc': pixel, 'source_triangle_index': triangle,
+                                       'point_world_m': point}})
+    coverage = {yaw: {key: view[key] for key in ('visible_cells', 'blocked_cells', 'unknown_cells')}
+                for yaw, view in reply['coverage'].items()}
+    return {**public, 'status': reply['status'],
+            'subject': {'object_id': object_id, 'name': subject['name'], 'instance_id': instance},
+            'candidates': rows, 'coverage': coverage,
+            'reported_unresolved_regions': len(reply['visibility_unknown_regions']),
+            'source': {'scene_revision': captured['revision'], 'display_sha256': anchor['display_sha256'],
+                       'document_epoch': anchor['document_epoch']},
+            'region_followup': {'query_mode': 'whole_shape_observe',
+                                'evidence_ref': 'Use a listed reference in query.evidence_ref.',
+                                'include_image': 'false for complete evidence; true for current close-up.'}}
 
 _DIAGNOSTIC_MANIFEST_LIMIT = 64
 _DIAGNOSTIC_MANIFEST_BYTES = 256 * 1024
@@ -1084,7 +1189,7 @@ class LiveSpatialService:
     @_request('observe')
     def observe(self, session_id, task_instruction="", focal_id=None, reference_id=None, *, include_image=True,
                 goal=None, query=None, task_context=None, scene_delta=None, _include_witness_triangles=False,
-                paired_closeup=False):
+                paired_closeup=False, whole_shape_first_look=False):
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("session_id required")
         if not isinstance(task_instruction, str):
@@ -1362,6 +1467,8 @@ class LiveSpatialService:
                 native = self._try_native_first_look(session_id, captured)
                 if native is not None:
                     result['_native_first_look'] = {**native, 'reason': reason}
+        if whole_shape_first_look and ordinary_first_look:
+            result['whole_shape_first_look'] = self._try_whole_shape_first_look(session_id, captured)
         return result
 
     @_request('arm_twist_observe')
@@ -1801,6 +1908,43 @@ class LiveSpatialService:
             self.record_event('native_first_look_refused', session_id=session_id, reason=reason)
             return None
         return native if native.get('status') == 'complete' else None
+
+    def _try_whole_shape_first_look(self, session_id, captured):
+        from .blender_process import HostRemoteError
+
+        public = {'status': 'unknown', 'scope': 'sampled_current_visible_whole_subject',
+                  'subject': None, 'candidates': [], 'read_only': True, 'execution_authority': False,
+                  'artistic_defect_confirmed': False,
+                  'evidence_scope': 'Suggested regions and tested first surfaces. Unprobed and occluded surfaces remain unknown.'}
+        anchor = _whole_shape_first_look_anchor(captured)
+        observe = getattr(self.host, 'whole_shape_observe', None)
+        if anchor is None or not callable(observe):
+            return {**public, 'reason': 'whole_shape_first_look_current_source_unavailable'}
+        with self._read_context.lock, self._observation_scope():
+            rejected, _ = self._read_source_identity()
+            if rejected is not None:
+                return {**public, 'reason': 'whole_shape_first_look_host_identity_unavailable'}
+            deadline = self._native_appearance_deadline('before_whole_shape_first_look')
+            try:
+                with span('host.whole_shape_first_look', kind='host'):
+                    reply = observe(deadline_ns=deadline, expected_source=anchor)
+            except (ValueError, TimeoutError, HostRemoteError) as exc:
+                reason = str(exc)
+                if isinstance(exc, HostRemoteError):
+                    if (exc.error['type'] not in ('ValueError', 'TimeoutError')
+                            or exc.error['mutation_uncertain'] is not False):
+                        raise
+                    reason = exc.error['message']
+                if reason not in _WHOLE_SHAPE_FIRST_LOOK_REFUSALS:
+                    raise
+                self._check_request_budget('after_whole_shape_first_look')
+                self.record_event('whole_shape_first_look_refused', session_id=session_id, reason=reason)
+                return {**public, 'reason': reason}
+            self._check_request_budget('after_whole_shape_first_look')
+            try:
+                return _compact_whole_shape_first_look(captured, reply, anchor, public)
+            except (KeyError, IndexError, TypeError, ValueError, OverflowError):
+                return {**public, 'reason': 'whole_shape_first_look_unproved_reply'}
 
     def _observe_whole_shape(self, session_id, query, *, include_image=False, paired_closeup=False):
         closeup_started = time.perf_counter_ns() if include_image else None
