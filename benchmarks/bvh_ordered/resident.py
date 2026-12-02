@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 import json
+from pathlib import Path
 import statistics
 import subprocess
 import time
@@ -10,7 +11,7 @@ from run_bvh_live_051 import check, equivalent, installed, save
 
 
 @contextmanager
-def client(release, native, folder):
+def client(release, native, folder, *, observe_gc=False):
     folder.mkdir()
     entry, binding = installed(release)
     identity = binding['identity']
@@ -21,7 +22,10 @@ def client(release, native, folder):
                       expected_identity=dict(build_id=identity['build_id'], mode='live', source_kind='installed_distribution'),
                       blender=dict(host=native.host, port=native.port, timeout_s=30.)))
     with (folder / 'stderr.txt').open('wb') as err, (folder / 'wire.jsonl').open('wb') as log:
-        proc = subprocess.Popen([binding['dependency_python'], '-I', '-B', str(entry), 'serve', '--config', str(config)],
+        cmd = [binding['dependency_python'], '-I', '-B']
+        if observe_gc:
+            cmd.extend([str(Path(__file__).with_name('gc_observer.py')), str(folder/'gc.json')])
+        proc = subprocess.Popen([*cmd, str(entry), 'serve', '--config', str(config)],
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
         seq = 0
         with ThreadPoolExecutor(max_workers=1) as reader:
@@ -41,15 +45,15 @@ def client(release, native, folder):
                 check(value.get('id') == seq and 'result' in value, 'stdio response')
                 return value['result'], elapsed
 
-            def nearest(focal):
+            def observe(query):
                 args = dict(session_id='bvh-ordered', include_image=False, response_detail='full',
-                            query=dict(mode='surface_nearest', objects=[dict(name=focal)]))
+                            query=query)
                 result, ns = call('tools/call', dict(name='human_eye_scene_observe', arguments=args))
                 check(not result.get('isError') and [item['type'] for item in result['content']] == ['text'], 'no-image response')
                 answer = json.loads(result['content'][0]['text'])
                 check(answer['binding']['runtime_source_sha256'] == identity['source_sha256']
-                      and answer['result_kind'] == 'surface_nearest' and answer['status'] == 'complete'
-                      and answer['execution_authority'] is False, 'nearest binding')
+                      and answer['result_kind'] == query['mode'] and answer['status'] == 'complete'
+                      and answer['execution_authority'] is False, 'observation binding')
                 return answer, ns
 
             try:
@@ -64,7 +68,7 @@ def client(release, native, folder):
                 log.write(notice)
                 catalog, _ = call('tools/list', {})
                 check(any(t['name'] == 'human_eye_scene_observe' for t in catalog['tools']), 'catalog')
-                yield nearest
+                yield observe
                 call('ping', {})
             finally:
                 proc.stdin.close()
@@ -91,8 +95,42 @@ def display_bits(native_path):
     return flags
 
 
+def gc_window(native, slot, scene, order, arms):
+    """Separate diagnostic series. Observe collections in each service through its normal launcher."""
+    queries = {'nearest':dict(mode='surface_nearest',objects=[dict(name=scene['focal'])]),
+               'scan':dict(mode='surface_scan',threshold_m=.005)}
+    labels = ('nearest_first','nearest_repeat','scan_first','scan_repeat','scan_later')
+    times, all_answers, gc_spans = {}, {}, {}
+    for arm in order:
+        folder = slot/arm
+        answers, durations, intervals = {}, {}, {}
+        with client(arms[arm]['release'],native,folder,observe_gc=True) as observe:
+            for label in labels:
+                start = time.perf_counter_ns()
+                answers[label],durations[label] = observe(queries[label.split('_')[0]])
+                intervals[label] = (start,time.perf_counter_ns())
+        events = json.loads((folder/'gc.json').read_bytes())
+        gc_spans[arm] = {}
+        for label,(start,end) in intervals.items():
+            overlap=[(gen,max(0,min(end,hi)-max(start,lo))) for gen,lo,hi in events if lo<end and hi>start]
+            gc_spans[arm][label] = {str(i):sum(ns for gen,ns in overlap if gen==i) for i in range(3)}
+        save(folder/'answers.json',answers)
+        save(folder/'request_intervals.json',intervals)
+        times[arm], all_answers[arm] = durations, answers
+    for label in labels:
+        a,b = all_answers['base'][label],all_answers['candidate'][label]
+        equivalent(a,b,nearest=label.startswith('nearest'),host_sources=[arms['base']['host'],arms['candidate']['host']])
+        check(a['coverage']==b['coverage'],'exact coverage')
+    return dict(times_ns=times,gc_ns=gc_spans,coverage={k:v['coverage'] for k,v in all_answers['base'].items()})
+
+
 def run_window(native, slot, scene, case, order, arms, wave):
     mode = case['mode']
+    editing = mode in ('edit','scan_edit')
+    nearest = mode not in ('scan_edit','scan_steady')
+    steady = mode in ('steady','scan_steady')
+    query = (dict(mode='surface_nearest', objects=[dict(name=scene['focal'])]) if nearest
+             else dict(mode='surface_scan', threshold_m=.005))
     clients, times, groups = {}, {k: {} for k in order}, {}
     cycles = case.get('cycles', 8)
     with ExitStack() as stack:
@@ -102,14 +140,14 @@ def run_window(native, slot, scene, case, order, arms, wave):
         def group(label, sequence):
             answers = {}
             for k in sequence:
-                answers[k], times[k][label] = clients[k](scene['focal'])
+                answers[k], times[k][label] = clients[k](query)
             for k in order:
-                equivalent(answers['base'], answers[k], nearest=True, host_sources=[arms['base']['host'], arms[k]['host']])
+                equivalent(answers['base'], answers[k], nearest=nearest, host_sources=[arms['base']['host'], arms[k]['host']])
                 check(answers['base']['coverage'] == answers[k]['coverage'], 'exact coverage')
             groups[label] = answers
 
         group('before', order)
-        if mode == 'steady':
+        if steady:
             design = case['arms']
             # Williams order balances position and first-order carryover in four-arm windows.
             pattern = [0, 1, 3, 2] if len(design) == 4 else list(range(len(design)))
@@ -124,13 +162,16 @@ def run_window(native, slot, scene, case, order, arms, wave):
             for k in order:
                 times[k]['steady'] = statistics.median(times[k]['read_' + str(i+1)] for i in range(cycles))
         else:
-            native.qa_advance() if mode == 'edit' else native.advance(1)
+            if editing:
+                native.qa_advance()
+            else:
+                native.advance(1)
             group('after_first', list(reversed(order)))
             group('after_repeat', order)
             for k in order:
                 first = groups['after_first'][k]
                 check(dict(first, trace_id=None) == dict(groups['after_repeat'][k], trace_id=None), 'repeat answer after change')
-                if mode == 'edit':
+                if editing:
                     check(first['binding']['scene_revision'] != groups['before'][k]['binding']['scene_revision'], 'edit revision')
             sequence_log = [order, list(reversed(order)), order]
     audit = {}
@@ -140,9 +181,9 @@ def run_window(native, slot, scene, case, order, arms, wave):
         work = [event['task_work'] for event in events if event['event'] == 'observe']
         hits = [row['result_cache_hit'] for row in work]
         check(len(hits) == len(groups) and not hits[0] and hits[-1], 'first and repeat cache')
-        if mode == 'edit':
+        if editing:
             check(not hits[1], 'invalidated after edit')
-        if mode == 'steady':
+        if steady:
             check(all(hits[1:]) and all(row['kernel_calls'] == 0 for row in work[1:]), 'steady cache')
         audit[k] = dict(cache_hits=hits, kernel_calls=[w['kernel_calls'] for w in work])
     flags = display_bits(native.workspace) if mode == 'display' else []

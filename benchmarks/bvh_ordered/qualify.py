@@ -23,7 +23,8 @@ def stable_work(value):
         # Tokens are scoped to one decoder. The remaining audit values cover
         # every charged count, disposition, dependency hit and cache size.
         return {k: stable_work(v) for k,v in value.items()
-                if k not in ('surface_dependency_key','surface_dependency_objects','display_read_ns')}
+                if k not in ('surface_dependency_key','surface_dependency_objects','display_read_ns',
+                             'estimated_compute_ms_avoided')}
     if isinstance(value, list):
         return [stable_work(v) for v in value]
     return value
@@ -98,10 +99,14 @@ def main():
                   session['asset_sha256']==plan['scenes'][case['scene']]['asset_sha256'],'native close and fixture')
             base,base_work=check_arm(slot/'base',arms['base'])
             results['receipts']+=len(base)
+            def cache_time(work):
+                return [row.get('measurement_cache_after',{}).get('estimated_compute_ms_avoided') for row in work]
+            cache_estimates={'base':cache_time(base_work)}
             for k in result['order']:
                 if k=='base':
                     continue
                 arm,work=check_arm(slot/k,arms[k])
+                cache_estimates[k]=cache_time(work)
                 results['receipts']+=len(arm)
                 check(base.keys()==arm.keys() and stable_work(base_work)==stable_work(work),'work counters '+case['name'])
                 for label,a in base.items():
@@ -113,6 +118,10 @@ def main():
                      spans_ns={k:dict(zip(base,trace_spans(slot/k),strict=True)) for k in result['order']})
             if 'audits' in result:
                 raw.update(audits=result['audits'],display_hide_render=result['display_hide_render'])
+            if mode=='scan_edit':
+                raw['estimated_compute_ms_avoided']=cache_estimates
+            if 'gc_ns' in result:
+                raw['gc_ns']=result['gc_ns']
             rows.append(raw)
             coverage=result['coverage']
             if coverage not in coverages:

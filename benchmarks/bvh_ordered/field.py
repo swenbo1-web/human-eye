@@ -125,7 +125,7 @@ def main():
                 slot.mkdir()
                 with monitored(root,slot) as records:
                     options={}
-                    if mode=='edit':
+                    if mode in ('edit','scan_edit'):
                         patch=slot/'edit.json'
                         save(patch,dict(target_name=scene['focal'],vertices=[dict(index=0,co=[0.03125,0.0625,0.125])]))
                         options['qa_vertex_patch']=patch
@@ -139,6 +139,9 @@ def main():
                     try:
                         if mode in ('fresh','cold'):
                             row=fresh(native,slot,scene,mode,order,arms)
+                        elif mode=='gc':
+                            from bvh_ordered.resident import gc_window
+                            row=gc_window(native,slot,scene,order,arms)
                         else:
                             from bvh_ordered.resident import run_window
                             row=run_window(native,slot,scene,case,order,arms,i)

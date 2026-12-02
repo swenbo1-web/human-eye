@@ -1,0 +1,2376 @@
+{
+  "sources": {
+    "base": "ac9cd49e7c252d718e6c116efaa32b5bca3f2e79d22774847a1fdc96d32f5287",
+    "candidate": "4c0d9233eee7cf1d08aa97d40590f283be1dd24e2c724d0635c4f46f76e42ccb"
+  },
+  "archive_index_sha256": "9c648bef3bdcea8bc1e76f3ee2ccdbad24b9f98b7992a3db0111a84be4a62623",
+  "raw": {
+    "profile.json": "128867b7be32873413a707136a92d7fdc8e7860d3ecb7b056514d3e35b234e0e",
+    "candidate-profile.json": "19c81124eb70920e359bdca632b09ae105d796614d54339ade6453abf7093bca",
+    "base-resume.json": "6f836bc5537b00a151459d40ed7b2f0d625cdbd5c0cbb6c3dd68614d56c1d06c",
+    "candidate-resume.json": "ab85d0ee5d98ca5a6c375b49de6840a9cf2e05fc7f88b2765ae3592969fffb1f"
+  },
+  "cases": {
+    "G60_scan": {
+      "classes": {
+        "zero": {
+          "base": {
+            "pairs": 55,
+            "routes": {
+              "r3": 55
+            },
+            "counts": {
+              "work_units": 275326,
+              "narrow_phase_pairs": 782
+            },
+            "class_ns_by_window": [
+              227743700,
+              224457400,
+              227246700,
+              264314200
+            ],
+            "class_median_ms": 227.4952,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 11.49735,
+                "calls_per_window": [
+                  110,
+                  110,
+                  110,
+                  110
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 40.41295,
+                "calls_per_window": [
+                  110,
+                  110,
+                  110,
+                  110
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 2.87185,
+                "calls_per_window": [
+                  110,
+                  110,
+                  110,
+                  110
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 135.5429,
+                "calls_per_window": [
+                  55,
+                  55,
+                  55,
+                  55
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.14145,
+                "calls_per_window": [
+                  55,
+                  55,
+                  55,
+                  55
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 3.7501,
+                "calls_per_window": [
+                  55,
+                  55,
+                  55,
+                  55
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 5.8935,
+                "calls_per_window": [
+                  3717,
+                  3717,
+                  3717,
+                  3717
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 33.9981,
+                "calls_per_window": [
+                  782,
+                  782,
+                  782,
+                  782
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 60.89605,
+                "calls_per_window": [
+                  782,
+                  782,
+                  782,
+                  782
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 28.14335,
+                "calls_per_window": [
+                  1220,
+                  1220,
+                  1220,
+                  1220
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 7.42805,
+                "calls_per_window": [
+                  7434,
+                  7434,
+                  7434,
+                  7434
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 3.1414,
+                "calls_per_window": [
+                  2478,
+                  2478,
+                  2478,
+                  2478
+                ]
+              }
+            }
+          },
+          "candidate": {
+            "pairs": 55,
+            "routes": {
+              "r3": 55
+            },
+            "counts": {
+              "work_units": 275326,
+              "narrow_phase_pairs": 782
+            },
+            "class_ns_by_window": [
+              171600200,
+              163480500,
+              164105500,
+              167564000
+            ],
+            "class_median_ms": 165.83475,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 10.60425,
+                "calls_per_window": [
+                  110,
+                  110,
+                  110,
+                  110
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 3.43995,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 2.7286,
+                "calls_per_window": [
+                  110,
+                  110,
+                  110,
+                  110
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 129.6883,
+                "calls_per_window": [
+                  55,
+                  55,
+                  55,
+                  55
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.10895,
+                "calls_per_window": [
+                  55,
+                  55,
+                  55,
+                  55
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 3.4937,
+                "calls_per_window": [
+                  55,
+                  55,
+                  55,
+                  55
+                ]
+              },
+              "_translate_bvh": {
+                "median_ms": 1.6789,
+                "calls_per_window": [
+                  92,
+                  92,
+                  92,
+                  92
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 5.0025,
+                "calls_per_window": [
+                  3717,
+                  3717,
+                  3717,
+                  3717
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 27.0745,
+                "calls_per_window": [
+                  782,
+                  782,
+                  782,
+                  782
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 49.38425,
+                "calls_per_window": [
+                  782,
+                  782,
+                  782,
+                  782
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 22.43945,
+                "calls_per_window": [
+                  1220,
+                  1220,
+                  1220,
+                  1220
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 6.10535,
+                "calls_per_window": [
+                  7434,
+                  7434,
+                  7434,
+                  7434
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 2.6038,
+                "calls_per_window": [
+                  2478,
+                  2478,
+                  2478,
+                  2478
+                ]
+              }
+            }
+          }
+        },
+        "positive": {
+          "base": {
+            "pairs": 2,
+            "routes": {
+              "r3": 2
+            },
+            "counts": {
+              "work_units": 11043,
+              "narrow_phase_pairs": 37
+            },
+            "class_ns_by_window": [
+              11457900,
+              11411300,
+              10499200,
+              13838300
+            ],
+            "class_median_ms": 11.4346,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 0.38135,
+                "calls_per_window": [
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 1.5755,
+                "calls_per_window": [
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 0.1143,
+                "calls_per_window": [
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 7.93355,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.00485,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 0.17655,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 0.47055,
+                "calls_per_window": [
+                  333,
+                  333,
+                  333,
+                  333
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 1.4544,
+                "calls_per_window": [
+                  37,
+                  37,
+                  37,
+                  37
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 3.5388,
+                "calls_per_window": [
+                  37,
+                  37,
+                  37,
+                  37
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 1.2099,
+                "calls_per_window": [
+                  52,
+                  52,
+                  52,
+                  52
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 0.55235,
+                "calls_per_window": [
+                  666,
+                  666,
+                  666,
+                  666
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 0.23905,
+                "calls_per_window": [
+                  222,
+                  222,
+                  222,
+                  222
+                ]
+              }
+            }
+          },
+          "candidate": {
+            "pairs": 2,
+            "routes": {
+              "r3": 2
+            },
+            "counts": {
+              "work_units": 11043,
+              "narrow_phase_pairs": 37
+            },
+            "class_ns_by_window": [
+              8997300,
+              8497300,
+              8475200,
+              8965400
+            ],
+            "class_median_ms": 8.73135,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 0.3818,
+                "calls_per_window": [
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 0.3542,
+                "calls_per_window": [
+                  1,
+                  1,
+                  1,
+                  1
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 0.09535,
+                "calls_per_window": [
+                  4,
+                  4,
+                  4,
+                  4
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 7.39845,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.00375,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 0.16745,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              },
+              "_translate_bvh": {
+                "median_ms": 0.0315,
+                "calls_per_window": [
+                  2,
+                  2,
+                  2,
+                  2
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 0.39925,
+                "calls_per_window": [
+                  333,
+                  333,
+                  333,
+                  333
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 1.0985,
+                "calls_per_window": [
+                  37,
+                  37,
+                  37,
+                  37
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 2.85665,
+                "calls_per_window": [
+                  37,
+                  37,
+                  37,
+                  37
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 0.91855,
+                "calls_per_window": [
+                  52,
+                  52,
+                  52,
+                  52
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 0.46345,
+                "calls_per_window": [
+                  666,
+                  666,
+                  666,
+                  666
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 0.1969,
+                "calls_per_window": [
+                  222,
+                  222,
+                  222,
+                  222
+                ]
+              }
+            }
+          }
+        },
+        "nonmatch": {
+          "base": {
+            "pairs": 9,
+            "routes": {
+              "r3": 9
+            },
+            "counts": {
+              "work_units": 81180,
+              "narrow_phase_pairs": 495
+            },
+            "class_ns_by_window": [
+              72819100,
+              89607900,
+              79032000,
+              106095700
+            ],
+            "class_median_ms": 84.31995,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 1.948,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 6.6682,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 0.49825,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 62.51535,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.02485,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 0.7195,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 7.22815,
+                "calls_per_window": [
+                  4455,
+                  4455,
+                  4455,
+                  4455
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 6.43875,
+                "calls_per_window": [
+                  495,
+                  495,
+                  495,
+                  495
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 37.0038,
+                "calls_per_window": [
+                  495,
+                  495,
+                  495,
+                  495
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 5.2011,
+                "calls_per_window": [
+                  220,
+                  220,
+                  220,
+                  220
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 8.35365,
+                "calls_per_window": [
+                  8910,
+                  8910,
+                  8910,
+                  8910
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 3.9684,
+                "calls_per_window": [
+                  2970,
+                  2970,
+                  2970,
+                  2970
+                ]
+              }
+            }
+          },
+          "candidate": {
+            "pairs": 9,
+            "routes": {
+              "r3": 9
+            },
+            "counts": {
+              "work_units": 81180,
+              "narrow_phase_pairs": 495
+            },
+            "class_ns_by_window": [
+              64556100,
+              63118300,
+              62879400,
+              63426900
+            ],
+            "class_median_ms": 63.2726,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 1.6789,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 0.42645,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 57.5487,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.0176,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 0.65025,
+                "calls_per_window": [
+                  9,
+                  9,
+                  9,
+                  9
+                ]
+              },
+              "_translate_bvh": {
+                "median_ms": 0.30215,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 6.15665,
+                "calls_per_window": [
+                  4455,
+                  4455,
+                  4455,
+                  4455
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 5.0516,
+                "calls_per_window": [
+                  495,
+                  495,
+                  495,
+                  495
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 30.8589,
+                "calls_per_window": [
+                  495,
+                  495,
+                  495,
+                  495
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 4.0859,
+                "calls_per_window": [
+                  220,
+                  220,
+                  220,
+                  220
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 7.01085,
+                "calls_per_window": [
+                  8910,
+                  8910,
+                  8910,
+                  8910
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 3.31465,
+                "calls_per_window": [
+                  2970,
+                  2970,
+                  2970,
+                  2970
+                ]
+              }
+            }
+          }
+        }
+      },
+      "window_exact_pair_digests": [
+        {
+          "count": 66,
+          "sha256": "08579f8b941c7449d2fbfa46a9c2fffec436f3b837c82756eccc0c3aa70f824a"
+        },
+        {
+          "count": 66,
+          "sha256": "08579f8b941c7449d2fbfa46a9c2fffec436f3b837c82756eccc0c3aa70f824a"
+        },
+        {
+          "count": 66,
+          "sha256": "08579f8b941c7449d2fbfa46a9c2fffec436f3b837c82756eccc0c3aa70f824a"
+        },
+        {
+          "count": 66,
+          "sha256": "08579f8b941c7449d2fbfa46a9c2fffec436f3b837c82756eccc0c3aa70f824a"
+        }
+      ],
+      "resume": [
+        {
+          "window": 1,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 66,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "f942b92331cee191546f6d1c10953c143ff6143a26512e7e993fcd325ccef6de",
+              "checkpoints_sha256": "3d8c3389a1bab010253755ed03ad42810775e3413bb415c54bb8a0c9e56302f1",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 65,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "e084f3bff8df78728113481432e96e2e201320879895365f8dcc6a43f5c7511f",
+              "checkpoints_sha256": "fe1f9d610c8fe9db730fbb924732c2be6df34f1d5742856af47ecbb2e6fbdfb1",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 18,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 48,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "15d04f0fd8f099152e598f958d900494f2ca3cfae772f45e547f451258f8d283",
+              "checkpoints_sha256": "77898dcc51ed75767acb17490c190243310b07e2eb9e3eea173721e12cbf96be",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 57,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "1344c1e907c61395e61d98710fbbb964b2984e2b392f20905ff932dec826b54b",
+              "checkpoints_sha256": "13ac62230bfdc309956da11a5dd5a7eddd3cc53a2ea1776f21dc7c5040352b06",
+              "new_calls": 48,
+              "continuation_hits": 18
+            }
+          ]
+        },
+        {
+          "window": 2,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 66,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "5736d1496025b58c71a885d01d9bf31df9ef1e1917f0a046acdb1536c26f273b",
+              "checkpoints_sha256": "3d8c3389a1bab010253755ed03ad42810775e3413bb415c54bb8a0c9e56302f1",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 65,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "9ee769917e32fb10597e6ddfc399d59c6eea23fc4e31bbc06da5e3352e194f8a",
+              "checkpoints_sha256": "fe1f9d610c8fe9db730fbb924732c2be6df34f1d5742856af47ecbb2e6fbdfb1",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 18,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 48,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "4725d8c73add08ea3ddef06ba6328018ef33beae0ff4c4e0291c218aefd21c11",
+              "checkpoints_sha256": "77898dcc51ed75767acb17490c190243310b07e2eb9e3eea173721e12cbf96be",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 57,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "70d947aec7042f3c7582b54390f4c2889723e56481dc0f160a61ea9c644ce098",
+              "checkpoints_sha256": "13ac62230bfdc309956da11a5dd5a7eddd3cc53a2ea1776f21dc7c5040352b06",
+              "new_calls": 48,
+              "continuation_hits": 18
+            }
+          ]
+        },
+        {
+          "window": 3,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 66,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "502ca0d3e268ef2caf85d4c3abc9d0d8550b6c6fee5a56514d299f58f07ff6b0",
+              "checkpoints_sha256": "3d8c3389a1bab010253755ed03ad42810775e3413bb415c54bb8a0c9e56302f1",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 65,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "e8e15ad7a59cc95f10d8fa7cadb1364234c7127050bdb0713ea3e0e2c66a393e",
+              "checkpoints_sha256": "fe1f9d610c8fe9db730fbb924732c2be6df34f1d5742856af47ecbb2e6fbdfb1",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 18,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 48,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "4a09acfd45265dcf1c0d04ceb32d58ef3acdb1e81d7d99a1f85bb75296915c4a",
+              "checkpoints_sha256": "77898dcc51ed75767acb17490c190243310b07e2eb9e3eea173721e12cbf96be",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 57,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "629dda721d34c695232d6b19cda7886577aede6a73dc6c082dd737241b5fbcec",
+              "checkpoints_sha256": "13ac62230bfdc309956da11a5dd5a7eddd3cc53a2ea1776f21dc7c5040352b06",
+              "new_calls": 48,
+              "continuation_hits": 18
+            }
+          ]
+        },
+        {
+          "window": 4,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 66,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "8998b3da76ff877e77bbe3bc7f062b4052e464408e0d7714027bf43717e7cf7c",
+              "checkpoints_sha256": "3d8c3389a1bab010253755ed03ad42810775e3413bb415c54bb8a0c9e56302f1",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 65,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "03cd4149c5c2561d4c35b01c2fe159c03901a538ef896cf532efdd3c684ccbe1",
+              "checkpoints_sha256": "fe1f9d610c8fe9db730fbb924732c2be6df34f1d5742856af47ecbb2e6fbdfb1",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 18,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 48,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "5ba5e242f38398cf53520623ccee72ead3df6a16872fb757f110a0870a298fc5",
+              "checkpoints_sha256": "77898dcc51ed75767acb17490c190243310b07e2eb9e3eea173721e12cbf96be",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 12,
+                "total_pairs": 66,
+                "bound_excluded": 0,
+                "measured_match": 57,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "3601179c605c96e0d171e94eaa2324a794431f9cac95d9ae03a8e453a34051f7",
+              "checkpoints_sha256": "13ac62230bfdc309956da11a5dd5a7eddd3cc53a2ea1776f21dc7c5040352b06",
+              "new_calls": 48,
+              "continuation_hits": 18
+            }
+          ]
+        }
+      ]
+    },
+    "Assembly_scan": {
+      "classes": {
+        "positive": {
+          "base": {
+            "pairs": 48,
+            "routes": {
+              "r3": 46,
+              "032": 2
+            },
+            "counts": {
+              "work_units": 192370,
+              "narrow_phase_pairs": 1525
+            },
+            "class_ns_by_window": [
+              218874300,
+              159753900,
+              185026000,
+              173267300
+            ],
+            "class_median_ms": 179.14665,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 8.4052,
+                "calls_per_window": [
+                  92,
+                  92,
+                  92,
+                  92
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 26.15415,
+                "calls_per_window": [
+                  82,
+                  82,
+                  82,
+                  82
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 2.3808,
+                "calls_per_window": [
+                  82,
+                  82,
+                  82,
+                  82
+                ]
+              },
+              "_nearest_linear": {
+                "median_ms": 4.5473,
+                "calls_per_window": [
+                  5,
+                  5,
+                  5,
+                  5
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 116.57565,
+                "calls_per_window": [
+                  41,
+                  41,
+                  41,
+                  41
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.11525,
+                "calls_per_window": [
+                  46,
+                  46,
+                  46,
+                  46
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 2.45095,
+                "calls_per_window": [
+                  46,
+                  46,
+                  46,
+                  46
+                ]
+              }
+            },
+            "narrow": {
+              "_clip_coplanar": {
+                "median_ms": 0.5988,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_edge_edges": {
+                "median_ms": 18.83665,
+                "calls_per_window": [
+                  13725,
+                  13725,
+                  13725,
+                  13725
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 6.342,
+                "calls_per_window": [
+                  1364,
+                  1364,
+                  1364,
+                  1364
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 85.3803,
+                "calls_per_window": [
+                  1364,
+                  1364,
+                  1364,
+                  1364
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 3.89045,
+                "calls_per_window": [
+                  214,
+                  214,
+                  214,
+                  214
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 24.8584,
+                "calls_per_window": [
+                  27450,
+                  27450,
+                  27450,
+                  27450
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 9.9615,
+                "calls_per_window": [
+                  9150,
+                  9150,
+                  9150,
+                  9150
+                ]
+              }
+            }
+          },
+          "candidate": {
+            "pairs": 48,
+            "routes": {
+              "r3": 46,
+              "032": 2
+            },
+            "counts": {
+              "work_units": 192370,
+              "narrow_phase_pairs": 1525
+            },
+            "class_ns_by_window": [
+              163592400,
+              147858000,
+              160003900,
+              143915600
+            ],
+            "class_median_ms": 153.93095,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 8.48615,
+                "calls_per_window": [
+                  92,
+                  92,
+                  92,
+                  92
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 6.0648,
+                "calls_per_window": [
+                  36,
+                  36,
+                  36,
+                  36
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 2.40795,
+                "calls_per_window": [
+                  82,
+                  82,
+                  82,
+                  82
+                ]
+              },
+              "_nearest_linear": {
+                "median_ms": 3.8888,
+                "calls_per_window": [
+                  5,
+                  5,
+                  5,
+                  5
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 115.0602,
+                "calls_per_window": [
+                  41,
+                  41,
+                  41,
+                  41
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.1233,
+                "calls_per_window": [
+                  46,
+                  46,
+                  46,
+                  46
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 2.4649,
+                "calls_per_window": [
+                  46,
+                  46,
+                  46,
+                  46
+                ]
+              },
+              "_translate_bvh": {
+                "median_ms": 1.8406,
+                "calls_per_window": [
+                  42,
+                  42,
+                  42,
+                  42
+                ]
+              }
+            },
+            "narrow": {
+              "_clip_coplanar": {
+                "median_ms": 0.458,
+                "calls_per_window": [
+                  18,
+                  18,
+                  18,
+                  18
+                ]
+              },
+              "_edge_edges": {
+                "median_ms": 16.28205,
+                "calls_per_window": [
+                  13725,
+                  13725,
+                  13725,
+                  13725
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 5.5288,
+                "calls_per_window": [
+                  1364,
+                  1364,
+                  1364,
+                  1364
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 74.19035,
+                "calls_per_window": [
+                  1364,
+                  1364,
+                  1364,
+                  1364
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 3.4006,
+                "calls_per_window": [
+                  214,
+                  214,
+                  214,
+                  214
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 21.40615,
+                "calls_per_window": [
+                  27450,
+                  27450,
+                  27450,
+                  27450
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 8.7347,
+                "calls_per_window": [
+                  9150,
+                  9150,
+                  9150,
+                  9150
+                ]
+              }
+            }
+          }
+        },
+        "nonmatch": {
+          "base": {
+            "pairs": 42,
+            "routes": {
+              "r3": 42
+            },
+            "counts": {
+              "work_units": 85035,
+              "narrow_phase_pairs": 562
+            },
+            "class_ns_by_window": [
+              91889400,
+              74156400,
+              82824600,
+              82512800
+            ],
+            "class_median_ms": 82.6687,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 8.1168,
+                "calls_per_window": [
+                  84,
+                  84,
+                  84,
+                  84
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 25.06035,
+                "calls_per_window": [
+                  72,
+                  72,
+                  72,
+                  72
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 2.2283,
+                "calls_per_window": [
+                  72,
+                  72,
+                  72,
+                  72
+                ]
+              },
+              "_nearest_linear": {
+                "median_ms": 8.20055,
+                "calls_per_window": [
+                  6,
+                  6,
+                  6,
+                  6
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 29.86995,
+                "calls_per_window": [
+                  36,
+                  36,
+                  36,
+                  36
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.1058,
+                "calls_per_window": [
+                  42,
+                  42,
+                  42,
+                  42
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 2.09345,
+                "calls_per_window": [
+                  42,
+                  42,
+                  42,
+                  42
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 6.2121,
+                "calls_per_window": [
+                  5058,
+                  5058,
+                  5058,
+                  5058
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 2.459,
+                "calls_per_window": [
+                  562,
+                  562,
+                  562,
+                  562
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 35.33185,
+                "calls_per_window": [
+                  562,
+                  562,
+                  562,
+                  562
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 1.4771,
+                "calls_per_window": [
+                  68,
+                  68,
+                  68,
+                  68
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 9.1427,
+                "calls_per_window": [
+                  10116,
+                  10116,
+                  10116,
+                  10116
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 4.11965,
+                "calls_per_window": [
+                  3372,
+                  3372,
+                  3372,
+                  3372
+                ]
+              }
+            }
+          },
+          "candidate": {
+            "pairs": 42,
+            "routes": {
+              "r3": 42
+            },
+            "counts": {
+              "work_units": 85035,
+              "narrow_phase_pairs": 562
+            },
+            "class_ns_by_window": [
+              65395700,
+              65981300,
+              83579400,
+              66511400
+            ],
+            "class_median_ms": 66.24635,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 7.91555,
+                "calls_per_window": [
+                  84,
+                  84,
+                  84,
+                  84
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 11.5128,
+                "calls_per_window": [
+                  36,
+                  36,
+                  36,
+                  36
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 2.2676,
+                "calls_per_window": [
+                  72,
+                  72,
+                  72,
+                  72
+                ]
+              },
+              "_nearest_linear": {
+                "median_ms": 7.32275,
+                "calls_per_window": [
+                  6,
+                  6,
+                  6,
+                  6
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 27.7558,
+                "calls_per_window": [
+                  36,
+                  36,
+                  36,
+                  36
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.10125,
+                "calls_per_window": [
+                  42,
+                  42,
+                  42,
+                  42
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 2.05345,
+                "calls_per_window": [
+                  42,
+                  42,
+                  42,
+                  42
+                ]
+              },
+              "_translate_bvh": {
+                "median_ms": 1.1128,
+                "calls_per_window": [
+                  30,
+                  30,
+                  30,
+                  30
+                ]
+              }
+            },
+            "narrow": {
+              "_edge_edges": {
+                "median_ms": 5.3138,
+                "calls_per_window": [
+                  5058,
+                  5058,
+                  5058,
+                  5058
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 2.2188,
+                "calls_per_window": [
+                  562,
+                  562,
+                  562,
+                  562
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 30.2349,
+                "calls_per_window": [
+                  562,
+                  562,
+                  562,
+                  562
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 1.30155,
+                "calls_per_window": [
+                  68,
+                  68,
+                  68,
+                  68
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 7.8031,
+                "calls_per_window": [
+                  10116,
+                  10116,
+                  10116,
+                  10116
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 3.61145,
+                "calls_per_window": [
+                  3372,
+                  3372,
+                  3372,
+                  3372
+                ]
+              }
+            }
+          }
+        },
+        "zero": {
+          "base": {
+            "pairs": 43,
+            "routes": {
+              "r3": 43
+            },
+            "counts": {
+              "work_units": 51330,
+              "narrow_phase_pairs": 510
+            },
+            "class_ns_by_window": [
+              70430800,
+              55165200,
+              64562200,
+              59029100
+            ],
+            "class_median_ms": 61.79565,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 4.2034,
+                "calls_per_window": [
+                  86,
+                  86,
+                  86,
+                  86
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 10.2966,
+                "calls_per_window": [
+                  60,
+                  60,
+                  60,
+                  60
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 1.0912,
+                "calls_per_window": [
+                  60,
+                  60,
+                  60,
+                  60
+                ]
+              },
+              "_nearest_linear": {
+                "median_ms": 5.03475,
+                "calls_per_window": [
+                  13,
+                  13,
+                  13,
+                  13
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 38.9438,
+                "calls_per_window": [
+                  30,
+                  30,
+                  30,
+                  30
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.0965,
+                "calls_per_window": [
+                  43,
+                  43,
+                  43,
+                  43
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 2.2705,
+                "calls_per_window": [
+                  43,
+                  43,
+                  43,
+                  43
+                ]
+              }
+            },
+            "narrow": {
+              "_clip_coplanar": {
+                "median_ms": 2.2097,
+                "calls_per_window": [
+                  27,
+                  27,
+                  27,
+                  27
+                ]
+              },
+              "_edge_edges": {
+                "median_ms": 3.7914,
+                "calls_per_window": [
+                  3051,
+                  3051,
+                  3051,
+                  3051
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 16.5556,
+                "calls_per_window": [
+                  510,
+                  510,
+                  510,
+                  510
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 36.6199,
+                "calls_per_window": [
+                  510,
+                  510,
+                  510,
+                  510
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 11.39575,
+                "calls_per_window": [
+                  560,
+                  560,
+                  560,
+                  560
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 5.47925,
+                "calls_per_window": [
+                  6102,
+                  6102,
+                  6102,
+                  6102
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 2.27755,
+                "calls_per_window": [
+                  2034,
+                  2034,
+                  2034,
+                  2034
+                ]
+              }
+            }
+          },
+          "candidate": {
+            "pairs": 43,
+            "routes": {
+              "r3": 43
+            },
+            "counts": {
+              "work_units": 51330,
+              "narrow_phase_pairs": 510
+            },
+            "class_ns_by_window": [
+              50934300,
+              49509200,
+              59854300,
+              49987700
+            ],
+            "class_median_ms": 50.461,
+            "coarse": {
+              "_build_fast_triangles": {
+                "median_ms": 4.38565,
+                "calls_per_window": [
+                  86,
+                  86,
+                  86,
+                  86
+                ]
+              },
+              "_bvh_from_flat_bounds": {
+                "median_ms": 2.5179,
+                "calls_per_window": [
+                  20,
+                  20,
+                  20,
+                  20
+                ]
+              },
+              "_compile_bvh_node": {
+                "median_ms": 1.1061,
+                "calls_per_window": [
+                  60,
+                  60,
+                  60,
+                  60
+                ]
+              },
+              "_nearest_linear": {
+                "median_ms": 5.5536,
+                "calls_per_window": [
+                  13,
+                  13,
+                  13,
+                  13
+                ]
+              },
+              "_nearest_tree": {
+                "median_ms": 34.31425,
+                "calls_per_window": [
+                  30,
+                  30,
+                  30,
+                  30
+                ]
+              },
+              "_pair_from_mesh_cache": {
+                "median_ms": 0.1052,
+                "calls_per_window": [
+                  43,
+                  43,
+                  43,
+                  43
+                ]
+              },
+              "_publish_points": {
+                "median_ms": 2.31325,
+                "calls_per_window": [
+                  43,
+                  43,
+                  43,
+                  43
+                ]
+              },
+              "_translate_bvh": {
+                "median_ms": 0.8279,
+                "calls_per_window": [
+                  37,
+                  37,
+                  37,
+                  37
+                ]
+              }
+            },
+            "narrow": {
+              "_clip_coplanar": {
+                "median_ms": 1.98145,
+                "calls_per_window": [
+                  27,
+                  27,
+                  27,
+                  27
+                ]
+              },
+              "_edge_edges": {
+                "median_ms": 3.44415,
+                "calls_per_window": [
+                  3051,
+                  3051,
+                  3051,
+                  3051
+                ]
+              },
+              "_intersection_with_planes": {
+                "median_ms": 14.33665,
+                "calls_per_window": [
+                  510,
+                  510,
+                  510,
+                  510
+                ]
+              },
+              "_nearest_pair": {
+                "median_ms": 32.54515,
+                "calls_per_window": [
+                  510,
+                  510,
+                  510,
+                  510
+                ]
+              },
+              "_plane_slice": {
+                "median_ms": 9.68225,
+                "calls_per_window": [
+                  560,
+                  560,
+                  560,
+                  560
+                ]
+              },
+              "_point_edges": {
+                "median_ms": 4.95775,
+                "calls_per_window": [
+                  6102,
+                  6102,
+                  6102,
+                  6102
+                ]
+              },
+              "_point_faces": {
+                "median_ms": 2.0623,
+                "calls_per_window": [
+                  2034,
+                  2034,
+                  2034,
+                  2034
+                ]
+              }
+            }
+          }
+        }
+      },
+      "window_exact_pair_digests": [
+        {
+          "count": 133,
+          "sha256": "e08d35ff8e85dc31fe5f16daea1f7fac612f8e8b001461b72089c5a3d429c843"
+        },
+        {
+          "count": 133,
+          "sha256": "e08d35ff8e85dc31fe5f16daea1f7fac612f8e8b001461b72089c5a3d429c843"
+        },
+        {
+          "count": 133,
+          "sha256": "e08d35ff8e85dc31fe5f16daea1f7fac612f8e8b001461b72089c5a3d429c843"
+        },
+        {
+          "count": 133,
+          "sha256": "e08d35ff8e85dc31fe5f16daea1f7fac612f8e8b001461b72089c5a3d429c843"
+        }
+      ],
+      "resume": [
+        {
+          "window": 1,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 133,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "a8c4653007099204eeb79009fee54905fe7b3b488eee7beb57457eaa1627d02a",
+              "checkpoints_sha256": "ff3a1bfd7d6cf05c0fab4b2de760c3f8ecd665d1fef491ebf0ae159903890fd6",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 132,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "3b5a8f788f2f4d6e1315bfeca33bc84531264747c796b6e12dd65ee643f94259",
+              "checkpoints_sha256": "1f63f239021baaf1c2141c06d8f5965ce6eeec62c3fa460e5fa6f690a690883b",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 9,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 115,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "e6e03cdd72d85d0c6ce5ab5c505f9755e3c8f21a5eb516dfe740f71520a7b8b7",
+              "checkpoints_sha256": "be25937bbc0c1e973a49cc79a6c5e78b244d809d541ef35acad3073a37d55bd2",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 91,
+                "measured_nonmatch": 42,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "b119e67d042a203550dbb8047a3bd684ee77a15468ed5c9f0294d10189e646bd",
+              "checkpoints_sha256": "c7cdf46c0015507ba2d95a148dd474421ad865e6b9221308de5ece37c25ad4a7",
+              "new_calls": 115,
+              "continuation_hits": 18
+            }
+          ]
+        },
+        {
+          "window": 2,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 133,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "3ba30bc334f66013eb40e2099c3d7c09384e69704047cd26dbccfaf414c6da8e",
+              "checkpoints_sha256": "ff3a1bfd7d6cf05c0fab4b2de760c3f8ecd665d1fef491ebf0ae159903890fd6",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 132,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "b086e60baa73477a7c1249cc22a5e0332cfc310a2373d1052f7fa2bd06258c08",
+              "checkpoints_sha256": "1f63f239021baaf1c2141c06d8f5965ce6eeec62c3fa460e5fa6f690a690883b",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 9,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 115,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "954fc82491bf29d42b9d1ab7702fd926e0b50a090a745c4d3be6f2f1c341b9b4",
+              "checkpoints_sha256": "be25937bbc0c1e973a49cc79a6c5e78b244d809d541ef35acad3073a37d55bd2",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 91,
+                "measured_nonmatch": 42,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "e7c2912d4a9f44be2b0a7e077239f91c88e26554023f815500b5cf9b510815ba",
+              "checkpoints_sha256": "c7cdf46c0015507ba2d95a148dd474421ad865e6b9221308de5ece37c25ad4a7",
+              "new_calls": 115,
+              "continuation_hits": 18
+            }
+          ]
+        },
+        {
+          "window": 3,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 133,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "c4dd1f50347ecc90e0eef1d374ecc0e0d728acbcee1571af1108c3313df698b9",
+              "checkpoints_sha256": "ff3a1bfd7d6cf05c0fab4b2de760c3f8ecd665d1fef491ebf0ae159903890fd6",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 132,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "8710994ca6780da2e25aecfce867c8ee0ab17b50285fcd78d616d196e440f8fd",
+              "checkpoints_sha256": "1f63f239021baaf1c2141c06d8f5965ce6eeec62c3fa460e5fa6f690a690883b",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 9,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 115,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "efd44965ccb6a7574f9b6012ca5fd3dee8212d5df156096e058376100d500d90",
+              "checkpoints_sha256": "be25937bbc0c1e973a49cc79a6c5e78b244d809d541ef35acad3073a37d55bd2",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 91,
+                "measured_nonmatch": 42,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "676efdc697354506154b59860bd4a153f937a423ff63cd37eb5e70e162ce71f8",
+              "checkpoints_sha256": "c7cdf46c0015507ba2d95a148dd474421ad865e6b9221308de5ece37c25ad4a7",
+              "new_calls": 115,
+              "continuation_hits": 18
+            }
+          ]
+        },
+        {
+          "window": 4,
+          "continuation": [
+            {
+              "limit": 0,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 0,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 133,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "ecd7a993a312727e35fa3dd5925a028d668017b42573b3f13895d8e40a341d46",
+              "checkpoints_sha256": "ff3a1bfd7d6cf05c0fab4b2de760c3f8ecd665d1fef491ebf0ae159903890fd6",
+              "new_calls": 0,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 1,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 1,
+                "measured_nonmatch": 0,
+                "unknown": 0,
+                "deferred": 132,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "8d09a8ce7e57b89065162458d8e2afc068120ca5f11c3704b76bd01f182fc3e8",
+              "checkpoints_sha256": "1f63f239021baaf1c2141c06d8f5965ce6eeec62c3fa460e5fa6f690a690883b",
+              "new_calls": 1,
+              "continuation_hits": 0
+            },
+            {
+              "limit": 17,
+              "status": "partial",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 9,
+                "measured_nonmatch": 9,
+                "unknown": 0,
+                "deferred": 115,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "6e5bc2e91561d7d06671fc590581644b0c77fe9349b26c675052fb3596419887",
+              "checkpoints_sha256": "be25937bbc0c1e973a49cc79a6c5e78b244d809d541ef35acad3073a37d55bd2",
+              "new_calls": 17,
+              "continuation_hits": 1
+            },
+            {
+              "limit": 512,
+              "status": "complete",
+              "coverage": {
+                "objects": 24,
+                "total_pairs": 276,
+                "bound_excluded": 143,
+                "measured_match": 91,
+                "measured_nonmatch": 42,
+                "unknown": 0,
+                "deferred": 0,
+                "catalog_scope_confirmed": true
+              },
+              "result_sha256": "b4a042bff47bd896ca658bc072125d8f4e62b07a86061b8ed368b0a704e7ae6d",
+              "checkpoints_sha256": "c7cdf46c0015507ba2d95a148dd474421ad865e6b9221308de5ece37c25ad4a7",
+              "new_calls": 115,
+              "continuation_hits": 18
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1151,37 +1151,23 @@ class _ScanTreeCache:
         if not 8 <= len(bounds) <= 256:
             return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
         x, y, z = bounds[0][:3]
-        # Choose a bucket cheaply, then prove translation for every face. A
-        # bucket collision falls back to the regular build with its own ledger.
-        tail = bounds[-1]
-        key = (len(bounds), bounds[0][3]-x, bounds[0][4]-y, bounds[0][5]-z,
-               tail[0]-x, tail[1]-y, tail[2]-z, tail[3]-x, tail[4]-y, tail[5]-z)
+        key = tuple((row[0]-x, row[1]-y, row[2]-z, row[3]-x, row[4]-y, row[5]-z) for row in bounds)
         cached = self.entries.get(key)
         if cached is not None:
-            previous, root, events = cached
-            ox, oy, oz = previous[0][:3]
-            dx, dy, dz = x-ox, y-oy, z-oz
-            if dx or dy or dz:
-                equal = all(b[0]==a[0]+dx and b[1]==a[1]+dy and b[2]==a[2]+dz
-                            and b[3]==a[3]+dx and b[4]==a[4]+dy and b[5]==a[5]+dz
-                            for a,b in zip(previous,bounds))
-            else:
-                equal = bounds == previous
-            if not equal:
-                return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
+            (ox, oy, oz), root, events = cached
             for amount, stage in events:
                 if amount is None:
                     budget.checkpoint(stage)
                 else:
                     budget.consume(amount, stage)
-            if not (dx or dy or dz):
+            if (x, y, z) == (ox, oy, oz):
                 return root
-            return _translate_bvh(root, 0, dx, dy, dz)
+            return _translate_bvh(root, 0, x-ox, y-oy, z-oz)
         if self.retained_faces + len(bounds) > 2048:
             return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
         ledger = _ScanBuildLedger(budget)
         root = _bvh_from_flat_bounds(bounds, ledger, leaf_size=2)
-        self.entries[key] = (bounds, root, ledger.events)
+        self.entries[key] = ((x, y, z), root, ledger.events)
         self.retained_faces += len(bounds)
         return root
 
