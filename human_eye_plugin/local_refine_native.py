@@ -1282,6 +1282,27 @@ def periphery(spec, scope, obj):
         require(restored, "local_refine_regional_rollback_identity_failed")
         if not isinstance(exc, RefineRefused):
             raise
+        if str(exc) == "local_refine_transition_actual_write_visibility_unverified":
+            reason = str(exc)
+            center = dict(detail["center"])
+            actual_center = center.pop("actual_mm")
+            proposal = {key: value for key, value in detail.items() if key != "visibility_before"}
+            proposal["center"] = center
+            return {**identity, "status": "no_repair", "reason": reason,
+                    "selected_draft_restored_exactly": True,
+                    "shape_key_coordinate_sha256": scope["write_digest"],
+                    "transition": {"status": "unchanged", "reason": reason, "preview_ref": scope["active"],
+                                   "evaluated_geometry_sha256": live.geometry(), "writable_vertices": []},
+                    "rejected_trial_ref": draft,
+                    "rejected_trial": {"preview_ref": draft, "disposition": "rejected_and_rolled_back",
+                                       "is_current": False, "transiently_written": True, "reason": reason,
+                                       "evaluated_geometry_sha256": after.geometry(),
+                                       "proposal_before_write": proposal,
+                                       "transient_readback": {"center_actual_mm": actual_center,
+                                                              "basis": "native_displacement_projection"},
+                                       "transition_coordinate_checks": effects,
+                                       "visibility_before": observed["before"].work(),
+                                       "visibility_after": observed["after"].work()}}
         return {"status": "no_repair", "reason": str(exc), **identity,
                 "selected_draft_restored_exactly": True,
                 **({"transition_coordinate_checks": effects, "rejected_trial_ref": draft}
