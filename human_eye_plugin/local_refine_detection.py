@@ -72,8 +72,69 @@ def fixed_position_normal_effects(before, after):
             "representative_adjacent_face": representative}
 
 
+def _witness_identity(mesh, witness, triangle, barycentric):
+    """Check the exact evaluated source point described by a native ray receipt."""
+    return (type(witness) is dict and type(triangle) is int and 0 <= triangle < len(mesh.faces)
+            and witness.get("source_triangle") == triangle
+            and witness.get("source_polygon") == int(mesh.polygons[triangle])
+            and witness.get("source_vertices") == mesh.faces[triangle].tolist()
+            and witness.get("barycentric") == list(barycentric))
+
+
+def _point_evidence(mesh, comparable, visibility):
+    qualified = np.zeros(len(comparable), dtype=bool)
+    receipts = {}
+    ids = np.flatnonzero(comparable)
+    if visibility is None or not len(ids):
+        return qualified, receipts
+    emitted, witnesses = visibility(ids)
+    emitted = np.asarray(emitted)
+    if emitted.shape != ids.shape or emitted.dtype != np.dtype(bool) or type(witnesses) is not dict:
+        raise ValueError("local_refine_exact_point_evidence_invalid")
+    for index, visible in zip(ids, emitted, strict=True):
+        witness = witnesses.get(int(index))
+        triangle = witness.get("source_triangle") if type(witness) is dict else None
+        if visible and type(triangle) is int and 0 <= triangle < len(mesh.faces):
+            exact_barycentric = (mesh.faces[triangle] == index).astype(float)
+            if (exact_barycentric.sum() == 1.0
+                    and _witness_identity(mesh, witness, triangle, exact_barycentric)):
+                qualified[index] = True
+                receipts[int(index)] = witness
+                continue
+        reason = witness.get("reason") if type(witness) is dict else None
+        receipts[int(index)] = {"reason": ("exact_native_point_identity_unverified" if visible else
+                                           reason or "occluded_or_native_face_unwitnessed")}
+    return qualified, receipts
+
+
+def _endpoint_reason(index, comparable, qualified, receipts, visibility):
+    if not comparable[index]:
+        return "no_verified_corresponding_reference_in_scope"
+    if visibility is None:
+        return "exact_endpoint_visibility_unavailable"
+    if qualified[index]:
+        return "native_same_layer_visible"
+    return receipts[index]["reason"]
+
+
+def _center_evidence(mesh, proof, measured, in_scope, witness):
+    depth = measured.get("target_depth_mm")
+    if not in_scope[proof["source_vertices"]].all():
+        return None, None, "registered_center_outside_requested_region"
+    if depth is None or measured["status"] != "measured":
+        return None, None, measured.get("reason", "no_verified_corresponding_reference_in_scope")
+    if witness is None:
+        return None, None, "exact_endpoint_visibility_unavailable"
+    if (_witness_identity(mesh, witness, proof["source_triangle"], proof["barycentric"])
+            and witness.get("visible") is not False and witness.get("status") != "unknown"):
+        return depth, witness, "native_same_layer_visible"
+    reason = witness.get("reason") if type(witness) is dict else None
+    return None, None, reason or "exact_registered_center_visibility_unverified"
+
+
 def report(config, proof, scope, obj, live, baseline, inspection, authorized, writable_support, *,
-           visibility, image_rows, image_points, detail, archive=False):
+           visibility, image_rows, image_points, detail, archive=False,
+           baseline_visibility=None, center_visibility=None, baseline_center_visibility=None):
     """Use observed geometry and retained source identity; never use forecast positions."""
     began = perf_counter_ns()
     digest = live.geometry()
@@ -121,34 +182,46 @@ def report(config, proof, scope, obj, live, baseline, inspection, authorized, wr
               "images": [{k: row[k] for k in ("role", "sha256", "width", "height")}
                          for row in image_rows],
               "image_evidence_status": ("draft_images_available" if image_rows else "draft_images_not_yet_captured"),
-              "scope_note": "Residuals describe only visible comparable points within the requested native region."}
+              "scope_note": ("Residuals describe only exact visible comparable points in the requested region. "
+                             "Each endpoint is independently witnessed. Motion separately compares native coordinates.")}
     nominal = np.zeros(vertices, dtype=bool)
     known = np.zeros(vertices, dtype=bool)
     signed = np.zeros(vertices, dtype=np.float64)
     signed_before = np.zeros(vertices, dtype=np.float64)
     known_before = np.zeros(vertices, dtype=bool)
+    nominal_before = np.zeros(vertices, dtype=bool)
     if before_samples is not None and before_measured["status"] == "measured":
-        _, known_before, signed_before, _ = before_samples
+        nominal_before, known_before, signed_before, _ = before_samples
     if samples is not None and measured["status"] == "measured":
         nominal, known, signed, direction = samples
         result["reference"] = measured["reference"]
-    else:
-        result.update(status="target_depth_unknown", reason=measured.get("reason", "no_comparable_reference_points"))
+    elif before_samples is not None and before_measured["status"] == "measured":
+        result["reference"] = before_measured["reference"]
+    result["endpoint_correspondence"] = {
+        state: {key: receipt[key] for key in ("status", "reason") if key in receipt}
+        for state, receipt in (("current", measured), ("before", before_measured))}
 
     comparable = in_scope & nominal & known
-    visible = np.zeros(vertices, dtype=bool)
-    ids = np.flatnonzero(comparable)
-    visible[ids], witnesses = visibility(ids)
-    qualified = comparable & visible
+    comparable_before = in_scope & nominal_before & known_before
+    qualified, witnesses = _point_evidence(live, comparable, visibility)
+    qualified_before, witnesses_before = _point_evidence(baseline, comparable_before, baseline_visibility)
+    both = qualified & qualified_before
     result["inspection_counts"].update(qualified=int(qualified.sum()), unknown=int((in_scope & ~qualified).sum()),
         no_comparable_reference=int((in_scope & ~comparable).sum()),
-        occluded_or_visibility_unresolved=int((comparable & ~visible).sum()))
+        occluded_or_visibility_unresolved=int((comparable & ~qualified).sum()),
+        before_qualified=int(qualified_before.sum()), before_unknown=int((in_scope & ~qualified_before).sum()),
+        before_no_comparable_reference=int((in_scope & ~comparable_before).sum()),
+        before_occluded_or_visibility_unresolved=int((comparable_before & ~qualified_before).sum()),
+        both_qualified=int(both.sum()), current_only=int((qualified & ~qualified_before).sum()),
+        before_only=int((qualified_before & ~qualified).sum()),
+        neither_qualified=int((in_scope & ~(qualified | qualified_before)).sum()))
 
     # Measurements in the uncertainty band may be on either side of the true
     # tolerance. Neither a move recommendation nor a healthy classification
     # follows from this case.
-    tolerance = measured.get("tolerance_mm", 0.)
-    upper = measured.get("classification_threshold_mm", tolerance)
+    thresholds = measured if "tolerance_mm" in measured else before_measured
+    tolerance = thresholds.get("tolerance_mm", 0.)
+    upper = thresholds.get("classification_threshold_mm", tolerance)
     lower = max(0., 2 * tolerance - upper)
     remaining = qualified & (signed > upper)
     over = qualified & (signed < -upper)
@@ -159,46 +232,55 @@ def report(config, proof, scope, obj, live, baseline, inspection, authorized, wr
                "borderline": marginal, "unknown": uncertain}
     result["residual_counts"] = {name: int(m.sum()) for name, m in classes.items()}
     result["residual_counts"]["qualified_changed"] = int((qualified & moved).sum())
-    result["residual_counts"]["confirmed_deficit_on_authorized_support"] = int((remaining & support).sum())
-    improvement = qualified & known_before & (np.abs(signed_before) - np.abs(signed) > 2 * (upper - tolerance))
+    result["residual_counts"]["confirmed_deficit_on_authorized_support"] = int((remaining & support & both).sum())
+    result["residual_counts"]["changed_with_both_witnesses"] = int((moved & both).sum())
+    improvement = both & (np.abs(signed_before) - np.abs(signed) > 2 * (upper - tolerance))
     result["residual_counts"]["confirmed_improved"] = int(improvement.sum())
-    result["residual_counts"]["unknown_in_baseline_or_preview"] = int((in_scope & (~qualified | ~known_before)).sum())
+    result["residual_counts"]["unknown_in_baseline_or_preview"] = int((in_scope & ~both).sum())
     result["thresholds_mm"] = {"tolerance": tolerance, "confirmed_outside": upper, "confirmed_within": lower}
     # It is legal to read a locked center. It must not silently become a
     # writable point or be reported from a nonvisible source.
     points = proof["source_vertices"]
-    anchor_qualified = all(in_scope[point] and visible[point] for point in points)
-    before_depth = before_measured.get("target_depth_mm")
-    after_depth = measured.get("target_depth_mm")
-    old_center = before_depth if anchor_qualified and all(known_before[point] for point in points) else None
-    new_center = after_depth if anchor_qualified else None
+    new_center, center_receipt, center_reason = _center_evidence(live, proof, measured, in_scope, center_visibility)
+    old_center, old_center_receipt, old_center_reason = _center_evidence(
+        baseline, proof, before_measured, in_scope, baseline_center_visibility)
+    center_comparable = new_center is not None and old_center is not None
     result["center"] = {"target_depth_mm": new_center, "before_target_depth_mm": old_center,
-        "change_mm": new_center-old_center if new_center is not None and old_center is not None else None,
-        "classification": "qualified_measurement" if anchor_qualified and measured.get("target_depth_mm") is not None
-        else "unknown", "editable_in_this_review": False,
-        "new_axial_change_mm": float(np.asarray(proof["barycentric"]) @ axial[points]) if anchor_qualified else None,
+        "change_mm": new_center-old_center if center_comparable else None,
+        "classification": "qualified_measurement" if new_center is not None else "unknown",
+        "before_classification": "qualified_measurement" if old_center is not None else "unknown",
+        "evidence_reason": center_reason, "before_evidence_reason": old_center_reason,
+        "source_face_witness": center_receipt, "before_source_face_witness": old_center_receipt,
+        "editable_in_this_review": False,
+        "new_axial_change_mm": float(np.asarray(proof["barycentric"]) @ axial[points]) if center_comparable else None,
         "source": {"source_triangle": proof["source_triangle"], "source_vertices": points,
                    "barycentric": proof["barycentric"]}}
+    if not (qualified.any() or qualified_before.any() or new_center is not None or old_center is not None):
+        result.update(status="target_depth_unknown",
+                      reason=measured.get("reason", "no_exact_measurement_evidence_in_requested_region"))
 
     def row(index):
         kind = next(name for name, selected in classes.items() if selected[index])
-        witness = witnesses.get(int(index))
+        witness = witnesses[int(index)] if qualified[index] else None
+        old_witness = witnesses_before[int(index)] if qualified_before[index] else None
         return {"source_vertex": int(index), "source_face_witness": witness,
+                "before_source_face_witness": old_witness,
                 "new_displacement_mm": float(movement[index]), "new_axial_change_mm": float(axial[index]),
                 "signed_residual_mm": float(signed[index]) if qualified[index] else None,
-                "before_signed_residual_mm": float(signed_before[index]) if qualified[index] and known_before[index] else None,
+                "before_signed_residual_mm": float(signed_before[index]) if qualified_before[index] else None,
                 "residual_change_mm": float(signed[index] - signed_before[index])
-                if qualified[index] and known_before[index] else None,
+                if both[index] else None,
                 "classification": kind,
-                "within_authorized_write_support": bool(support[index]) and not archive,
-                "evidence_reason": ("native_same_layer_visible" if qualified[index] else
-                                    "occluded_or_native_face_unwitnessed" if comparable[index] else
-                                    "no_verified_corresponding_reference_in_scope"),
+                "within_authorized_write_support": bool(support[index] and both[index]) and not archive,
+                "evidence_reason": _endpoint_reason(index, comparable, qualified, witnesses, visibility),
+                "before_evidence_reason": _endpoint_reason(
+                    index, comparable_before, qualified_before, witnesses_before, baseline_visibility),
                 "image_points": image_points(witness, image_rows) if witness is not None else []}
 
     representatives = []
     for selected, ranking in ((qualified & moved, movement), (remaining, signed), (over, -signed),
-                              (clear & ~moved, movement), (marginal, np.abs(signed)), (uncertain, movement)):
+                              (clear & ~moved, movement), (marginal, np.abs(signed)), (uncertain, movement),
+                              (qualified_before & ~qualified, movement), (qualified & ~qualified_before, movement)):
         indices = np.flatnonzero(selected)
         if len(indices):
             index = int(indices[np.argmax(ranking[indices])])

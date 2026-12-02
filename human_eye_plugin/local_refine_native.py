@@ -7,6 +7,7 @@ scope. This worker rechecks the native source before any write.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from fractions import Fraction
 from hashlib import file_digest, sha256
 from heapq import heappop, heappush
 from math import inf, nextafter
@@ -823,6 +824,237 @@ def regional_visibility(spec, scope, obj, mesh, ids, *, with_witness=False):
     return (visible, witnesses) if with_witness else visible
 
 
+def closed_ray_triangle(triangle, point, direction, start, stop):
+    """Exact intersection of the finite registered ray with a closed triangle."""
+    exact = contact.exact
+    normal = exact.normal(triangle)
+    if not any(normal):
+        raise ValueError("degenerate_native_triangle")
+    a = triangle[0]
+    slope = exact.dot(normal, direction)
+    offset = exact.dot(normal, exact.sub(a, point))
+    if slope:
+        distance = offset / slope
+        if not start <= distance <= stop:
+            return None
+        start = stop = distance
+    elif offset:
+        return None
+    # The three closed halfspaces also handle rays in the triangle plane.
+    for a, b in zip(triangle, (*triangle[1:], triangle[0]), strict=True):
+        edge = exact.sub(b, a)
+        intercept = exact.dot(normal, exact.cross(edge, exact.sub(point, a)))
+        slope = exact.dot(normal, exact.cross(edge, direction))
+        if slope > 0:
+            start = max(start, -intercept / slope)
+        elif slope < 0:
+            stop = min(stop, -intercept / slope)
+        elif intercept < 0:
+            return None
+        if start > stop:
+            return None
+    return (start, stop, normal)
+
+
+class TransitionPointVisibility:
+    """Qualify the exact native sample against the current evaluated foremost layer."""
+
+    MAX_PER_RAY = 256
+    MAX_EXACT_TESTS = 32768
+
+    def __init__(self, spec, scope, obj, mesh, snapshot):
+        begun = perf_counter_ns()
+        self.spec = spec
+        self.proof = spec["registration"]
+        self.metres = scope["metres"]
+        self.subject = ("object", obj.name_full)
+        self.mesh = mesh
+        self.points_cache = {}
+        self.center_cache = None
+        self.rays = self.exact_tests = self.query_wall_ns = 0
+        self.issues = []
+        self.meshes = snapshot.get("meshes", {})
+        self.world = contact._World(self.meshes)
+        self.subject_native = self.meshes.get(self.subject)
+        self.surfaces = []
+        proof_ray = self.proof.get("visibility_ray")
+        if not proof_ray:
+            self.issues.append("registered_visibility_ray_missing")
+        elif snapshot.get("local_refine_capture_unknown"):
+            self.issues.append("evaluated_scene_capture_unavailable")
+        elif snapshot.get("issues"):
+            self.issues.extend(str(row["reason"]) for row in snapshot["issues"])
+        elif self.subject_native is None or not (
+                np.array_equal(self.subject_native["points"], mesh.points)
+                and np.array_equal(self.subject_native["matrix"], mesh.matrix)
+                and np.array_equal(self.subject_native["triangles"], mesh.faces)
+                and np.array_equal(self.subject_native["loops"], mesh.loops)
+                and np.array_equal(self.subject_native["polygons"], mesh.polygons)):
+            self.issues.append("native_subject_identity_unverified")
+        if not self.issues:
+            self.direction = unit(proof_ray["direction_world"])
+            self.ray_vector = tuple(map(Fraction, self.direction))
+            self.reach = Fraction(float(proof_ray["max_distance_world"]))
+            self.epsilon = Fraction(POSITION_TOLERANCE_M / self.metres)
+            self.axis = int(np.argmax(np.abs(self.direction)))
+            self.cross_axes = [axis for axis in range(3) if axis != self.axis]
+            self.ratios = [self.ray_vector[axis] / self.ray_vector[self.axis] for axis in self.cross_axes]
+            if self.reach <= 0:
+                self.issues.append("registered_visibility_range_invalid")
+            else:
+                for identity, surface in self.meshes.items():
+                    guard_deadline(spec)
+                    low, high = surface["lower"], surface["upper"]
+                    # The source AABBs already round outwards from the exact
+                    # affine map. Round the projected endpoints outwards too.
+                    anchor_low, anchor_high = low[:, self.axis], high[:, self.axis]
+                    columns = []
+                    for axis, ratio in zip(self.cross_axes, self.ratios, strict=True):
+                        centre = float(ratio)
+                        if not ratio:
+                            columns.append((low[:, axis], high[:, axis]))
+                            continue
+                        products = np.array([edge * coeff for edge in (anchor_low, anchor_high)
+                                             for coeff in (nextafter(centre, -inf), nextafter(centre, inf))])
+                        bottom = np.nextafter(products.min(axis=0), -np.inf)
+                        top = np.nextafter(products.max(axis=0), np.inf)
+                        columns.append((np.nextafter(low[:, axis] - top, -np.inf),
+                                        np.nextafter(high[:, axis] - bottom, np.inf)))
+                    self.surfaces.append((identity, columns, anchor_low, anchor_high))
+        self.prepare_wall_ns = perf_counter_ns() - begun
+        self.capture_wall_ns = int(snapshot.get("wall_ns", 0))
+
+    def _incident(self, vertices):
+        rows = np.flatnonzero(np.logical_and.reduce([np.any(self.mesh.faces == vertex, axis=1)
+                                                     for vertex in vertices]))
+        if len(vertices) == 2 and len(rows) > 2:
+            raise ValueError("ambiguous_nonmanifold_source_edge")
+        if len(vertices) != 1 or len(rows) < 2:
+            return rows
+        # Adjacent faces of a valid vertex share actual source edges. A
+        # second disconnected fan at the same vertex cannot establish a layer.
+        remaining = {int(row): set(self.mesh.faces[row]) - {vertices[0]} for row in rows}
+        fan = [remaining.pop(int(rows[0]))]
+        for face in fan:
+            for row in [row for row, sides in remaining.items() if face & sides]:
+                fan.append(remaining.pop(row))
+        if remaining:
+            raise ValueError("ambiguous_disconnected_vertex_fans")
+        return rows
+
+    def _record(self, identity, row, distance):
+        return {**contact._key(identity, self.meshes[identity], row),
+                "signed_depth_from_target_mm": float(distance) * self.metres * 1000}
+
+    def _query(self, face, barycentric, active_vertices, *, registered_center=False):
+        if self.issues:
+            return {"reason": "evaluated_foremost_scene_unqualified", "scene_issues": self.issues[:8]}
+        begun = perf_counter_ns()
+        self.rays += 1
+        try:
+            incident = set(map(int, self._incident(active_vertices)))
+            triangle = self.world.triangle(self.subject, face)
+            direction, epsilon = self.ray_vector, self.epsilon
+            bary = tuple(map(Fraction, barycentric))
+            exact_weight = sum(bary)
+            point = tuple(sum(bary[i] * triangle[i][axis] for i in range(3)) / exact_weight for axis in range(3))
+            interval = tuple(sorted((point[self.axis] - self.reach * direction[self.axis],
+                                     point[self.axis] + epsilon * direction[self.axis])))
+            depth_low = nextafter(float(interval[0]), -inf)
+            depth_high = nextafter(float(interval[1]), inf)
+            projected = [float(point[axis] - ratio * point[self.axis])
+                         for axis, ratio in zip(self.cross_axes, self.ratios, strict=True)]
+            foremost, same_layer, competing = None, [], []
+            count = 0
+            for identity, columns, lower_depth, upper_depth in self.surfaces:
+                guard_deadline(self.spec)
+                eligible = (lower_depth <= depth_high) & (upper_depth >= depth_low)
+                for location, (low, high) in zip(projected, columns, strict=True):
+                    eligible &= (low <= nextafter(location, inf)) & (high >= nextafter(location, -inf))
+                candidates = np.flatnonzero(eligible)
+                count += len(candidates)
+                if count > self.MAX_PER_RAY or self.exact_tests + len(candidates) > self.MAX_EXACT_TESTS:
+                    return {"reason": "foremost_native_ray_work_limit", "tested_candidates": int(count)}
+                for row in candidates:
+                    self.exact_tests += 1
+                    tri = self.world.triangle(identity, row)
+                    hit = closed_ray_triangle(tri, point, direction, -self.reach, epsilon)
+                    if hit is None:
+                        continue
+                    distance, end, normal = hit
+                    if foremost is None or distance < foremost[2]:
+                        foremost = identity, row, distance
+                    if (identity == self.subject and int(row) in incident and distance == end == 0
+                            and (len(active_vertices) < 3 or face == row)):
+                        norm = np.asarray(normal, dtype=np.float64)
+                        outward = unit(self.proof["view_direction_outward"])
+                        if norm @ outward >= .25 * np.linalg.norm(norm) and norm @ -self.direction > 0:
+                            same_layer.append(int(row))
+                    else:
+                        competing.append((identity, row, distance))
+            target = [float(value) for value in point]
+            if foremost is not None and foremost[2] < -epsilon:
+                return {"reason": "foreground_native_surface", "target_world": target,
+                        "foremost": self._record(*foremost)}
+            if competing:
+                earliest = min(competing, key=lambda hit: hit[2])
+                return {"reason": "foremost_native_depth_ambiguous", "target_world": target,
+                        "competing": self._record(*earliest)}
+            if not same_layer:
+                return {"reason": "foremost_target_native_face_unwitnessed", "target_world": target}
+            chosen = face if face in same_layer else min(same_layer)
+            # Keep the registered center address even when another incident
+            # face is the supporting witness at a shared boundary.
+            address = face if registered_center else chosen
+            vertices = self.mesh.faces[address].tolist()
+            selected_weights = list(barycentric) if registered_center else [
+                float(vertex == active_vertices[0]) for vertex in vertices]
+            return {"reason": "visible_exact_native_position", "target_world": target,
+                    "source_triangle": int(address), "source_polygon": int(self.mesh.polygons[address]),
+                    "source_vertices": vertices, "barycentric": selected_weights, "foremost_native_faces": same_layer,
+                    "supporting_triangle": int(chosen), "signed_depth_from_target_mm": 0.}
+        except (ArithmeticError, ValueError) as error:
+            return {"reason": str(error)}
+        finally:
+            self.query_wall_ns += perf_counter_ns() - begun
+
+    def center(self):
+        if self.center_cache is None:
+            face = self.proof["source_triangle"]
+            barycentric = self.proof["barycentric"]
+            if (self.mesh.faces[face].tolist() != self.proof["source_vertices"]
+                    or self.mesh.loops[face].tolist() != self.proof["source_corner_loops"]
+                    or int(self.mesh.polygons[face]) != self.proof["source_polygon"]):
+                self.center_cache = {"reason": "registered_center_native_face_mismatch"}
+            else:
+                corners = [vertex for vertex, weight in zip(self.proof["source_vertices"], barycentric, strict=True)
+                           if weight > 0]
+                self.center_cache = self._query(face, barycentric, corners, registered_center=True)
+        return self.center_cache
+
+    def points(self, ids):
+        for index in map(int, ids):
+            if index not in self.points_cache:
+                rows = np.flatnonzero(np.any(self.mesh.faces == index, axis=1))
+                if not len(rows):
+                    self.points_cache[index] = {"reason": "native_vertex_has_no_incident_face"}
+                else:
+                    face = int(rows[0])
+                    barycentric = [float(vertex == index) for vertex in self.mesh.faces[face]]
+                    self.points_cache[index] = self._query(face, barycentric, [index])
+        witnesses = {int(index): self.points_cache[int(index)] for index in ids}
+        return np.asarray([row["reason"] == "visible_exact_native_position" for row in witnesses.values()],
+                          dtype=bool), witnesses
+
+    def work(self):
+        return {"rays": self.rays, "exact_triangle_tests": self.exact_tests,
+                "prepare_wall_ns": self.prepare_wall_ns, "capture_wall_ns": self.capture_wall_ns,
+                "ray_wall_ns": self.query_wall_ns, "tested_vertices": len(self.points_cache),
+                "unknown_vertices": [{"source_vertex": vid, **row} for vid, row in self.points_cache.items()
+                                     if row["reason"] != "visible_exact_native_position"],
+                "center": self.center_cache}
+
+
 def assess_periphery(spec, scope, obj, live):
     require(scope["ref"] == spec["scope_ref"], "local_refine_unknown_scope")
     require(scope["active"] is not None and scope["active"] == spec["preview_ref"],
@@ -862,7 +1094,7 @@ def assess_periphery(spec, scope, obj, live):
         visible=lambda ids: regional_visibility(spec, scope, obj, live, ids))
 
 
-def assess_transition(spec, scope, obj, live):
+def assess_transition(spec, scope, obj, live, observed):
     require(scope["ref"] == spec["scope_ref"], "local_refine_unknown_scope")
     require(scope["active"] is not None and scope["active"] == spec["preview_ref"],
             "local_refine_preview_reference_expired")
@@ -884,19 +1116,28 @@ def assess_transition(spec, scope, obj, live):
     fraction = spec.get("target_fraction", .5)
     require(type(fraction) in (int, float) and fraction == .5
             and completion in ("center_and_transition", "every_inner_half"), "local_refine_transition_goal_invalid")
+    snapshot = capture_contact()
+    endpoint = TransitionPointVisibility(spec, scope, obj, live, snapshot)
+    observed.update(before=endpoint, before_contact=snapshot)
+    center = endpoint.center()
+    if center["reason"] != "visible_exact_native_position":
+        return None, {"status": "insufficient_evidence", "reason": "local_refine_transition_center_visibility_unverified",
+                      "center_visibility": center, "visibility_before": endpoint.work()}
     if spec.get("permission_id") != permit["permission_id"] or permit["extra_total_mm"] == 0:
         measured = measure_target(spec["measurement"], spec["registration"], live, obj.name, obj.data.name,
                                   scope["keys"], live.geometry())
         return None, {"status": "unchanged", "reason": "center_motion_not_authorized",
-                      "current_measurement": measured}
+                      "current_measurement": {key: measured.get(key) for key in ("status", "target_depth_mm", "unit")},
+                      "center_visibility": center, "visibility_before": endpoint.work()}
     limits = spec.get("trial_limits")
     if limits is not None and scope.get("bounded_trial_attempts", 0) >= limits["attempts"]:
         return None, {"status": "unchanged", "reason": "local_refine_trial_attempt_limit_reached"}
     from .local_refine_center import extend_transition
-    return extend_transition(spec["measurement"], spec["registration"], scope["original"], live, obj.name,
+    delta, detail = extend_transition(spec["measurement"], spec["registration"], scope["original"], live, obj.name,
         obj.data.name, scope["keys"], live.geometry(), scope["weights"], scope["edges"], scope["lengths"],
         permission=permit, completion=completion, target_fraction=fraction, guard=lambda: guard_deadline(spec),
-        visible=lambda ids: regional_visibility(spec, scope, obj, live, ids))
+        visible=lambda ids: endpoint.points(ids)[0])
+    return delta, {**detail, "visibility_before": endpoint.work()}
 
 
 def contact_report(before, after, subject):
@@ -913,9 +1154,10 @@ def periphery(spec, scope, obj):
     live = verify_unchanged_context(scope, obj, spec)
     transition = spec["op"] in {"measure_transition", "preview_transition"}
     permit = spec.get("center_permission") if transition else spec["regional_permission"]
-    assess = assess_transition if transition else assess_periphery
     detail_key = "transition" if transition else "periphery"
-    delta, detail = assess(spec, scope, obj, live)
+    observed = {}
+    delta, detail = (assess_transition(spec, scope, obj, live, observed) if transition
+                     else assess_periphery(spec, scope, obj, live))
     identity = {"scope_ref": scope["ref"], "preview_ref": scope["active"],
                 "evaluated_geometry_sha256": live.geometry(), detail_key: detail,
                 "permission_id": permit["permission_id"] if permit else None, "wrote_shape_key": False,
@@ -948,7 +1190,13 @@ def periphery(spec, scope, obj):
     prepared = visual.prepare(config, bpy.context.scene, obj, scope["ref"], spec["output_root"],
                               live.geometry(), spec["deadline_ns"])
     verify_unchanged_context(scope, obj, spec)
-    selected_contact = capture_contact()
+    selected_contact = observed.pop("before_contact") if transition else capture_contact()
+    if transition:
+        # Capture concurrently readable baseline evidence before mutating the
+        # actual draft. Do not expose it as a reading of the later preview.
+        inspect = mask(permit["inspection_vertices"], len(live.points), "local_refine_detection_indices_invalid")
+        observed["before"].points(np.flatnonzero(inspect & scope["eligible"] & ~np.logical_or.reduce(
+            list(scope["hard"].values()))))
     guard_deadline(spec)
     if spec.get("trial_limits") is not None:
         scope["bounded_trial_attempts"] = scope.get("bounded_trial_attempts", 0) + 1
@@ -993,6 +1241,13 @@ def periphery(spec, scope, obj):
                     "local_refine_transition_actual_center_target_unmet")
             detail["center"]["actual_mm"] = actual_center
         updated = capture_contact()
+        if transition:
+            endpoint = TransitionPointVisibility(spec, scope, obj, after, updated)
+            observed["after"] = endpoint
+            after_center = endpoint.center()
+            changed_known, _ = endpoint.points(np.flatnonzero(actual))
+            require(after_center["reason"] == "visible_exact_native_position" and changed_known.all(),
+                    "local_refine_transition_actual_write_visibility_unverified")
         incremental = contact_report(selected_contact, updated, scope["obj_name"])
         cumulative = contact_report(scope["before_contact"], updated, scope["obj_name"])
         reason = "local_refine_regional_required_checks_" + (
@@ -1002,7 +1257,8 @@ def periphery(spec, scope, obj):
             current = {**scope, "active": draft, "evaluated": after.geometry(),
                        "write_digest": arrays_digest(coordinates_after)}
             detected = transition_detection({**spec, "preview_ref": draft}, current, obj, after, live,
-                spec["preview_ref"], live.geometry(), allowed, [], "current_trial", effects=effects)
+                spec["preview_ref"], live.geometry(), allowed, [], "current_trial", effects=effects,
+                visibility_endpoints=(observed["before"], observed["after"]))
             require(not scope["dirty"] and detected["status"] == "measured"
                     and detected["center"]["target_depth_mm"] is not None,
                     "local_refine_transition_actual_target_readback_unknown")
@@ -1022,6 +1278,8 @@ def periphery(spec, scope, obj):
                 "selected_draft_restored_exactly": True,
                 **({"transition_coordinate_checks": effects, "rejected_trial_ref": draft}
                    if effects is not None else {}),
+                **({"visibility_before": observed["before"].work(), "visibility_after": observed["after"].work()}
+                   if "after" in observed else {}),
                 **({"transition_detection": {**detected, "rejected_trial_restored": True}}
                    if detected is not None else {}),
                 **({"contact_incremental": incremental, "contact_cumulative": cumulative}
@@ -1033,6 +1291,7 @@ def periphery(spec, scope, obj):
         "coordinates": coordinates_before, "write_digest": scope["write_digest"],
         "contact": selected_contact, "visual": prepared, "allowed": allowed, "proof": detail,
         **({"transition": True, "automatic_detection": detected,
+            "visibility_endpoints": (observed["before"], observed["after"]),
             "detection_attestation_sha256": detected["detection_attestation_sha256"]} if transition else {})}
     scope.update(active=draft, write_digest=arrays_digest(coordinates_after), evaluated=after.geometry(), review=None)
     return {**identity, "status": "previewed", "regional_draft": True, "preview_ref": draft,
@@ -1084,7 +1343,7 @@ def detection_images(prepared, signal=None):
 
 
 def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_digest, support, images,
-                         phase, *, history=None, effects=None):
+                         phase, *, history=None, effects=None, visibility_endpoints=None):
     from . import local_refine_detection as detection
     from . import local_refine_sparse as sparse
 
@@ -1117,12 +1376,27 @@ def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_di
                 continue
         return projected
 
+    if visibility_endpoints is None:
+        current_endpoint = TransitionPointVisibility(spec, scope, obj, live, capture_contact())
+        baseline_endpoint = current_endpoint if phase == "accepted_draft" else None
+    else:
+        baseline_endpoint, current_endpoint = visibility_endpoints
+        # The same owned draft may be observed in a later public request.
+        # Immutable evidence remains bound to geometry; newly requested work
+        # uses the current deadline, never the previous request's budget.
+        current_endpoint.spec = spec
+        if baseline_endpoint is not None:
+            baseline_endpoint.spec = spec
     output = detection.report(spec.get("measurement"), spec["registration"],
                               {**scope, "detection_baseline_sha": base_digest}, obj, live, baseline,
                               inspection, permit["vertices"], support,
-                              visibility=lambda ids: regional_visibility(spec, scope, obj, live, ids,
-                                                                         with_witness=True),
+                              visibility=current_endpoint.points,
+                              baseline_visibility=baseline_endpoint.points if baseline_endpoint else None,
+                              center_visibility=current_endpoint.center(),
+                              baseline_center_visibility=baseline_endpoint.center() if baseline_endpoint else None,
                               image_rows=images, image_points=image_points, detail=detail, archive=history is not None)
+    output["point_visibility_work"] = {"before": baseline_endpoint.work() if baseline_endpoint else None,
+                                       "after": current_endpoint.work()}
     if history is None:
         output["coordinate_checks"] = (effects if effects is not None else
             detection.coordinate_effects(baseline.points, live.points, baseline.base, live.base, support, scope["hard"]))
@@ -1200,7 +1474,8 @@ def review(spec, scope, obj):
                                          scope["hard"], before_key=regional["coordinates"], after_key=current_key)
             detected = transition_detection(spec, scope, obj, live, base, regional["preview_ref"],
                                             base.geometry(), regional["allowed"],
-                                            detection_images(prepared, signal), "current_trial", effects=effects)
+                                            detection_images(prepared, signal), "current_trial", effects=effects,
+                                            visibility_endpoints=regional["visibility_endpoints"])
             if effects["status"] != "pass":
                 facts["status"] = effects["status"]
             payload["transition_detection"] = detected
