@@ -1083,7 +1083,8 @@ class LiveSpatialService:
 
     @_request('observe')
     def observe(self, session_id, task_instruction="", focal_id=None, reference_id=None, *, include_image=True,
-                goal=None, query=None, task_context=None, scene_delta=None, _include_witness_triangles=False):
+                goal=None, query=None, task_context=None, scene_delta=None, _include_witness_triangles=False,
+                paired_closeup=False):
         if not isinstance(session_id, str) or not session_id:
             raise ValueError("session_id required")
         if not isinstance(task_instruction, str):
@@ -1102,7 +1103,8 @@ class LiveSpatialService:
                     or (query.get('evidence_ref') is not None and task_instruction)
                     or len(task_instruction.encode('utf8')) > 2048):
                 raise ValueError('whole_shape_observe requires a read-only whole-shape request or evidence_ref')
-            return self._observe_whole_shape(session_id, query, include_image=include_image)
+            return self._observe_whole_shape(session_id, query, include_image=include_image,
+                                             paired_closeup=paired_closeup)
         if query['mode'] == 'native_appearance':
             if (not include_image or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None or task_context is not None):
@@ -1800,7 +1802,7 @@ class LiveSpatialService:
             return None
         return native if native.get('status') == 'complete' else None
 
-    def _observe_whole_shape(self, session_id, query, *, include_image=False):
+    def _observe_whole_shape(self, session_id, query, *, include_image=False, paired_closeup=False):
         closeup_started = time.perf_counter_ns() if include_image else None
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
@@ -1826,7 +1828,7 @@ class LiveSpatialService:
                 raise ValueError('whole_shape_observe_reference_mismatch')
             if include_image:
                 result = self._observe_source_region(session_id, {'mode': 'source_region'}, include_image=True,
-                                                      _whole_shape_evidence=reply)
+                    _whole_shape_evidence=reply, _paired_closeup=paired_closeup)
                 result['work']['whole_shape_recall_calls'] = 1
                 result['work']['whole_shape_recall_scene_rays'] = reply['work']['reread_scene_rays']
                 result['stages']['whole_shape_recall'] = dict(started_ns=recall_started, closed_ns=recall_closed,
@@ -1930,7 +1932,8 @@ class LiveSpatialService:
             observation_mode='registered_frame_pick', task_work=value['work'])
         return value
 
-    def _observe_source_region(self, session_id, query, *, include_image, _whole_shape_evidence=None):
+    def _observe_source_region(self, session_id, query, *, include_image, _whole_shape_evidence=None,
+                               _paired_closeup=False):
         from .active_observation_host import source_binding
         from .read_context import query_key
         from .registered_frame_pick import RegisteredFrame, frame_source
@@ -2056,6 +2059,11 @@ class LiveSpatialService:
                             read_only=True, execution_authority=False)
                     else:
                         result['evidence_closeup'] = closeup
+                        if _paired_closeup:
+                            result['_registered_pick_source'] = frame_source(captured, binding, display=display,
+                                ordered_sha=ordered_geometry_sha256)
+                            result['_paired_oblique'] = self._paired_source_region_oblique(
+                                prepared, result, directory, before_construction)
                 measurement_work = {}
                 measurement_started = time.perf_counter_ns()
                 task, task_hit = None, False
@@ -2076,9 +2084,13 @@ class LiveSpatialService:
             if task is not None:
                 result['task_result'] = task
                 self._bind_read_result(task, source_check)
-            if result['frames']:
+            if result['frames'] and '_registered_pick_source' not in result:
                 result['_registered_pick_source'] = frame_source(captured, binding, display=display,
                     ordered_sha=ordered_geometry_sha256)
+            if _paired_closeup and '_paired_oblique' in result:
+                alternate = result['_paired_oblique']
+                alternate['session_id'] = session_id
+                self._bind_read_result(alternate, source_check)
             result.setdefault('work', {}).update(capture_calls=1, prepare_cache_hit=prepare_hit,
                 prepare_calls=0 if prepare_hit else 1, ordered_geometry_identity_calls=1,
                 display_source_validation_calls=1 + int(not prepare_hit),
@@ -2115,6 +2127,23 @@ class LiveSpatialService:
         result['stages']['service_total'] = {'started_ns': started, 'closed_ns': closed,
                                              'elapsed_ns': closed - started}
         return result
+
+    def _paired_source_region_oblique(self, prepared, near, directory, before_construction):
+        from .registered_frame_pick import offered_frames
+
+        # Use the exact near frame's card. Keep both cards private until MCP
+        # verifies the output blocks and registers their published tokens.
+        frame, = near['frames']
+        dimensions = tuple(frame['pose']['size_px'])
+        cards = offered_frames(near, [dimensions], directory.parent)
+        if len(cards) != 1 or cards[0][1].closeup != (prepared.region_ref, near['evidence_closeup']['anchor']):
+            raise ValueError('paired_closeup_prior_frame_not_current_region_closeup')
+        prior = cards[0][1]
+        alternate = self._source_region_oblique(
+            prepared, prior, directory.with_name(uuid.uuid4().hex), before_construction)
+        if alternate['frames']:
+            alternate['_registered_pick_source'] = prior.source
+        return alternate
 
     def _source_region_oblique(self, prepared, prior, directory, before_construction):
         from .read_context import query_key

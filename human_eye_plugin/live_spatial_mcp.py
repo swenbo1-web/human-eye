@@ -2519,14 +2519,15 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 source_region_image_root=None, target_observation_image_root=None,
                                 source_region_sample_path=None, source_region_blocker_rows=None,
                                 region_task_observation_producer=None, source_region_measurement_evidence=False,
-                                source_region_image_evidence=False, frame_pick_offer=None):
+                                source_region_image_evidence=False, frame_pick_offer=None,
+                                compact_closeup=False):
     started = time.perf_counter_ns()
     audit.update(status='encoding', started_ns=started, frames=[],
         native_blocks_constructed=0, mcp_content_ready=False,
         consumer_read_status='unconfirmed')
     source_region = value.get('result_kind') == 'source_region'
     native_appearance = value.get('observation_status') == 'native_appearance'
-    if native_appearance or (source_region and 'task_result' not in value):
+    if compact_closeup or native_appearance or (source_region and 'task_result' not in value):
         response_detail = 'full'
     metadata = {}
     if not source_region:
@@ -2651,7 +2652,11 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                         metadata['images'][0]['sampled_pixel'] = copy.deepcopy(value['facts']['visibility']['sampled_pixel'])
             projected = metadata
         else:
-            if source_region:
+            if compact_closeup:
+                metadata = {key: value[key] for key in ('status', 'result_kind', 'observation_status',
+                    'region_ref', 'evidence_closeup', 'oblique_observation', 'read_only', 'execution_authority')
+                    if key in value}
+            elif source_region:
                 metadata = copy.deepcopy({key: item for key, item in value.items() if key != '_registered_pick_source'})
                 metadata['facts']['visibility'].pop('sampled_pixel', None)
             metadata['image_delivery'] = image_delivery
@@ -2725,6 +2730,107 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         audit['elapsed_ns'] = audit['closed_ns'] - started
 
 
+def _paired_closeup_content(value, *, is_error, audit, image_root, frame_pick_offer):
+    """Deliver only measured, same-region pixels from the two verified originals."""
+    started = time.perf_counter_ns()
+    audit.update(status='encoding', started_ns=started, near={}, oblique={},
+                 native_blocks_constructed=0, mcp_content_ready=False, consumer_read_status='unconfirmed')
+    try:
+        near = {key: item for key, item in value.items() if key != '_paired_oblique'}
+        oblique = value['_paired_oblique']
+        proof = oblique.get('oblique_observation') if type(oblique) is dict else None
+        anchor = near['evidence_closeup']['anchor']
+        if (is_error or not isinstance(proof, dict) or oblique.get('result_kind') != 'source_region'
+                or near['region_ref'] != oblique.get('region_ref')
+                or near['binding']['image_scope'] != oblique['binding']['image_scope']):
+            raise ValueError('paired_closeup_region_mismatch')
+        if oblique['frames'] and near['_registered_pick_source'] != oblique.get('_registered_pick_source'):
+            raise ValueError('paired_closeup_source_mismatch')
+
+        options = {'is_error': False, 'source_region_image_root': image_root,
+                   'frame_pick_offer': frame_pick_offer, 'compact_closeup': True}
+        near_result = _active_observation_content(near, audit=audit['near'], **options)
+        near_metadata = json.loads(near_result['content'][0]['text'])
+        near_card, = near_metadata['registered_frame_pick']
+        if len(near_result['content']) != 2 or proof.get('prior_frame') != near_card['frame']:
+            raise ValueError('paired_closeup_prior_frame_mismatch')
+
+        side_result = _active_observation_content(oblique, audit=audit['oblique'], **options)
+        side_metadata = json.loads(side_result['content'][0]['text'])
+        side = side_metadata['oblique_observation']
+        closeup = near_metadata['evidence_closeup']
+        cards = [near_card]
+        originals = [near['frames'][0]]
+        frames = [{**near_card, 'role': 'near', 'image_kind': closeup['image_kind'],
+                   'local_image_path': closeup['local_image_path']}]
+        pair = {'schema': 'paired-closeup-v1', 'status': side['status'],
+                'evidence_ref': closeup['evidence_ref'], 'pixel_origin': 'top_left_zero_based',
+                'frames': frames, 'correspondences': []}
+        if side['status'] == 'observed_same_surface':
+            side_card, = side_metadata['registered_frame_pick']
+            if len(side_result['content']) != 2 or frames[0]['local_image_path'] == side['local_image_path']:
+                raise ValueError('paired_closeup_requires_two_originals')
+            matches = side['correspondences']
+            if (len(matches) != 3 or any(not isinstance(match.get('point_world_m'), list)
+                    or len(match['point_world_m']) != 3 or any(type(n) not in (int, float) or not math.isfinite(n)
+                         for n in match['point_world_m']) for match in matches)
+                    or len({tuple(match['point_world_m']) for match in matches}) != 3
+                    or any(len({(match[key]['row'], match[key]['column']) for match in matches}) != 3
+                           for key in ('prior_pixel', 'new_pixel'))
+                    or matches[0]['source_triangle_index'] != anchor['source_triangle_index']
+                    or any(matches[0]['prior_pixel'][key] != anchor[key] for key in ('row', 'column', 'width', 'height'))):
+                raise ValueError('paired_closeup_distinct_material_points_required')
+            side_card['native_content_block_index'] = 2
+            cards.append(side_card)
+            originals.append(oblique['frames'][0])
+            frames.append({**side_card, 'role': 'oblique', 'image_kind': side['image_kind'],
+                           'local_image_path': side['local_image_path']})
+            pair.update(angle_degrees=side['angle_degrees'], scope=side['scope'],
+                correspondences=[{'role': 'primary' if index == 0 else 'support',
+                    **{key: match[key] for key in ('source_triangle_index', 'point_world_m', 'barycentric',
+                                                   'prior_pixel', 'new_pixel')}}
+                    for index, match in enumerate(matches)])
+        else:
+            pair['reason'] = side['reason']
+            if len(side_result['content']) != 1:
+                raise ValueError('paired_closeup_unknown_claims_an_original')
+        frame_fields = ('scene_identity', 'candidate_identity', 'mesh_order_identity', 'owner_schema',
+            'owner_mapping_identity', 'triangle_id_scope', 'owner_capabilities', 'frame_identity',
+            'patch_mapping_version', 'patch_mapping_identity', 'view_name', 'pose', 'image_path',
+            'image_sha256', 'image_ref', 'PNG_bytes', 'arrays_path', 'arrays_sha256',
+            'compressed_array_file_bytes', 'all_object_count', 'all_triangle_count', 'display_identity',
+            'image_scope_identity', 'host_binding_sha256', 'source_revision')
+        binding_fields = ('document_epoch', 'capture_state', 'capture_scope', 'scene_revision',
+            'ordered_geometry_sha256', 'geometry_identity', 'display_identity', 'source_binding_sha256',
+            'binding_sha256', 'camera_identity', 'unit', 'coordinate_frame', 'image_scope')
+        metadata = {'paired_closeup': pair, 'region_ref': near_metadata['region_ref'],
+                    'registered_frame_pick': cards,
+                    'frames': [{key: frame[key] for key in frame_fields} for frame in originals],
+                    'binding': {key: near['binding'][key] for key in binding_fields},
+                    'image_delivery': {
+                        key: near_metadata['image_delivery'][key] + side_metadata['image_delivery'][key]
+                        for key in ('local_verified_image_count', 'mcp_content_constructed_image_count',
+                                    'frame_reuses', 'new_raster_attempts')},
+                    **{key: item for key, item in near_metadata.items()
+                       if key not in ('region_ref', 'registered_frame_pick', 'image_delivery')}}
+        text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+        content = [*near_result['content'][1:], *side_result['content'][1:]]
+        audit.update(status='constructed', mcp_content_ready=True, projection_status='paired_closeup',
+                     native_blocks_constructed=len(content), public_text_bytes=len(text.encode('utf8')),
+                     frames=[*audit['near']['frames'], *audit['oblique']['frames']],
+                     PNG_bytes=audit['near']['PNG_bytes'] + audit['oblique']['PNG_bytes'],
+                     base64_chars=audit['near']['base64_chars'] + audit['oblique']['base64_chars'])
+        record_image_artifact('mcp_content', native_block_count=len(content))
+        return {'content': [{'type': 'text', 'text': text}, *content], 'isError': False}
+    except Exception as error:
+        audit.update(status='failed', error={'type': type(error).__name__, 'message': str(error)[:1000]})
+        record_image_artifact('mcp_content', native_block_count=0)
+        raise
+    finally:
+        audit['closed_ns'] = time.perf_counter_ns()
+        audit['elapsed_ns'] = audit['closed_ns'] - started
+
+
 def _pair_distance_display(value, query):
     """Add millimetres only to a bound, named, ordinary pair measurement."""
     if (value.get('result_kind') != 'task_query' or value.get('unit') != 'm'
@@ -2779,6 +2885,10 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                  frame_pick_offer=None) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Live service returned an invalid result")
+    if '_paired_oblique' in value:
+        return _paired_closeup_content(value, is_error=is_error,
+            audit={} if active_delivery_audit is None else active_delivery_audit,
+            image_root=source_region_image_root, frame_pick_offer=frame_pick_offer)
     if value.get('result_kind') in ('active_observation', 'source_region'):
         return _active_observation_content(value, is_error=is_error,
             audit={} if active_delivery_audit is None else active_delivery_audit,
@@ -2908,7 +3018,8 @@ class LiveSpatialMCPServer:
     """One persistent MCP process, with a stable default spatial session."""
 
     def __init__(self, service: Any, default_session_id: str | None = None, *,
-                 spatial_task_only=False, region_task_evidence=False, source_region_measurement=False):
+                 spatial_task_only=False, region_task_evidence=False, source_region_measurement=False,
+                 paired_closeup=False):
         if type(spatial_task_only) is not bool:
             raise ValueError('spatial_task_only must be boolean')
         if type(region_task_evidence) is not bool:
@@ -2917,6 +3028,9 @@ class LiveSpatialMCPServer:
             raise ValueError('source_region_measurement must be boolean')
         if source_region_measurement and spatial_task_only:
             raise ValueError('source_region_measurement requires the scene observation tool')
+        if type(paired_closeup) is not bool or (paired_closeup and spatial_task_only):
+            raise ValueError('paired_closeup requires the live scene observation tool')
+        self.paired_closeup = paired_closeup
         self.service = service
         self.spatial_task_only = spatial_task_only
         self.region_task_evidence = region_task_evidence
@@ -3028,8 +3142,12 @@ class LiveSpatialMCPServer:
         query_kwargs = {"query": args["query"]} if "query" in args else {}
         context_kwargs = {'task_context': args['task_context']} if 'task_context' in args else {}
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
+        paired_request = False
         if name == "human_eye_scene_observe":
             query = args.get('query')
+            paired_request = (self.paired_closeup and isinstance(query, dict)
+                              and query.get('mode') == 'whole_shape_observe'
+                              and args.get('include_image') is True and 'evidence_ref' in query)
             if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick', 'whole_shape_observe'):
                 args.setdefault('include_image', False)
             witness_triangles = (
@@ -3046,6 +3164,7 @@ class LiveSpatialMCPServer:
                 **query_kwargs,
                 **context_kwargs,
                 **delta_kwargs,
+                **({'paired_closeup': True} if paired_request else {}),
                 **({'_include_witness_triangles': True} if witness_triangles else {}),
             )
             is_error = value.get("status") not in {"observed", "overview", "partial"}
@@ -3088,6 +3207,8 @@ class LiveSpatialMCPServer:
                     or not isinstance(value.get('evidence_closeup'), dict)
                     or value['evidence_closeup'].get('evidence_ref') != query['evidence_ref']):
                 raise ValueError('evidence_closeup response does not match its request')
+            if ('_paired_oblique' in value) != (paired_request and 'evidence_closeup' in value and not is_error):
+                raise ValueError('paired_closeup_response_does_not_match_request')
             oblique_requested = (isinstance(query, dict) and query.get('mode') == 'source_region'
                                  and query.get('view_intent') == 'alternate_oblique')
             if ('oblique_observation' in value or oblique_requested and not is_error) and (
@@ -3212,6 +3333,13 @@ class LiveSpatialMCPServer:
                     "source_triangles under nearest_witness: one current evaluated triangle per reported point, "
                     "with A/B in request order. If rounded coordinates do not lie on those faces, "
                     "exact_source_triangles gives their exact points as rational strings in metres.")
+            if self.paired_closeup:
+                observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
+                observe['description'] += (
+                    " On this endpoint, an issued whole-shape evidence_ref with explicit include_image=true "
+                    "gives a paired closeup. It returns the near original and, when verified, a second original "
+                    "with three same-surface correspondences, indexed by zero-based rows and columns. "
+                    "If the second view is unproven, the reply gives the near original and an unknown reason.")
             result = {"tools": tools}
         elif method == "tools/call":
             if not isinstance(params.get("name"), str):
@@ -3237,13 +3365,15 @@ def handle_jsonrpc_message(req: Any, service: Any = None, *, server: LiveSpatial
 
 def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                          output_stream: TextIO | None = None, *, spatial_task_only=False,
-                         region_task_evidence=False, source_region_measurement=False) -> None:
+                         region_task_evidence=False, source_region_measurement=False,
+                         paired_closeup=False) -> None:
     """Serve newline-delimited MCP JSON-RPC without writing logs to stdout."""
     incoming = sys.stdin if input_stream is None else input_stream
     outgoing = sys.stdout if output_stream is None else output_stream
     server = LiveSpatialMCPServer(service, spatial_task_only=spatial_task_only,
                                   region_task_evidence=region_task_evidence,
-                                  source_region_measurement=source_region_measurement)
+                                  source_region_measurement=source_region_measurement,
+                                  paired_closeup=paired_closeup)
     try:
         for req,error in wire.requests(incoming):
             if error is not None:

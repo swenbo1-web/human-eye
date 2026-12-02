@@ -104,6 +104,8 @@ def main(argv: list[str] | None = None, *, spatial_task_only=False) -> int:
                         help='Return the compact task evidence packet for live region-task observations')
     parser.add_argument('--source-region-measurement', action='store_true',
                         help='Enable the read-only closed-box distance mode on the live observation tool')
+    parser.add_argument('--paired-closeup', action='store_true',
+                        help='Enable two source-bound original views for an issued whole-shape closeup')
     args = parser.parse_args(argv)
     if args.demo and args.spatial_task_only:
         parser.error('--spatial-task-only cannot be combined with --demo')
@@ -111,6 +113,8 @@ def main(argv: list[str] | None = None, *, spatial_task_only=False) -> int:
         parser.error('--region-task-evidence cannot be combined with --demo')
     if args.source_region_measurement and (args.demo or args.spatial_task_only):
         parser.error('--source-region-measurement requires the live scene observation tool')
+    if args.paired_closeup and (args.demo or args.spatial_task_only):
+        parser.error('--paired-closeup requires the live scene observation tool')
     for stream in (sys.stdin, sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
@@ -132,6 +136,8 @@ def main(argv: list[str] | None = None, *, spatial_task_only=False) -> int:
         options['region_task_evidence'] = True
     if args.source_region_measurement:
         options['source_region_measurement'] = True
+    if args.paired_closeup:
+        options['paired_closeup'] = True
     run_stdio_mcp_server(service, **options)
     return 0
 
