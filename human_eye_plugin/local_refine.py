@@ -151,7 +151,7 @@ class LocalRefinement:
                 or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
                                                                 "sparse_targets", "guided_actions", "partial_light",
                                                                 "regional_permission", "center_permission", "regional_visual",
-                                                                "require_regional_visual_review", "historical_transition"}):
+                                                                "require_regional_visual_review", "historical_transition", "local_profile"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -278,6 +278,27 @@ class LocalRefinement:
             if actual != self.review_file["sha256"]:
                 raise ValueError("local_refine_saved_review_reference_mismatch")
             self.spec["review_file"] = {"path": str(before), "sha256": actual}
+        self.profile_enabled = "local_profile" in settings
+        if self.profile_enabled:
+            profile = settings["local_profile"]
+            if (type(profile) is not dict or self.visual is None or
+                    (set(profile) != {"before", "current"} if self.review_file is not None else bool(profile))):
+                raise ValueError("local_refine_trusted_local_profile_context_required")
+            pins = {}
+            for name, row in profile.items():
+                fields = {"receipt_path", "receipt_sha256", "array_path", "array_sha256"}
+                if (type(row) is not dict or set(row) != fields
+                        or any(type(value) is not str for value in row.values())
+                        or any(re.fullmatch(r"[0-9a-f]{64}", row[field]) is None
+                               for field in ("receipt_sha256", "array_sha256"))):
+                    raise ValueError("local_refine_trusted_profile_endpoint_pins_required")
+                pins[name] = dict(row)
+                for role, extension in (("receipt", ".json"), ("array", ".npz")):
+                    path = _inside(row[role + "_path"], workspace)
+                    if path.suffix != extension or not path.is_file() or path.is_relative_to(output):
+                        raise ValueError("local_refine_profile_endpoint_outside_input_scope")
+                    pins[name][role + "_path"] = str(path)
+            self.spec["local_profile"] = pins
         self.reopen = settings.get("reopen")
         if "reopen" in settings:
             if (type(self.reopen) is not dict or set(self.reopen) != {"blender_path", "blender_sha256"}
@@ -434,6 +455,11 @@ class LocalRefinement:
             "reference is available. Positive signed residual means a remaining dent, negative means overshoot.")
         if self.reopen is not None and self.review_file is None:
             tool["description"] += " Measure operation_id to independently read and re-measure the saved draft."
+        if self.profile_enabled:
+            schema["properties"]["profile_detail"] = {"const": "summary", "description": (
+                "Optional on review. Compare the registered local shape against its own endpoint chord. "
+                "This read does not need images or a healthy reference and never authorizes another edit.")}
+            tool["description"] += " Optionally use review with profile_detail=summary for a bound local shape comparison."
         return tool
 
     def _action(self, op, **args):
@@ -889,6 +915,10 @@ class LocalRefinement:
         required, optional = _FIELDS[op], _OPTIONAL_FIELDS.get(op, set())
         if op == "review" and self.center_permission is not None:
             optional = optional | {"detection_detail"}
+        if op == "review" and self.profile_enabled:
+            optional = optional | {"profile_detail"}
+        if "profile_detail" in args and args["profile_detail"] != "summary":
+            raise ValueError("local_refine_profile_detail_invalid")
         sparse_preview = (op == "preview" and args.get("edit") == "repair_sparse"
                           and self.sparse_targets is not None)
         if sparse_preview:

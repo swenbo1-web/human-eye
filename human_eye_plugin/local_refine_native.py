@@ -378,6 +378,9 @@ def start_scope(spec, host, state):
              "hard": hard, "metres": metres, "radius": radius, "weights": weights, "edges": edges,
              "lengths": lengths, "review": None, "basis_owned": False, "key": None,
              "active_index_before": obj.active_shape_key_index}
+    if "local_profile" in spec:
+        from .local_refine_profile_context import material_receipt
+        bound["profile_basis_material"] = material_receipt(obj, before)
     if bound["goal"] == "repair_sparse":
         bound.update(sparse_registration=proof, sparse_visual=spec.get("visual"))
     guard_deadline(spec)
@@ -1458,6 +1461,26 @@ def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_di
     return {**output, "binding": binding, "detection_attestation_sha256": fingerprint(witness)}
 
 
+def live_profile_summary(spec, scope, obj, live, current_snap, regional):
+    from . import local_refine_profile_context as profile
+
+    base = scope["original"] if regional is None else regional["mesh"]
+    before_snap = scope["before_contact"] if regional is None else regional["contact"]
+    binding = {"phase": "active_trial", "scope_ref": scope["ref"], "preview_ref": scope["active"],
+               "before_preview_ref": regional["preview_ref"] if regional else None,
+               "before_geometry_sha256": base.geometry(), "current_geometry_sha256": live.geometry()}
+    try:
+        if "profile_basis_material" not in scope:
+            return {**profile.unknown("profile_baseline_material_not_captured"), "binding": binding}
+        material = profile.material_receipt(obj, live)
+        before = profile.native_endpoint(before_snap, obj, base, scope["profile_basis_material"])
+        current = profile.native_endpoint(current_snap, obj, live, material)
+        hard = np.logical_or.reduce(list(scope["hard"].values()))
+        return profile.compare(spec, before, current, scope["eligible"], hard, binding)
+    except (OSError, RuntimeError, ValueError, TypeError, IndexError, KeyError) as error:
+        return {**profile.unknown(str(error)[:160]), "binding": binding}
+
+
 def review(spec, scope, obj):
     require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
     live = verify_unchanged_context(scope, obj, spec)
@@ -1535,6 +1558,9 @@ def review(spec, scope, obj):
         else:
             payload["transition_detection"] = {"status": "target_depth_unknown", "read_only": True, "writes": 0,
                                                "reason": "selected_draft_identity_unverified"}
+    if spec.get("profile_detail") == "summary" and "local_profile" in spec:
+        payload["local_profile"] = live_profile_summary(spec, scope, obj, live, after, regional)
+        verify_unchanged_context(scope, obj, spec)
     scope["review"] = (review_ref, scope["active"], facts)
     return {"status": "reviewed", "preview_ref": scope["active"], "review_ref": review_ref, "checks": facts,
             **payload,
@@ -1850,12 +1876,37 @@ def archived_transition_detection(spec, prepared, scene, obj, live, original):
             "transition_detection": result}
 
 
+def archive_profile_summary(spec, scene, obj, mesh, original):
+    from . import local_refine_profile_context as profile
+
+    binding = {"phase": "historical_selected_draft", "read_only": True, "preview_ref": "current",
+               "current_geometry_sha256": mesh.geometry()}
+    try:
+        first = Path(spec["review_file"]["path"]).resolve(strict=True)
+        before, current, identity = profile.archived_endpoints(
+            spec, scene, obj, mesh, capture_contact(), profile.material_receipt(obj, mesh), original, first)
+        proof = spec["registration"]
+        size = len(mesh.points)
+        allowed = mask(proof["transition_vertices"], size, "local_refine_transition_indices_invalid")
+        hard = np.logical_or.reduce([mask(ids, size, "local_refine_protected_indices_invalid")
+                                     for ids in proof["hard_regions"].values()])
+        result = profile.compare(spec, before, current, allowed, hard, {**binding, **identity})
+        require(mesh_read(obj).geometry() == binding["current_geometry_sha256"],
+                "historical_local_profile_source_changed")
+        return result
+    except (OSError, RuntimeError, ValueError, TypeError, IndexError, KeyError) as error:
+        return {**profile.unknown(str(error)[:160]), "binding": binding}
+
+
 def saved_review(spec, state, original):
     require(spec["preview_ref"] == "current" and spec.get("visual") is not None,
             "local_refine_saved_review_is_read_only")
     scene, obj, live = archive_subject(spec)
     if spec["op"] == "view_preview":
         return visual.archive_view(spec, state, scene, obj, live, original)
+    if spec.get("profile_detail") == "summary" and "local_profile" in spec:
+        return {"status": "reviewed", "preview_ref": "current", "read_only": True,
+                "local_profile": archive_profile_summary(spec, scene, obj, live, original)}
     prepared = state.get("archive_visual")
     if prepared is None or not prepared["viewed"]:
         return {"status": "awaiting_view", "preview_ref": spec["preview_ref"],
