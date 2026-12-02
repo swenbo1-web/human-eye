@@ -1278,11 +1278,14 @@ def _opposing_view(front, back):
             and np.allclose(front.back, -back.back, atol=1e-14, rtol=0.))
 
 
-def _opposing_contour(blocked, published, receipts, cameras, depths, surface, current, accuracy):
+def _opposing_contour(blocked, published, receipts, cameras, depths, surface, current, accuracy,
+                       *, supplement=None):
     """Use only direct first hits from this scan to link opposite outside edges."""
     audit = {"decision": "no_proven_opposite_contour", "path_attempts": 0, "paths": [],
-             "qualified_detail_ordinals": [], "new_grid_rays": 0, "new_rasters": 0}
-    if not blocked:
+             "qualified_detail_ordinals": [], "qualified_merged_ordinals": [],
+             "retained_path_attempts": 0, "supplemental_path_attempts": 0, "path_cache_reuses": 0,
+             "new_grid_rays": 0, "new_rasters": 0}
+    if not blocked and supplement is None:
         audit["decision"] = "no_height_blocked_outline"
         return None, audit
     if depths is None or not all(
@@ -1293,8 +1296,26 @@ def _opposing_contour(blocked, published, receipts, cameras, depths, surface, cu
     surface_before = surface.counts.copy()
     started = perf_counter_ns()
     try:
-        return _match_opposing_contour(blocked, published, receipts, cameras, depths,
-                                       surface, current, accuracy, audit), audit
+        checked = {}
+        receipts_by_region = _opposing_receipt_index(receipts, current, surface.check)
+        retained = _match_opposing_contour(blocked, published, receipts_by_region, cameras, depths,
+                                           surface, accuracy, audit, checked, "retained")
+        audit["retained_path_attempts"] = audit["path_attempts"]
+        audit["retained_decision"] = audit["decision"] if blocked else "no_height_blocked_outline"
+        if retained is not None or audit["decision"] != "no_proven_opposite_contour":
+            return retained, audit
+        candidates, examined = supplement() if supplement is not None else ([], [])
+        audit["supplemental"] = examined
+        if not candidates:
+            if not blocked:
+                audit["decision"] = "no_height_blocked_outline"
+            return None, audit
+        supplement_index_ready = surface.twins is not None
+        additional = _match_opposing_contour(candidates, published, receipts_by_region, cameras, depths,
+                                             surface, accuracy, audit, checked, "supplemental")
+        audit["supplemental_path_attempts"] = audit["path_attempts"] - audit["retained_path_attempts"]
+        audit["supplemental_index_reused"] = bool(supplement_index_ready and audit["supplemental_path_attempts"])
+        return additional, audit
     finally:
         audit.update(work_ns=perf_counter_ns() - started,
                      edge_index_reused=bool(surface_before["index_builds"] and audit["path_attempts"]),
@@ -1304,7 +1325,24 @@ def _opposing_contour(blocked, published, receipts, cameras, depths, surface, cu
                      index_array_bytes=surface.counts["index_array_bytes"])
 
 
-def _match_opposing_contour(blocked, published, receipts, cameras, depths, surface, current, accuracy, audit):
+def _opposing_receipt_index(receipts, current, check):
+    receipts_by_region = {}
+    for region, witnesses in receipts:
+        check()
+        if region["kind"] != _KINDS[0] or region["status"] != "suggested_review":
+            continue
+        hits = {}
+        for angle in region["_independent_detection_yaws"]:
+            at_view = [w for w in current(witnesses, allowed_yaws=(angle,))]
+            if len({w["pixel_rc"][0] for w in at_view}) >= 3:
+                hits[angle] = {(w["pixel_rc"][0], w["pixel_rc"][1]): w for w in at_view}
+        if len(hits) >= 2:
+            receipts_by_region[id(region)] = (region, hits)
+    return receipts_by_region
+
+
+def _match_opposing_contour(blocked, published, receipts_by_region, cameras, depths,
+                            surface, accuracy, audit, checked, pool):
     # Check the full subject row, not adjacency to the first gap. Each endpoint
     # is also independently proven to be the full scene's first surface by the
     # original sparse validation and must agree with this scan's retained depth.
@@ -1321,26 +1359,16 @@ def _match_opposing_contour(blocked, published, receipts, cameras, depths, surfa
             0 < min((a - angle) % 360, (angle - a) % 360) <= _DETECTION_ARC_DEGREES
             for a in hits)
 
-    receipts_by_region = {}
-    for region, witnesses in receipts:
-        surface.check()
-        if region["kind"] != _KINDS[0] or region["status"] != "suggested_review":
-            continue
-        hits = {}
-        for angle in region["_independent_detection_yaws"]:
-            at_view = [w for w in current(witnesses, allowed_yaws=(angle,))]
-            if len({w["pixel_rc"][0] for w in at_view}) >= 3:
-                hits[angle] = {(w["pixel_rc"][0], w["pixel_rc"][1]): w for w in at_view}
-        if len(hits) >= 2:
-            receipts_by_region[id(region)] = (region, hits)
     published_addresses = {yaw: [w["pixel_rc"] for hits in published for w in hits if w["yaw"] == yaw]
                            for yaw in _COMMON}
+    ordinal_key = "detail_ordinal" if pool == "retained" else "merged_ordinal"
+    qualified = audit["qualified_detail_ordinals" if pool == "retained" else "qualified_merged_ordinals"]
     matched = None
     for ordinal, region, direct in blocked:
         if id(region) not in receipts_by_region:
             continue
         front_hits = receipts_by_region[id(region)][1]
-        proven_by_rear, checked = {}, {}
+        proven_by_rear = {}
         for yaw in ANGLES:
             back_yaw = _opposing_yaw(yaw)
             if (yaw not in _COMMON or not independent(front_hits, yaw) or back_yaw not in cameras
@@ -1362,45 +1390,51 @@ def _match_opposing_contour(blocked, published, receipts, cameras, depths, surfa
                     key = yaw, row, col, front["triangle"], back["triangle"]
                     if key not in checked:
                         sides = [side for side in (-1, 1) if outside(front, side) and outside(back, -side)]
-                        checked[key] = False
+                        checked[key] = 0
                         if len(sides) != 1:
                             continue
                         audit["path_attempts"] += 1
+                        attempt = audit["path_attempts"]
                         if surface.twins is None:
                             surface._index()
                         result = _opposing_section(surface, view, front, back, sides[0], accuracy)
-                        checked[key] = result is not None
-                        audit["paths"].append({"detail_ordinal": ordinal, "front_yaw": yaw, "back_yaw": back_yaw,
+                        checked[key] = attempt if result is not None else -attempt
+                        audit["paths"].append({"pool": pool, ordinal_key: ordinal, "front_yaw": yaw, "back_yaw": back_yaw,
                             "row": row, "front_column": col, "back_column": address[1],
                             "front_triangle": front["triangle"], "back_triangle": back["triangle"],
                             "outer_side": sides[0], "proved": result is not None, **(result or {})})
                         if audit["path_attempts"] >= _MAX_OPPOSING_ROWS:
                             audit["decision"] = "row_attempt_limit"
                             return None
-                    if checked[key]:
-                        proven_by_rear.setdefault((rear_id, yaw), {})[(yaw, row, col)] = front
+                    elif checked[key]:
+                        audit["path_cache_reuses"] += 1
+                    if checked[key] > 0:
+                        proven_by_rear.setdefault((rear_id, yaw), {})[(yaw, row, col)] = checked[key]
         for proven in proven_by_rear.values():
             rows = sorted({row for _, row, _ in proven})
             anchor = next((hit for hit in direct if (hit["yaw"], *hit["pixel_rc"]) in proven), None)
             if len(rows) < 3 or anchor is None:
                 continue
-            audit["qualified_detail_ordinals"].append(ordinal)
+            qualified.append(ordinal)
             if matched is not None:
                 audit["decision"] = "multiple_proven_regions"
                 return None
             # Keep the existing front addresses and use a certified endpoint
             # among them as the close-up anchor.
-            audit["selected_rows"] = rows
             matched = ordinal, region, _unique([anchor, *direct])
+            selected_rows = rows
+            selected_attempts = sorted(set(proven.values()))
             break
     if matched is not None:
-        audit.update(decision="adopted", selected_detail_ordinal=matched[0])
+        audit.update(decision="adopted", selected_pool=pool, selected_rows=selected_rows,
+                     selected_path_attempts=selected_attempts, **{"selected_" + ordinal_key: matched[0]})
     return matched
 
 
 def prepare_continuation(details, public, cameras, height, world, triangles, polygons, source_identity,
-                         check=lambda: None, *, opposing_depths=None, outline_receipts=(), surface=None):
-    """Keep one independently supported, currently uncovered vertical band."""
+                         check=lambda: None, *, opposing_depths=None, outline_receipts=(), surface=None,
+                         merged_summaries=()):
+    """Keep one further suggestion supported by this scan."""
     audit = {"retained_details_examined": 0, "addresses_checked": 0, "details": []}
     common = [cameras[yaw] for yaw in ANGLES if yaw in _COMMON and yaw in cameras]
     audit["common_height_grid"] = False
@@ -1432,13 +1466,9 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
     published_rows = {row["pixel_rc"][0] for hits in published for row in hits}
     audit["published_height_rows"] = sorted(published_rows)
     published_ids = {id(region) for region in public}
-    best, best_gap = None, 6
-    height_blocked_outlines = []
-    for ordinal, region in enumerate(details[:MAX_DETAILS], 1):
+
+    def eligible(region, row):
         check()
-        audit["retained_details_examined"] += 1
-        row = {"detail_ordinal": ordinal}
-        audit["details"].append(row)
         if id(region) in published_ids:
             row["decision"] = "issued"
         elif any(_repeated_public_area(region, previous, height) for previous in public):
@@ -1451,25 +1481,71 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
             directions = [yaw for yaw in ANGLES if yaw in region["_independent_detection_yaws"] and counts[yaw] >= 3]
             row["valid_direct_addresses_by_yaw"] = dict(counts)
             row["qualified_independent_yaws"] = directions
-            if len(directions) < 2:
-                row["decision"] = "independent_direct_addresses_insufficient"
+            if len(directions) >= 2:
+                gap = min(abs(hit["pixel_rc"][0] - height_row)
+                          for hit in direct for height_row in published_rows)
+                row["nearest_issued_row_gap"] = gap
+                row["decision"] = "supported" if gap > 6 else "height_already_covered"
+                return direct, gap
+            row["decision"] = "independent_direct_addresses_insufficient"
+        return None, None
+
+    best, best_gap = None, 6
+    height_blocked_outlines = []
+    for ordinal, region in enumerate(details[:MAX_DETAILS], 1):
+        audit["retained_details_examined"] += 1
+        row = {"detail_ordinal": ordinal}
+        audit["details"].append(row)
+        direct, gap = eligible(region, row)
+        if direct is None:
+            continue
+        if gap > best_gap:
+            best, best_gap = (ordinal, region, direct), gap
+        if gap <= 6 and region["kind"] == _KINDS[0]:
+            height_blocked_outlines.append((ordinal, region, direct))
+
+    def supplement():
+        retained = {id(region) for region in details}
+        per_kind = Counter()
+        retained_count = 0
+        skipped, candidates = [], []
+        for ordinal, region in enumerate(merged_summaries, 1):
+            check()
+            if id(region) in retained:
+                per_kind[region["kind"]] += 1
+                retained_count += 1
                 continue
-            gap = min(abs(hit["pixel_rc"][0] - height_row)
-                      for hit in direct for height_row in published_rows)
-            row["nearest_issued_row_gap"] = gap
-            row["decision"] = "supported" if gap > 6 else "height_already_covered"
-            if gap > best_gap:
-                best, best_gap = (ordinal, region, direct), gap
-            if gap <= 6 and region["kind"] == _KINDS[0]:
-                height_blocked_outlines.append((ordinal, region, direct))
+            if region["kind"] != _KINDS[0]:
+                continue
+            if retained_count == MAX_DETAILS:
+                reason = "total_detail_limit"
+            elif per_kind[region["kind"]] == MAX_DETAILS // 2:
+                reason = "per_kind_detail_limit"
+            else:
+                continue
+            row = {"merged_ordinal": ordinal, "drop_reason": reason}
+            skipped.append(row)
+            direct, gap = eligible(region, row)
+            if direct is not None and gap <= 6:
+                candidates.append((ordinal, region, direct))
+        return candidates, skipped
+
+    selected_key = {}
     if opposing_depths is not None:
         opposing, proof = _opposing_contour(
             height_blocked_outlines, published, outline_receipts, cameras, opposing_depths,
-            surface or _SurfaceSupport(world, triangles, 6 * height / HEIGHT_PIXELS, check), current, accuracy)
+            surface or _SurfaceSupport(world, triangles, 6 * height / HEIGHT_PIXELS, check), current, accuracy,
+            supplement=supplement if merged_summaries and len(merged_summaries) > len(details) else None)
         audit["opposing_contour"] = proof
         if opposing is not None:
             best = opposing
-            best_gap = audit["details"][best[0] - 1]["nearest_issued_row_gap"]
+            if proof["selected_pool"] == "supplemental":
+                selected = next(row for row in proof["supplemental"] if row["merged_ordinal"] == best[0])
+                selected_key = {"selected_pool": "supplemental", "selected_merged_ordinal": best[0],
+                                "selected_drop_reason": selected["drop_reason"]}
+                best_gap = selected["nearest_issued_row_gap"]
+            else:
+                best_gap = audit["details"][best[0] - 1]["nearest_issued_row_gap"]
     if best is None:
         return None, audit
 
@@ -1484,7 +1560,7 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
               "actual_sample_count_by_view": {str(k): v for k, v in counts.items()},
               "direct_sample_count_by_view": {str(k): v for k, v in
                                               Counter(witness["yaw"] for witness in direct).items()}}
-    audit.update(selected_detail_ordinal=ordinal, nearest_issued_row_gap=best_gap,
+    audit.update(selected_key or {"selected_detail_ordinal": ordinal}, nearest_issued_row_gap=best_gap,
                  retained_addresses=[[hit["yaw"], *hit["pixel_rc"], hit["triangle"]] for hit in hits])
     return {**{key: value for key, value in region.items() if not key.startswith("_")},
             "checks": checks, "witnesses": hits, "same_surface_other_views": [], "unavailable_samples": [],
@@ -1587,7 +1663,8 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         additional, audit = prepare_continuation(details, public, cameras, height, world, triangles,
                                                  continuation_polygons, source_identity, check,
                                                  opposing_depths=continuation_depths,
-                                                 outline_receipts=receipts, surface=surface)
+                                                 outline_receipts=receipts, surface=surface,
+                                                 merged_summaries=summaries)
         continuation = {"_pending_continuation": additional,
                         "_continuation_work": {**audit, "prepare_ns": perf_counter_ns() - started}}
     for row in details:

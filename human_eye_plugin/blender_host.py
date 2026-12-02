@@ -3214,7 +3214,7 @@ class BlenderSceneHost:
 
         root = Path(__file__).resolve().parent
         modules = []
-        for name, expected in (('contour_rank', '70dad30d19763a251256530e3dd6f9694e9c9a42832163b755dcf81cd032d4f7'),
+        for name, expected in (('contour_rank', '9bd1950657ac79cce6912d645d965d6dd62d97a69348f77e1eb06d4ac3d3229c'),
                                ('native_whole_shape', 'afb18cd2c1a4c906ee62f4cb78647bc52a2627ecba685575fbfda10c494e3973')):
             source = root / (name + '.py')
             if source.resolve() != source:
