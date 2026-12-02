@@ -23,7 +23,7 @@ from mathutils import Vector
 import numpy as np
 
 from . import local_refine_contact as contact
-from . import local_refine_occlusion as occlusion
+from . import local_refine_occlusion as occlusion, local_refine_visible_trial as visible_trial
 from . import local_refine_visual as visual
 from .local_refine_dent import solve_dent
 from .local_refine_measure import compensate as compensate_target
@@ -622,7 +622,7 @@ def measure_sparse(spec, scope, obj):
     return result
 
 
-def deformation_endpoint(spec, scope, obj, live, snapshot, moving):
+def deformation_endpoint(spec, scope, obj, live, snapshot, moving, **work):
     if snapshot is None:
         return {"status": "unknown", "reason": "current_deformation_scene_snapshot_unavailable"}
     identity = ("object", obj.name_full)
@@ -635,7 +635,7 @@ def deformation_endpoint(spec, scope, obj, live, snapshot, moving):
     return occlusion.check(snapshot, identity, moving, origin=ray["origin_world"],
                            direction=unit(ray["direction_world"]), reach=ray["max_distance_world"],
                            tolerance=POSITION_TOLERANCE_M / scope["metres"],
-                           metres=scope["metres"], guard=lambda: guard_deadline(spec))
+                           metres=scope["metres"], guard=lambda: guard_deadline(spec), **work)
 
 
 def deformation_receipt(spec, scope, phase, count, before, after=None):
@@ -685,6 +685,8 @@ def preview(spec, scope, obj):
             and spec["strength"] in STRENGTH_FRACTIONS,
             "local_refine_preview_scope_or_intent_invalid")
     live = verify_unchanged_context(scope, obj, spec)
+    offered = visible_trial.claim(spec, scope, live)
+    previous = visible_trial.prior_state(scope) if offered is not None else None
     if limits is not None:
         scope["bounded_trial_attempts"] = attempts + 1
     original = scope["original"]
@@ -724,7 +726,8 @@ def preview(spec, scope, obj):
                 delta = None
                 estimate.update(status="unchanged", reason="sparse_half_at_or_below_coordinate_resolution")
     else:
-        delta = weights[:, None] * scope["direction"] * (amount/metres)
+        delta = (offered["delta"] if offered is not None else
+                 weights[:, None] * scope["direction"] * (amount/metres))
     if estimate is not None:
         guard_deadline(spec)
         if estimate["status"] in {"unchanged", "insufficient_evidence"}:
@@ -745,7 +748,8 @@ def preview(spec, scope, obj):
     if ordinary_lift:
         root_coords = (original.base if obj.data.shape_keys is None else
                        coordinates(obj.data.shape_keys.key_blocks[0].data, "co", 3, np.float32))
-        forecast = shape_key_write_coordinates(root_coords, delta, original.matrix)
+        forecast = (shape_key_write_coordinates(root_coords, delta, original.matrix)
+                    if offered is None else offered["forecast"])
         # Cover both the offered draft and changes relative to a selected
         # draft. In an existing key mix, exact evaluated movement is verified
         # again after Blender has applied the native setter.
@@ -754,7 +758,8 @@ def preview(spec, scope, obj):
             planned |= np.any(forecast != old_co, axis=1)
         before_scene = (scope["before_contact"] if scope["active"] is None else
                         scope.get("deformation_contact_snapshot"))
-        before_visibility = deformation_endpoint(spec, scope, obj, live, before_scene, planned)
+        before_visibility = (deformation_endpoint(spec, scope, obj, live, before_scene, planned)
+                             if offered is None else visible_trial.endpoint(offered))
         if before_visibility["status"] != "clear":
             return deformation_refusal(scope, deformation_receipt(spec, scope, "before_write",
                                                                   planned.sum(), before_visibility))
@@ -826,14 +831,20 @@ def preview(spec, scope, obj):
                             actual_fixed_lift_match_mm=float(distance.sum() * 1000 / weights.sum()))
         if ordinary_lift:
             actual = moved | np.any(after.points != live.points, axis=1)
-            if not np.array_equal(planned, actual):
+            if offered is None and not np.array_equal(planned, actual):
                 before_visibility = deformation_endpoint(spec, scope, obj, live, before_scene, actual)
             # Pull the existing evaluated contact snapshot into the transaction.
             # Review reuses this exact endpoint only while its native identity
             # and the scene remain unchanged.
             guard_deadline(spec)
             after_scene = capture_contact()
-            after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual)
+            if offered is None:
+                after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual)
+            elif visible_trial.actual_matches(offered, after) and np.array_equal(planned, actual):
+                after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual,
+                                                        allowance=offered["allowance"])
+            else:
+                after_visibility = {"status":"unknown", "reason":"visible_lift_native_forecast_mismatch"}
             visibility = deformation_receipt(spec, scope, "actual_endpoints", actual.sum(),
                                              before_visibility, after_visibility)
             visibility["actual_capture_wall_ns"] = int(after_scene.get("wall_ns", 0))
@@ -870,8 +881,12 @@ def preview(spec, scope, obj):
     if ordinary_lift:
         visibility.update(preview_ref=reference, evaluated_geometry_sha256=scope["evaluated"],
                           post_capture_reused_in_review=True)
-        scope.update(deformation_visibility=visibility, deformation_contact_snapshot=after_scene)
-    return {"status": "previewed", "scope_ref": scope["ref"], "preview_ref": reference, "layer": KEY_NAME,
+        scope.update(deformation_visibility=visibility, deformation_contact_snapshot=after_scene,
+                     deformation_mask=actual)
+    support = visible_trial.record(scope, offered, previous, old_co)
+    if offered is not None:
+        support["local_profile"] = live_profile_summary(spec, scope, obj, after, after_scene, None)
+    return {"status": "previewed", **support, "scope_ref": scope["ref"], "preview_ref": reference, "layer": KEY_NAME,
             "strength": spec["strength"], "maximum_displacement_mm": float(distance.max()*1000),
             "affected_control_vertices": int(moved.sum()), "independent_shape_key": True,
             "shape_key_coordinate_sha256": scope["write_digest"], "evaluated_geometry_sha256": scope["evaluated"],
@@ -1625,6 +1640,8 @@ def review(spec, scope, obj):
     payload = {}
     if visibility is not None:
         payload["deformation_visibility"] = visibility
+        if support := scope.get("visible_lift_support"):
+            payload["visible_support"] = visible_trial.public(support, spec.get("support_detail")=="faces")
         if facts["status"] == "pass" and visibility["status"] != "clear":
             facts["status"] = "unknown"
     if regional is not None:
@@ -1678,6 +1695,8 @@ def review(spec, scope, obj):
 
 def revert(spec, scope, obj):
     require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
+    if "visible_lift_previous" in scope:
+        return visible_trial.revert_previous(spec, scope, obj)
     key = owned_key_live(scope, obj)
     guard_deadline(spec)
     if (regional := scope.get("regional_selected")) is not None:
@@ -1716,6 +1735,9 @@ def revert(spec, scope, obj):
     scope.update(active=None, key=None, basis_owned=False)
     scope.pop("deformation_visibility", None)
     scope.pop("deformation_contact_snapshot", None)
+    scope.pop("deformation_mask", None)
+    scope.pop("visible_lift_support", None)
+    scope.pop("visible_lift_plan", None)
     if not exact:
         scope["dirty"] = True
     return {"status": "reverted", "preview_ref": spec["preview_ref"], "owned_key_removed": True,
@@ -1855,6 +1877,9 @@ def commit(state, spec, path, receipt, original):
             "local_refine_required_checks_" + record[2]["status"])
     live = verify_unchanged_context(scope, obj, spec)
     regional = scope.get("regional_selected")
+    if scope.get("visible_lift_support") is not None:
+        require(spec.get("visible_lift_visual_confirmed") == [scope["active"], live.geometry()],
+                "local_refine_visible_lift_same_draft_images_not_delivered")
     if regional is None and scope["goal"] == "lift_dent":
         require(current_deformation_proof(spec, scope, live)["status"] == "clear",
                 "local_refine_commit_deformation_visibility_unverified")
@@ -2093,7 +2118,7 @@ def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
     require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",
             "commit", "revert", "measure", "measure_sparse", "measure_periphery", "preview_periphery",
-            "measure_transition", "preview_transition"},
+            "measure_transition", "preview_transition", "plan_visible_lift"},
             "local_refine_operation_invalid")
     guard_deadline(spec)
     original, root = isolated_file(spec)
@@ -2113,6 +2138,7 @@ def dispatch(spec, host=None):
         return commit(state, spec, path, receipt, original)
     scope, obj = bound_scope(state, spec)
     handlers = {"preview": preview, "review": review, "view_preview": view_preview, "revert": revert,
+                "plan_visible_lift": visible_trial.plan,
                 "measure_sparse": measure_sparse, "measure_periphery": periphery, "preview_periphery": periphery,
                 "measure_transition": periphery, "preview_transition": periphery}
     return handlers[op](spec, scope, obj)

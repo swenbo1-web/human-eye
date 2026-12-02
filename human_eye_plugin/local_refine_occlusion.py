@@ -25,8 +25,16 @@ class _Unknown(ValueError):
     pass
 
 
-class _Work:
+class _Allowance:
+    """One set of the existing work caps across the optional support checks."""
+
     def __init__(self):
+        self.box_rows = self.exact_pairs = self.clip_units = 0
+
+
+class _Work:
+    def __init__(self, allowance):
+        self.allowance = allowance
         self.box_rows = 0
         self.exact_pairs = 0
         self.clip_units = 0
@@ -35,10 +43,21 @@ class _Work:
         self.scratch_bytes_bound = 0
         self.exact_vertices = 0
 
+    def box(self, rows):
+        self.box_rows += rows
+        self.allowance.box_rows += rows
+
+    def pair(self):
+        if self.allowance.exact_pairs >= MAX_EXACT_PAIRS:
+            raise _Unknown("occlusion_exact_candidate_work_limit")
+        self.exact_pairs += 1
+        self.allowance.exact_pairs += 1
+
     def consume(self, units, _stage):
-        self.clip_units += units
-        if self.clip_units > MAX_CLIP_WORK:
+        if self.allowance.clip_units + units > MAX_CLIP_WORK:
             raise _Unknown("occlusion_exact_clipping_work_limit")
+        self.clip_units += units
+        self.allowance.clip_units += units
 
     def receipt(self):
         return {"box_rows": self.box_rows, "exact_pairs": self.exact_pairs, "clip_units": self.clip_units,
@@ -195,7 +214,8 @@ def _witness(view, surfaces, subject, target_row, blocker_id, blocker_row, point
             "positive_area_overlap": interior}
 
 
-def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, metres, guard):
+def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, metres, guard,
+          allowance=None, _collect=False, _registered_row=None):
     """Prove first-layer coverage on all triangles incident to moved vertices at one endpoint.
 
     The plane through the registered origin is translated parallel to itself for
@@ -205,8 +225,10 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
     front of the changed face, not the globally nearest blocker.
     """
     started = perf_counter_ns()
-    work = _Work()
+    allowance = _Allowance() if allowance is None else allowance
+    work = _Work(allowance)
     world = None
+    relations = []
     target_count = 0
     total = 0
     blockers = {}
@@ -222,7 +244,15 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
         return {"status": status, "reason": reason, "coverage": {
                     **coverage, "changed_faces": target_count, "evaluated_triangles": total},
                 "witness": witness, "confirmed_blockers": blockers, "incomplete_reason": incomplete_reason,
-                "work": work.receipt(), "wall_ns": perf_counter_ns() - started}
+                "work": work.receipt(), "wall_ns": perf_counter_ns() - started,
+                **({"_relations": relations} if _collect else {})}
+
+    def record_pair(target_row, blocker_id, blocker_row, reason):
+        if not _collect:
+            return
+        if len(relations) >= contact.MAX_EXAMPLES:
+            raise _Unknown("occlusion_competing_face_enumeration_limit")
+        relations.append((int(target_row), blocker_id, int(blocker_row), reason))
 
     guard()
     surfaces = snapshot.get("meshes", {})
@@ -231,12 +261,17 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
     mesh = surfaces[subject]
     if getattr(changed, "dtype", None) != np.dtype(np.bool_) or changed.shape != (len(mesh["points"]),):
         return result("unknown", "occlusion_native_moved_support_identity_unverified")
-    target_rows = np.flatnonzero(changed[mesh["triangles"]].any(axis=1))
+    targets = changed[mesh["triangles"]].any(axis=1)
+    if _registered_row is not None:
+        if type(_registered_row) is not int or not 0 <= _registered_row < len(targets):
+            return result("unknown", "occlusion_registered_face_identity_unverified")
+        targets[_registered_row] = True
+    target_rows = np.flatnonzero(targets)
     target_count = len(target_rows)
     total = sum(len(surface["triangles"]) for surface in surfaces.values())
     if not target_count:
         return result("unknown", "occlusion_changed_face_support_empty")
-    if target_count * total > MAX_BOX_ROWS:
+    if target_count * total > MAX_BOX_ROWS - allowance.box_rows:
         return result("unknown", "occlusion_broad_phase_work_limit")
 
     try:
@@ -265,6 +300,8 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
                 if unknown is None:
                     reason = "occlusion_changed_face_edge_on" if not determinant else "occlusion_changed_face_outside_ray_range"
                     unknown = {"reason": reason, "target": contact._key(subject, mesh, target_row)}
+                if _collect:
+                    raise _Unknown("occlusion_target_face_cannot_be_enumerated")
                 work.unknown_faces += 1
                 continue
             target_ids = mesh["triangles"][target_row].tolist()
@@ -272,7 +309,7 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
             near_depth = nextafter(near_lo[target_row] - epsilon_up, -inf)
             for blocker_id, (a, b, depth_lo, depth_hi) in boxes.items():
                 guard()
-                work.box_rows += len(a)
+                work.box(len(a))
                 keep = (depth_hi >= max(slab_low, near_depth)) & (depth_lo <= slab_high)
                 for axis in _XY:
                     keep &= (a[:, axis] <= hi[target_row, axis]) & (b[:, axis] >= lo[target_row, axis])
@@ -282,9 +319,7 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
                 for index, blocker_row in enumerate(rows):
                     if not index % 16:
                         guard()
-                    work.exact_pairs += 1
-                    if work.exact_pairs > MAX_EXACT_PAIRS:
-                        raise _Unknown("occlusion_exact_candidate_work_limit")
+                    work.pair()
                     blocker = projected(blocker_id, blocker_row)
                     finite = _clip_depth(blocker, view.low, 1, work)
                     finite = _clip_depth(finite, view.high, -1, work)
@@ -306,6 +341,7 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
                         continue
                     if positive_area and max(gaps) > view.epsilon:
                         reason = "occlusion_confirmed_changed_face_interior"
+                        record_pair(target_row, blocker_id, blocker_row, reason)
                         face_blocked = True
                         origin_kind = "same_object" if blocker_id == subject else "other_surface"
                         if origin_kind not in blockers:
@@ -313,9 +349,10 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
                                 blocker_row, overlap, gaps, target, determinant, blocker, metres, reason, interior=True)
                         continue
                     face_unknown = True
+                    reason = ("occlusion_competing_depth_within_tolerance" if positive_area else
+                              "occlusion_competing_screen_boundary_or_edge_on")
+                    record_pair(target_row, blocker_id, blocker_row, reason)
                     if unknown is None:
-                        reason = ("occlusion_competing_depth_within_tolerance" if positive_area else
-                                  "occlusion_competing_screen_boundary_or_edge_on")
                         unknown = _witness(view, surfaces, subject, target_row, blocker_id, blocker_row,
                                            overlap, gaps, target, determinant, blocker, metres, reason)
             if face_blocked:
@@ -335,3 +372,135 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
         witness = blockers.get("other_surface", next(iter(blockers.values())))
         return result("occluded", witness["reason"], witness)
     return result("clear") if unknown is None else result("unknown", unknown["reason"], unknown)
+
+
+def _forecast_snapshot(snapshot, subject, points):
+    mesh = snapshot["meshes"][subject]
+    proposed = contact._geometry(np.asarray(points, dtype=np.float64), mesh["matrix"],
+                                 mesh["triangles"], mesh["loops"], mesh["polygons"])
+    return {**snapshot, "meshes": {**snapshot["meshes"], subject: proposed}}
+
+
+def visible_plan(snapshot, subject, forecast_points, *, writable, hard, registered_row,
+                 origin, direction, reach, tolerance, metres, guard):
+    """Hold complete conflicting faces only at an already registered hard edge.
+
+    This is a geometric proposal, not authorization. The caller binds and
+    validates the proposal against its owning edit scope and later verifies the
+    actual Blender endpoint. All optional checks share the existing work caps.
+    """
+    allowance = _Allowance()
+    began = perf_counter_ns()
+    mesh = snapshot.get("meshes", {}).get(subject) if snapshot is not None else None
+
+    def make(status, reason=None, **fields):
+        return ({"status": status, "reason": reason, "wall_ns": perf_counter_ns() - began,
+                 "work": dict(vars(allowance)), **fields}, None, allowance)
+
+    guard()
+    if mesh is None:
+        return make("unavailable", "visible_support_native_scene_unverified")
+    points = mesh["points"]
+    if (not isinstance(forecast_points, np.ndarray) or forecast_points.shape != points.shape
+            or not np.isfinite(forecast_points).all()
+            or not np.array_equal(forecast_points, forecast_points.astype(np.float32).astype(np.float64))
+            or not isinstance(writable, np.ndarray) or writable.dtype != np.bool_
+            or writable.shape != (len(points),) or not hard
+            or any(m.dtype != np.bool_ or m.shape != writable.shape or np.any(m & writable)
+                   for m in hard.values())):
+        return make("unavailable", "visible_support_exact_native_forecast_or_permissions_unverified")
+    faces = mesh["triangles"]
+    if type(registered_row) is not int or not 0 <= registered_row < len(faces):
+        return make("unavailable", "visible_support_registered_face_unverified")
+    moved = np.any(forecast_points != points, axis=1)
+    if not np.any(moved) or np.any(moved & ~writable):
+        return make("unavailable", "visible_support_motion_outside_original_permission_or_empty")
+    options = dict(origin=origin, direction=direction, reach=reach, tolerance=tolerance,
+                   metres=metres, guard=guard, allowance=allowance, _registered_row=registered_row)
+    initial = check(snapshot, subject, moved, _collect=True, **options)
+    pairs = initial.pop("_relations")
+    if initial["status"] == "clear":
+        return make("unneeded", "visible_support_current_endpoint_already_clear", before=initial)
+    if initial.get("incomplete_reason") or not pairs:
+        return make("unavailable", "visible_support_initial_enumeration_incomplete", before=initial)
+
+    conflicts = {}
+    protected_world = contact._World({subject: mesh})
+
+    def admit(rows):
+        for target, blocker_id, blocker, reason in rows:
+            if target == registered_row:
+                return "visible_support_registered_center_not_clear"
+            if blocker_id != subject:
+                return "visible_support_independent_foreground"
+            verts = faces[blocker]
+            if len(set(verts.tolist())) != 3:
+                return "visible_support_degenerate_protected_competitor"
+            try:
+                if not any(exact.normal(protected_world.triangle(subject, blocker))):
+                    return "visible_support_degenerate_protected_competitor"
+            except ValueError:
+                return "visible_support_protected_competitor_native_geometry_unverified"
+            # Require a native edge in one trusted hard region. Mesh identity,
+            # colour and nearby coordinates alone cannot establish permission.
+            regions = [name for name, mask in hard.items() if np.count_nonzero(mask[verts]) >= 2]
+            if len(regions) != 1 or np.any(writable[verts]) or np.any(moved[verts]):
+                return "visible_support_competitor_not_registered_static_protection"
+            conflicts.setdefault((target, blocker, reason), regions[0])
+        return None
+
+    reason = admit(pairs)
+    if reason:
+        return make("unavailable", reason, before=initial)
+    try:
+        ordinary = _forecast_snapshot(snapshot, subject, forecast_points)
+    except (ArithmeticError, ValueError):
+        return make("unavailable", "visible_support_exact_forecast_unverified", before=initial)
+    endpoint = check(ordinary, subject, moved, _collect=True, **options)
+    end_pairs = endpoint.pop("_relations")
+    if endpoint.get("incomplete_reason") or (endpoint["status"] != "clear" and not end_pairs):
+        return make("unavailable", "visible_support_forecast_enumeration_incomplete", before=initial,
+                    ordinary_forecast=endpoint)
+    guard()
+    reason = admit(end_pairs)
+    if reason:
+        return make("unavailable", reason, before=initial, ordinary_forecast=endpoint)
+    frozen_rows = sorted({row for a, b, _ in conflicts for row in (a, b)})
+    fixed = np.unique(faces[frozen_rows])
+    if np.any(np.isin(faces[registered_row], fixed)):
+        return make("unavailable", "visible_support_would_freeze_registered_center", before=initial)
+    reduced = forecast_points.copy()
+    reduced[fixed] = points[fixed]
+    kept = np.any(reduced != points, axis=1)
+    if not np.any(kept) or np.array_equal(kept, moved):
+        return make("unavailable", "visible_support_no_strict_nonzero_subset", before=initial)
+    result_faces = kept[faces].any(axis=1)
+    result_faces[registered_row] = True
+    if np.any(result_faces[frozen_rows]):
+        return make("unavailable", "visible_support_frozen_native_face_still_moves", before=initial)
+    # Each retained row was already checked at exactly this before
+    # endpoint and is outside every enumerated competing pair. There is
+    # no geometry or origin change between this proof and that scan.
+    before = {**initial, "status": "clear", "reason": None, "witness": None, "confirmed_blockers": {},
+              "coverage": {**initial["coverage"], "changed_faces": int(result_faces.sum())},
+              "proof": "subset_of_complete_original_endpoint_enumeration",
+              "work": {**initial["work"], "cleared_faces": int(result_faces.sum()),
+                       "unknown_faces": 0, "occluded_faces": 0,
+                       "source_enumeration_faces": initial["coverage"]["changed_faces"]}}
+    guard()
+    try:
+        masked = _forecast_snapshot(snapshot, subject, reduced)
+    except (ArithmeticError, ValueError):
+        return make("unavailable", "visible_support_exact_forecast_unverified", before=initial)
+    forecast = check(masked, subject, kept, **options)
+    if forecast["status"] != "clear":
+        return make("unavailable", "visible_support_residual_face_visibility_unverified", before=before,
+                    forecast=forecast)
+    frozen_pairs = [{"target_row": a, "blocker_row": b, "reason": reason, "protected_region": label}
+                    for (a, b, reason), label in sorted(conflicts.items())]
+    receipt, _, _ = make("qualified", before=before, forecast=forecast,
+                         original_forecast_status=endpoint["status"], frozen_pairs=frozen_pairs,
+                         fixed_face_rows=frozen_rows, fixed_vertices=fixed.tolist(),
+                         suppressed_vertices=np.flatnonzero(moved & ~kept).tolist(),
+                         retained_vertex_count=int(kept.sum()))
+    return receipt, reduced, allowance

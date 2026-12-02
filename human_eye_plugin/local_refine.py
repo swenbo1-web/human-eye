@@ -21,6 +21,7 @@ _STRENGTHS = ("subtle", "light", "moderate")
 _FIELDS = {
     "bind": {"region_ref", "evidence_ref", "layer", "goal", "protect"},
     "preview": {"scope_ref", "edit", "strength"},
+    "plan_visible_lift": {"scope_ref", "strength"},
     "review": {"preview_ref"},
     "revert": {"preview_ref"},
     "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
@@ -328,6 +329,17 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if not self.ordinary_guidance:
+            schema["properties"]["op"]["enum"].remove("plan_visible_lift")
+        else:
+            schema["properties"]["visible_lift_plan_ref"] = {"type":"string", "description":(
+                "On preview only, explicitly choose the exact current visible-only lift plan and keep all listed "
+                "frozen vertices. Omit for a strict whole lift. Never use this choice for a request requiring the whole lift.")}
+            schema["properties"]["support_detail"] = {"const":"faces", "description":(
+                "On plan_visible_lift or review, return the source faces and fixed native vertices. Read-only.")}
+            tool["description"] += (" plan_visible_lift is a read-only optional assessment for a bound fixed lift. "
+                                    "Use its explicit plan reference on preview only if the user permits leaving "
+                                    "the listed obscured boundary fixed. Otherwise ordinary preview remains strict.")
         if self.center_permission is None:
             for op in _TRANSITION_OPS:
                 schema["properties"]["op"]["enum"].remove(op)
@@ -900,6 +912,23 @@ class LocalRefinement:
             self._guided_preview = None
         return value
 
+    def record_visible_lift_publication(self, args, default_session, result):
+        known = self._ordinary_draft
+        if (known is None or args.get("op") != "view_preview"
+                or args.get("session_id", default_session) != self.session_id
+                or result.get("isError") is not False):
+            return
+        parts = result["content"]
+        value = json.loads(parts[0]["text"])
+        if (value.get("status") != "preview_view" or value.get("preview_ref") != known["ref"]
+                or value.get("evaluated_geometry_sha256") != known["geometry"]):
+            return
+        for image in value["images"]:
+            index = image["content_index"]
+            if (0 < index < len(parts) and parts[index].get("type") == "image"
+                    and parts[index].get("mimeType") == "image/png"):
+                known["signed_view_roles"].add(image["role"])
+
     def _ordinary_result(self, value, args):
         op, status = args["op"], value.get("status")
         scope, draft = value.get("scope_ref"), value.get("preview_ref")
@@ -918,6 +947,9 @@ class LocalRefinement:
             actions = {f"preview_{strength}": self._action("preview", scope_ref=scope, edit=intent,
                                                           strength=strength, **direction)
                        for strength in strengths if strength in permitted}
+            if intent == "lift_dent":
+                actions.update({f"plan_visible_lift_{strength}": self._action("plan_visible_lift",
+                                scope_ref=scope, strength=strength) for strength in strengths if strength in permitted})
             return {**value, "guided_refine": {
                         "confirmed": "current_shape_key_scope",
                         "decision": "Binding moved no points. Only send an explicitly authorized trial."},
@@ -935,10 +967,20 @@ class LocalRefinement:
                         "decision": "Keep the shape if diagnosing. If the user explicitly asked to shape outward, "
                                     "only a fresh lift_dent binding can authorize a reversible lift trial."},
                     "next_actions": actions}
+        if op == "plan_visible_lift" and status == "visible_lift_plan":
+            return {**value, "next_actions":{"preview_visible_only":self._action("preview", scope_ref=scope,
+                edit="lift_dent", strength=value["strength"], direction="surface_outward",
+                visible_lift_plan_ref=value["plan_ref"])}}
         if op == "preview" and status == "previewed":
             self._ordinary_observation = None
             self._ordinary_draft = {"ref": draft, "scope": scope, "geometry": value["evaluated_geometry_sha256"],
-                                    "view_roles": set(), "review_ref": None}
+                                    "view_roles": set(), "signed_view_roles": set(), "review_ref": None}
+        if op == "revert" and status == "reverted" and value.get("restored_selected_preview_ref"):
+            self._ordinary_observation = None
+            self._ordinary_draft = {"ref":value["restored_selected_preview_ref"], "scope":value["scope_ref"],
+                "geometry":value["evaluated_geometry_sha256"], "view_roles":set(),
+                "signed_view_roles":set(), "review_ref":None}
+            return value
         if (op == "revert" and status == "reverted") or (op == "commit" and status == "saved"):
             self._ordinary_draft = None
             self._ordinary_observation = None
@@ -1081,12 +1123,20 @@ class LocalRefinement:
             raise ValueError("local_refine_center_permission_not_configured")
         if op == "measure_sparse" and self.sparse_targets is None:
             raise ValueError("local_refine_sparse_targets_not_configured")
+        if op == "plan_visible_lift" and not self.ordinary_guidance:
+            raise ValueError("local_refine_visible_lift_requires_ordinary_armed_session")
         fields = set(args) - {"op", "session_id"}
         required, optional = _FIELDS[op], _OPTIONAL_FIELDS.get(op, set())
         if op == "review" and self.center_permission is not None:
             optional = optional | {"detection_detail"}
         if op == "review" and self.profile_enabled:
             optional = optional | {"profile_detail"}
+        if self.ordinary_guidance and op in {"plan_visible_lift", "review"}:
+            optional = optional | {"support_detail"}
+        if self.ordinary_guidance and op == "preview" and args.get("edit") == "lift_dent":
+            optional = optional | {"visible_lift_plan_ref"}
+        if "support_detail" in args and args["support_detail"] != "faces":
+            raise ValueError("local_refine_visible_support_detail_invalid")
         if "profile_detail" in args and args["profile_detail"] != "summary":
             raise ValueError("local_refine_profile_detail_invalid")
         sparse_preview = (op == "preview" and args.get("edit") == "repair_sparse"
@@ -1172,6 +1222,8 @@ class LocalRefinement:
                     or (args["edit"] == "lift_dent" and direction is None)
                     or args["strength"] not in ("subtle", "light", "moderate")):
                 raise ValueError("local_refine_preview_intent_direction_or_strength_unsupported")
+        elif op == "plan_visible_lift" and args["strength"] not in _STRENGTHS:
+            raise ValueError("local_refine_visible_lift_strength_unsupported")
         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
                                  or args["delivery"] != "save_copy_and_reopen"):
             raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
@@ -1204,6 +1256,12 @@ class LocalRefinement:
     def execute(self, args, default_session):
         spec = self._request(args, default_session)
         service = self.service
+        if self.ordinary_guidance and spec["op"] == "commit":
+            known = self._ordinary_draft
+            needed = {"target_angle_before", "target_angle_preview", "portrait_before", "portrait_preview"}
+            if (known is not None and known["ref"] == args["preview_ref"]
+                    and needed <= known["signed_view_roles"]):
+                spec["visible_lift_visual_confirmed"] = [known["ref"], known["geometry"]]
         if self.require_regional_visual_review and spec["op"] == "commit":
             identity = {"session_id": spec["session_id"], "preview_ref": spec["preview_ref"]}
             if not self._missing_regional_views(**identity):
