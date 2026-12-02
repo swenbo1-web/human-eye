@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "已选稿的中心能否逐点保持，只把有可靠参照且单独获准的周边凹陷补回，并让模型看过同稿原图再决定？"
+    "next_research_question": "用户说看清再留时，模型能否收到足以分辨最后一笔的同稿原图，用户能否在保存件内单独开关这笔并准确回到上一稿？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-LAST-STROKE-REVIEW-031",
+    "status": "dispatched_last_stroke_images_and_editable_comparison",
+    "contract": "docs/M6_PLUGIN_REFINE_LAST_STROKE_REVIEW_031_TASK.md",
+    "contract_commit": "f5c53f179338a82c06c13604a47dd6e144ec53aa",
+    "contract_blob": "16c05c51ad644b10a1bb0a2a9e496c16b977b3aa",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "78f9765357ebb9ccfbdef5d561d0a1b3117c15cb",
+    "implementation_start_product": "784c5022045c01bf8bf8f71232b2505a5c08c992",
+    "scope": "用户要求看清最后一笔后再决定。补齐当前稿实际所需的原尺寸照片，并把上次选稿和这次补笔分别保存在可开关的形态键。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_refine_keep_center_030": {
     "id": "M6-PLUGIN-REFINE-KEEP-CENTER-030",
-    "status": "dispatched_keep_selected_center_and_extend_authorized_region",
+    "status": "reviewed_two_saved_geometries_one_complete_visual_choice",
     "contract": "docs/M6_PLUGIN_REFINE_KEEP_CENTER_030_TASK.md",
     "contract_commit": "237c1b61b75e7da4ab0b583c4217c520a868a669",
     "contract_blob": "aa49f3c7da596dad90d4675022805d30f03485a4",
@@ -45,9 +62,29 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_evidence_commit": "78f9765357ebb9ccfbdef5d561d0a1b3117c15cb",
+    "implementation_product_commit": "784c5022045c01bf8bf8f71232b2505a5c08c992",
+    "review_doc": "docs/M6_PLUGIN_REFINE_KEEP_CENTER_030_REVIEW.md",
+    "review_commit": "f5c53f179338a82c06c13604a47dd6e144ec53aa",
+    "raw_inventory_sha256": "689364ac5d57f2dd9d36a3af43a5f3739a05b4e5dcdcd5b8a81778b776497b6f",
+    "raw_files": 1943,
+    "formal_submitted": 2,
+    "model_selected_files": 2,
+    "complete_presave_visual_choices": 1,
+    "independent_comparison_blends": 2,
+    "remaining_over_tolerance": {
+      "face": {
+        "old_brush": 91,
+        "fixed_edge": 20
+      },
+      "richie": {
+        "old_brush": 3,
+        "fixed_edge": 0
+      }
+    }
   },
   "prior_plugin_partial_light_stroke_029": {
     "id": "M6-PLUGIN-PARTIAL-LIGHT-STROKE-029",
@@ -2003,6 +2040,15 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-REFINE-LAST-STROKE-REVIEW-031",
+    "contract_commit": "f5c53f179338a82c06c13604a47dd6e144ec53aa",
+    "accepted": true,
+    "attempts": 1,
+    "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_dent_repair_022_history": {
     "cycle_id": "M6-PLUGIN-DENT-REPAIR-022",
     "contract_commit": "b99cd7c5b78226a099b6ac55cc75cbd8b05d8e42",
     "accepted": true,
