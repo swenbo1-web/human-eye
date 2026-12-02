@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "模型能否用插件的实测在风持眼下按不同要求挑选、复核并保存同一稿，在看不清时撤回，普通美术任务里又会如何取舍？"
+    "next_research_question": "普通用户用自然语言要求轻提时，模型能否用插件从正确皮肤做到第一笔试稿，按同稿局部实测和全脸外观取舍，并在只要诊断时保持原形？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-ORDINARY-INTENT-039",
+    "status": "dispatched_ordinary_refine_intent_and_first_trial",
+    "contract": "docs/M6_PLUGIN_REFINE_ORDINARY_INTENT_039_TASK.md",
+    "contract_commit": "b73f9bd821f7efdc429f5412b2394336bf646073",
+    "contract_blob": "57df62c2c8450c741960714c7e8d6a9c313aea28",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "5fe86896adcdf340d0bab300e00812e16f62053f",
+    "implementation_start_product": "587f2c8a834b3124ec07922286b167f545c9079c",
+    "scope": "在普通已标皮肤上支持用户明确授权的第一笔试稿和同稿效果探测，验证风持、Face 与仅诊断停手，不扩大原保护和写入范围。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_refine_stroke_choice_038": {
     "id": "M6-PLUGIN-REFINE-STROKE-CHOICE-038",
-    "status": "dispatched_existing_plugin_stroke_choice_validation",
+    "status": "accepted_explicit_stroke_conditions_natural_requests_no_trial",
     "contract": "docs/M6_PLUGIN_REFINE_STROKE_CHOICE_038_TASK.md",
     "contract_commit": "05e72595102087e3539f8dd7fb1e09f5c8f096fe",
     "contract_blob": "fc0164689e73760a2f7bb2005dc949af388f98ec",
@@ -45,9 +62,17 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_commit": "5fe86896adcdf340d0bab300e00812e16f62053f",
+    "product": "587f2c8a834b3124ec07922286b167f545c9079c",
+    "review": "docs/M6_PLUGIN_REFINE_STROKE_CHOICE_038_REVIEW.md",
+    "planning_commit": "b73f9bd821f7efdc429f5412b2394336bf646073",
+    "audit": "verification/m6_stroke_choice_038_review/RESULTS.json",
+    "raw_count": 2009,
+    "raw_inventory_sha256": "aee69be2fc737a2b7c9db0a895672cdadd242dddef2811953d249cabee128ba1",
+    "findings": "两个数值要求实存正确稿和一次遮挡撤回，3/3；自然题0/2有稿。五格首次均缺可撤回稿层，31次绑定中24次失败。两自然格分别实收同一6616字节皮肤来源近裁，旧版的正文截短，原评分漏计该张图。"
   },
   "prior_plugin_refine_local_profile_037": {
     "id": "M6-PLUGIN-REFINE-LOCAL-PROFILE-037",
@@ -2239,6 +2264,14 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-REFINE-ORDINARY-INTENT-039",
+    "contract_commit": "b73f9bd821f7efdc429f5412b2394336bf646073",
+    "accepted": true,
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_refine_stroke_choice_038_history": {
     "cycle_id": "M6-PLUGIN-REFINE-STROKE-CHOICE-038",
     "contract_commit": "05e72595102087e3539f8dd7fb1e09f5c8f096fe",
     "accepted": true,
