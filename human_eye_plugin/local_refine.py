@@ -30,11 +30,17 @@ _FIELDS = {
     "measure_sparse": {"scope_ref"},
     "measure_periphery": {"scope_ref", "preview_ref"},
     "preview_periphery": {"scope_ref", "preview_ref", "permission_id"},
+    "measure_transition": {"scope_ref", "preview_ref"},
+    "preview_transition": {"scope_ref", "preview_ref", "permission_id"},
 }
+_TRANSITION_OPS = ("measure_transition", "preview_transition")
+_TRANSITION_COMPLETIONS = ("center_and_transition", "every_inner_half")
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
                     "measure_sparse": {"target_id", "preview_ref"},
                     "measure_periphery": {"permission_id", "completion"},
                     "preview_periphery": {"completion"},
+                    "measure_transition": {"completion", "target_fraction", "permission_id"},
+                    "preview_transition": {"completion", "target_fraction"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
 _VIEW_LIMIT = 3 * 1024 * 1024
@@ -144,8 +150,8 @@ class LocalRefinement:
         if (not service.production_mode or type(settings) is not dict
                 or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
                                                                 "sparse_targets", "guided_actions", "partial_light",
-                                                                "regional_permission", "regional_visual",
-                                                                "require_regional_visual_review"}):
+                                                                "regional_permission", "center_permission", "regional_visual",
+                                                                "require_regional_visual_review", "historical_transition"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -192,27 +198,49 @@ class LocalRefinement:
                 raise ValueError("local_refine_trusted_registered_cameras_required")
             self.spec["visual"] = deepcopy(self.visual)
         self.regional_permission = settings.get("regional_permission")
+        self.center_permission = settings.get("center_permission")
+        historical = settings.get("historical_transition")
+        if "historical_transition" in settings:
+            if (type(historical) is not dict
+                    or historical.keys() != {"selected_preview_ref", "preview_ref", "evaluated_geometry_sha256"}
+                    or any(type(historical[k]) is not str or not historical[k].startswith("local-refine-preview:")
+                           or len(historical[k]) > 256 for k in ("selected_preview_ref", "preview_ref"))
+                    or historical["selected_preview_ref"] == historical["preview_ref"]
+                    or type(historical["evaluated_geometry_sha256"]) is not str
+                    or re.fullmatch(r"[0-9a-f]{64}", historical["evaluated_geometry_sha256"]) is None
+                    or self.center_permission is None or "review_file" not in settings
+                    or "reopen" in settings or "require_regional_visual_review" in settings):
+                raise ValueError("local_refine_historical_transition_requires_read_only_bound_review")
+            self.spec["historical_transition"] = deepcopy(historical)
+        if {"regional_permission", "center_permission"} <= settings.keys():
+            raise ValueError("local_refine_center_and_periphery_need_separate_permission")
+        self.selected_permission = self.regional_permission or self.center_permission
         self.regional_visual = settings.get("regional_visual", self.visual)
         self._regional_viewed = None
         self._regional_delivery = None
         self.require_regional_visual_review = settings.get("require_regional_visual_review", False)
-        if "regional_permission" in settings:
-            permit = self.regional_permission
+        if "regional_permission" in settings or "center_permission" in settings:
+            key = "center_permission" if "center_permission" in settings else "regional_permission"
+            permit = settings[key]
             digests = ("selected_geometry_sha256", "selected_shape_key_coordinate_sha256")
-            if (type(permit) is not dict or set(permit) != {"permission_id", "vertices", "extra_total_mm", *digests}
+            vertex_fields = {"vertices", "inspection_vertices"} if key == "center_permission" else {"vertices"}
+            if (type(permit) is not dict or set(permit) != {"permission_id", "extra_total_mm", *vertex_fields, *digests}
                     or type(permit["permission_id"]) is not str or not TOKEN.fullmatch(permit["permission_id"])
-                    or type(permit["vertices"]) is not list or not permit["vertices"]
-                    or any(type(index) is not int or index < 0 for index in permit["vertices"])
-                    or len(set(permit["vertices"])) != len(permit["vertices"])
+                    or any(type(permit[field]) is not list or not permit[field]
+                           or any(type(index) is not int or index < 0 for index in permit[field])
+                           or len(set(permit[field])) != len(permit[field]) for field in vertex_fields)
                     or type(permit["extra_total_mm"]) not in (int, float)
                     or not isfinite(permit["extra_total_mm"]) or permit["extra_total_mm"] < 0
                     or any(type(permit[name]) is not str or re.fullmatch(r"[0-9a-f]{64}", permit[name]) is None
                            for name in digests)
-                    or "review_file" in settings):
-                raise ValueError("local_refine_regional_permission_invalid")
-            self.spec["regional_permission"] = deepcopy(permit)
+                    or ("review_file" in settings and historical is None)):
+                raise ValueError("local_refine_" + key + "_invalid")
+            if key == "center_permission" and (not set(permit["vertices"]) <= set(permit["inspection_vertices"])
+                                               or self.visual is None):
+                raise ValueError("local_refine_center_writes_require_registered_inspection")
+            self.spec[key] = deepcopy(permit)
         if "regional_visual" in settings:
-            if (self.regional_permission is None or self.visual is None or type(self.regional_visual) is not dict
+            if (self.selected_permission is None or self.visual is None or type(self.regional_visual) is not dict
                     or len(json.dumps(self.regional_visual, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384):
                 raise ValueError("local_refine_regional_visual_registration_invalid")
             self.spec["regional_visual"] = deepcopy(self.regional_visual)
@@ -258,7 +286,7 @@ class LocalRefinement:
                     or re.fullmatch(r"[0-9a-f]{64}", self.reopen["blender_sha256"]) is None):
                 raise ValueError("local_refine_trusted_independent_blender_required")
         if (type(self.require_regional_visual_review) is not bool or self.require_regional_visual_review
-                and (self.regional_permission is None or self.regional_visual is None or self.reopen is None)):
+                and (self.selected_permission is None or self.regional_visual is None or self.reopen is None)):
             raise ValueError("local_refine_required_regional_visual_review_needs_owned_delivery")
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
@@ -269,6 +297,25 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if self.center_permission is None:
+            for op in _TRANSITION_OPS:
+                schema["properties"]["op"]["enum"].remove(op)
+        else:
+            schema["properties"].update(
+                permission_id={"const": self.center_permission["permission_id"]},
+                completion={"enum": list(_TRANSITION_COMPLETIONS), "default": "center_and_transition"},
+                target_fraction={"const": .5, "description": "Half the remaining depth of the selected draft."},
+                detection_detail={"enum": ["summary", "points"], "default": "summary"})
+            tool["description"] += (
+                " With separate written permission for the center, call measure_transition with the selected "
+                "moderate scope_ref and exact preview_ref. Use completion=center_and_transition when the center "
+                "must reach half and the surrounding transition may improve as constraints allow. Use "
+                "completion=every_inner_half when the user requires every inner site to reach half or keep the "
+                "draft unchanged. Only send an offered next_actions.preview_transition if that matches the user. "
+                "Every actual preview returns read-only transition_detection from its native coordinates before "
+                "any photo or decision. Use review with detection_detail=points to read its native point witnesses. Review "
+                "keeps the authorized area and geometry fixed. Revert restores the exact accepted medium. "
+                "The user chooses whether to save. Use the offered matching views before that decision.")
         if self.regional_permission is None:
             for op in ("measure_periphery", "preview_periphery"):
                 schema["properties"]["op"]["enum"].remove(op)
@@ -364,6 +411,8 @@ class LocalRefinement:
             schema["properties"]["op"]["enum"] = [name for name in schema["properties"]["op"]["enum"] if name in allowed]
             allowed_fields = {"op", "session_id"} | set().union(
                 *(_FIELDS[op] | _OPTIONAL_FIELDS.get(op, set()) for op in schema["properties"]["op"]["enum"]))
+            if self.center_permission is not None:
+                allowed_fields.add("detection_detail")
             schema["properties"] = {key: value for key, value in schema["properties"].items() if key in allowed_fields}
             schema["properties"]["preview_ref"] = {"const": "current"}
             schema["properties"]["session_id"]["description"] = "Session for the saved draft under review."
@@ -375,6 +424,11 @@ class LocalRefinement:
                 "to measure the same draft or see the original crop where its geometry changed. Review checks the "
                 "identity of the saved draft and takes preview_ref=current without a scope_ref. This is read-only."
             )
+            if self.center_permission is not None:
+                tool["description"] += (
+                    " This is a historical comparison, separate from the editor's current scene. "
+                    "View the complete same-pose pair first. Review then gives a read-only transition_detection "
+                    "from the archived draft and approved reference, with no write or edit operations available.")
         tool["description"] += (" Measure without writing with a fresh observed region_ref, or a bound "
             "scope_ref and its current preview_ref. Returns target depth only when an authorized corresponding "
             "reference is available. Positive signed residual means a remaining dent, negative means overshoot.")
@@ -481,7 +535,7 @@ class LocalRefinement:
         required = self._required_regional_views()
         if (value.get("status") != "preview_view" or value.get("regional_draft") is not True
                 or view not in required or value.get("preview_ref") != args["preview_ref"]
-                or value.get("base_geometry_sha256") != self.regional_permission["selected_geometry_sha256"]
+                or value.get("base_geometry_sha256") != self.selected_permission["selected_geometry_sha256"]
                 or value.get("evaluated_geometry_sha256") == value["base_geometry_sha256"]):
             return
         roles = [name + "_" + state for name in _VIEW_SETS[view] for state in ("before", "preview")]
@@ -533,11 +587,21 @@ class LocalRefinement:
             return {**value, "next_actions": {
                 "view_complete": self._action("view_preview", preview_ref=value["restored_selected_preview_ref"],
                                               view_set="complete")}}
-        if (op == "preview" and status == "previewed" and self.regional_permission is not None
-                and value.get("evaluated_geometry_sha256") == self.regional_permission["selected_geometry_sha256"]
-                and value.get("shape_key_coordinate_sha256") == self.regional_permission["selected_shape_key_coordinate_sha256"]):
+        if (op == "preview" and status == "previewed" and self.selected_permission is not None
+                and value.get("evaluated_geometry_sha256") == self.selected_permission["selected_geometry_sha256"]
+                and value.get("shape_key_coordinate_sha256") == self.selected_permission["selected_shape_key_coordinate_sha256"]):
+            if self.center_permission is not None:
+                return {**value, "next_actions": {"measure_transition": self._action("measure_transition",
+                    scope_ref=value["scope_ref"], preview_ref=draft,
+                    permission_id=self.center_permission["permission_id"])}}
             return {**value, "next_actions": {"measure_periphery": self._action("measure_periphery",
                 scope_ref=value["scope_ref"], preview_ref=draft)}}
+        if op == "measure_transition" and not value.get("regional_draft"):
+            if value.get("transition", {}).get("status") != "proposed":
+                return value
+            return {**value, "next_actions": {"preview_transition": self._action("preview_transition",
+                scope_ref=value["scope_ref"], preview_ref=draft, permission_id=args["permission_id"],
+                completion=args.get("completion","center_and_transition"), target_fraction=.5)}}
         if not (value.get("regional_draft") or op == "measure_periphery"
                 or op == "preview_periphery" and value.get("status") == "no_repair"):
             return value
@@ -549,7 +613,10 @@ class LocalRefinement:
             actions["preview_periphery"] = self._action("preview_periphery", scope_ref=value["scope_ref"],
                 preview_ref=draft, permission_id=args["permission_id"], completion="supported_only")
         elif value.get("regional_draft"):
-            actions["measure_periphery"] = self._action("measure_periphery", scope_ref=value["scope_ref"], preview_ref=draft)
+            if self.center_permission is not None:
+                actions["detection_points"] = self._action("review", preview_ref=draft, detection_detail="points")
+            else:
+                actions["measure_periphery"] = self._action("measure_periphery", scope_ref=value["scope_ref"], preview_ref=draft)
             required_views = {"complete"}
             if self.regional_visual is not None and self.regional_visual.get("closeup") is not None:
                 required_views.add("closeup")
@@ -583,7 +650,7 @@ class LocalRefinement:
         return {**value, "next_actions": actions}
 
     def guided_result(self, value, args):
-        if self.regional_permission is not None:
+        if self.selected_permission is not None and self.review_file is None:
             regional = self.regional_result(value, args)
             if regional is not value:
                 return regional
@@ -814,10 +881,14 @@ class LocalRefinement:
             raise ValueError("local_refine_session_is_not_editable")
         if op in {"measure_periphery", "preview_periphery"} and self.regional_permission is None:
             raise ValueError("local_refine_regional_permission_not_configured")
+        if op in _TRANSITION_OPS and self.center_permission is None:
+            raise ValueError("local_refine_center_permission_not_configured")
         if op == "measure_sparse" and self.sparse_targets is None:
             raise ValueError("local_refine_sparse_targets_not_configured")
         fields = set(args) - {"op", "session_id"}
         required, optional = _FIELDS[op], _OPTIONAL_FIELDS.get(op, set())
+        if op == "review" and self.center_permission is not None:
+            optional = optional | {"detection_detail"}
         sparse_preview = (op == "preview" and args.get("edit") == "repair_sparse"
                           and self.sparse_targets is not None)
         if sparse_preview:
@@ -832,7 +903,7 @@ class LocalRefinement:
             if op in {"preview", "view_preview"}:
                 raise RefineArgumentsError(args, self.session_id, required, optional)
             raise ValueError("local_refine_operation_arguments_invalid")
-        for key in fields - {"region_ref", "protect", "allowed_strengths"}:
+        for key in fields - {"region_ref", "protect", "allowed_strengths", "target_fraction"}:
             val = args[key]
             if type(val) is not str or not val.strip() or len(val.encode("utf8")) > 256:
                 error = "local_refine_" + key + "_invalid"
@@ -907,6 +978,13 @@ class LocalRefinement:
         elif op in {"measure_periphery", "preview_periphery"}:
             if args.get("completion", "supported_only") not in {"supported_only", "full_only"}:
                 raise ValueError("local_refine_regional_completion_invalid")
+        elif op in _TRANSITION_OPS:
+            fraction = args.get("target_fraction", .5)
+            if (type(fraction) is not float or fraction != .5
+                    or args.get("completion", "center_and_transition") not in _TRANSITION_COMPLETIONS):
+                raise ValueError("local_refine_transition_requires_registered_half_target_and_intent")
+        elif op == "review" and args.get("detection_detail", "summary") not in {"summary", "points"}:
+            raise ValueError("local_refine_detection_detail_invalid")
         elif op == "view_preview":
             view_set = args.get("view_set", "detail")
             if (self.visual is None or view_set not in _VIEW_SETS

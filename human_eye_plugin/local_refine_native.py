@@ -784,11 +784,12 @@ def preview(spec, scope, obj):
             **({"visual_before": baseline} if baseline is not None else {})}
 
 
-def regional_visibility(spec, scope, obj, mesh, ids):
+def regional_visibility(spec, scope, obj, mesh, ids, *, with_witness=False):
     """Confirm current source triangles from the registered exterior ray direction."""
     visible = np.zeros(len(ids), dtype=bool)
+    witnesses = {}
     if not len(ids):
-        return visible
+        return (visible, witnesses) if with_witness else visible
     ray = spec["registration"]["visibility_ray"]
     direction = unit(ray["direction_world"])
     distance = float(ray["max_distance_world"])
@@ -813,8 +814,13 @@ def regional_visibility(spec, scope, obj, mesh, ids):
             if (hit and owner.original == obj and polygon == mesh.polygons[face]
                     and np.linalg.norm(np.asarray(location) - sample) <= epsilon):
                 visible[row] = True
+                if with_witness:
+                    barycentric = [.02] * 3
+                    barycentric[mesh.faces[face].tolist().index(index)] = .96
+                    witnesses[int(index)] = {"source_triangle": int(face), "source_polygon": int(polygon),
+                        "source_vertices": mesh.faces[face].tolist(), "barycentric": barycentric}
                 break
-    return visible
+    return (visible, witnesses) if with_witness else visible
 
 
 def assess_periphery(spec, scope, obj, live):
@@ -856,6 +862,43 @@ def assess_periphery(spec, scope, obj, live):
         visible=lambda ids: regional_visibility(spec, scope, obj, live, ids))
 
 
+def assess_transition(spec, scope, obj, live):
+    require(scope["ref"] == spec["scope_ref"], "local_refine_unknown_scope")
+    require(scope["active"] is not None and scope["active"] == spec["preview_ref"],
+            "local_refine_preview_reference_expired")
+    permit = spec.get("center_permission")
+    if not permit:
+        return None, {"status": "unchanged", "reason": "center_motion_not_authorized"}
+    if not spec.get("measurement") or spec["measurement"].get("reference") is None:
+        return None, {"status": "insufficient_evidence", "reason": "no_authorized_corresponding_full_reference"}
+    if "regional_selected" in scope:
+        return None, {"status": "unchanged", "reason": "regional_trial_active_no_stacking"}
+    if (scope["goal"] != "repair_measured" or scope["strength"] != "moderate"
+            or live.geometry() != permit["selected_geometry_sha256"]
+            or scope["write_digest"] != permit["selected_shape_key_coordinate_sha256"]):
+        return None, {"status": "insufficient_evidence", "reason": "selected_moderate_draft_identity_unverified"}
+    permit_mask = mask(permit["vertices"], len(live.points), "local_refine_center_permission_indices_invalid")
+    require(not np.any(permit_mask & ~scope["eligible"]), "local_refine_center_permission_outside_registered_skin")
+    mask(permit["inspection_vertices"], len(live.points), "local_refine_detection_indices_invalid")
+    completion = spec.get("completion", "center_and_transition")
+    fraction = spec.get("target_fraction", .5)
+    require(type(fraction) in (int, float) and fraction == .5
+            and completion in ("center_and_transition", "every_inner_half"), "local_refine_transition_goal_invalid")
+    if spec.get("permission_id") != permit["permission_id"] or permit["extra_total_mm"] == 0:
+        measured = measure_target(spec["measurement"], spec["registration"], live, obj.name, obj.data.name,
+                                  scope["keys"], live.geometry())
+        return None, {"status": "unchanged", "reason": "center_motion_not_authorized",
+                      "current_measurement": measured}
+    limits = spec.get("trial_limits")
+    if limits is not None and scope.get("bounded_trial_attempts", 0) >= limits["attempts"]:
+        return None, {"status": "unchanged", "reason": "local_refine_trial_attempt_limit_reached"}
+    from .local_refine_center import extend_transition
+    return extend_transition(spec["measurement"], spec["registration"], scope["original"], live, obj.name,
+        obj.data.name, scope["keys"], live.geometry(), scope["weights"], scope["edges"], scope["lengths"],
+        permission=permit, completion=completion, target_fraction=fraction, guard=lambda: guard_deadline(spec),
+        visible=lambda ids: regional_visibility(spec, scope, obj, live, ids))
+
+
 def contact_report(before, after, subject):
     if (isinstance(before, dict) and "local_refine_capture_unknown" in before
             or isinstance(after, dict) and "local_refine_capture_unknown" in after):
@@ -868,12 +911,18 @@ def contact_report(before, after, subject):
 
 def periphery(spec, scope, obj):
     live = verify_unchanged_context(scope, obj, spec)
-    delta, detail = assess_periphery(spec, scope, obj, live)
+    transition = spec["op"] in {"measure_transition", "preview_transition"}
+    permit = spec.get("center_permission") if transition else spec["regional_permission"]
+    assess = assess_transition if transition else assess_periphery
+    detail_key = "transition" if transition else "periphery"
+    delta, detail = assess(spec, scope, obj, live)
     identity = {"scope_ref": scope["ref"], "preview_ref": scope["active"],
-                "evaluated_geometry_sha256": live.geometry(), "periphery": detail,
-                "permission_id": spec["regional_permission"]["permission_id"], "wrote_shape_key": False,
+                "evaluated_geometry_sha256": live.geometry(), detail_key: detail,
+                "permission_id": permit["permission_id"] if permit else None, "wrote_shape_key": False,
                 "regional_draft": "regional_selected" in scope}
-    if spec["op"] == "measure_periphery":
+    if transition:
+        identity["transition_draft"] = bool(scope.get("regional_selected", {}).get("transition"))
+    if spec["op"] in {"measure_periphery", "measure_transition"}:
         return {"status": "measured", "read_only": True, **identity}
     if delta is None:
         return {"status": "no_repair", "reason": detail["reason"], **identity}
@@ -882,9 +931,11 @@ def periphery(spec, scope, obj):
     require(np.array_equal(coordinates_before, live.points), "local_refine_regional_selected_native_key_mix_unverified")
     moving = np.any(delta != 0., axis=1)
     allowed = mask(detail["writable_vertices"], len(live.points), "local_refine_regional_write_set_unverified")
-    protected = (scope["weights"] > 0) | np.logical_or.reduce(list(scope["hard"].values()))
+    protected = np.logical_or.reduce(list(scope["hard"].values()))
+    protected |= scope["weights"] <= 0 if transition else scope["weights"] > 0
     require(np.isfinite(delta).all() and moving.any() and not np.any(moving & (protected | ~allowed)),
-            "local_refine_regional_delta_outside_supported_periphery")
+            "local_refine_regional_delta_outside_supported_skin")
+    cap_mm = 1000 * STRENGTH_FRACTIONS["moderate"] * scope["radius"]
     proposed = shape_key_write_coordinates(coordinates_before, delta, live.matrix)
     coordinates_after = coordinates_before.copy()
     coordinates_after[moving] = proposed[moving]
@@ -903,6 +954,8 @@ def periphery(spec, scope, obj):
         scope["bounded_trial_attempts"] = scope.get("bounded_trial_attempts", 0) + 1
     original = scope["original"]
     i, j = scope["edges"].T
+    draft = token("preview")
+    detected = effects = None
     try:
         mutation_update(scope, obj, lambda: key.data.foreach_set("co", coordinates_after.ravel()))
         after = mesh_read(obj)
@@ -914,22 +967,47 @@ def periphery(spec, scope, obj):
         gradient = float(np.max(np.linalg.norm(cumulative_delta[i]-cumulative_delta[j], axis=1) * metres
                                 / np.maximum(scope["lengths"], 1e-12)))
         actual = np.any(after.points.view(np.uint32) != live.points.view(np.uint32), axis=1)
+        actual_key = coordinates(key.data, "co", 3, np.float32)
+        if transition:
+            from .local_refine_detection import coordinate_effects
+            effects = coordinate_effects(live.points, after.points, live.base, after.base, allowed & ~protected,
+                                         scope["hard"], before_key=coordinates_before, after_key=actual_key)
+            require(effects["status"] == "pass", "local_refine_transition_coordinate_guard_" + effects["status"])
         require(actual.any() and not (actual & ~moving).any()
-                and np.array_equal(coordinates(key.data, "co", 3, np.float32), coordinates_after)
+                and np.array_equal(actual_key, coordinates_after)
                 and np.array_equal(after.base, live.base) and np.array_equal(after.authored, live.authored)
                 and np.array_equal(after.faces, live.faces) and np.array_equal(after.loops, live.loops)
                 and np.array_equal(after.polygons, live.polygons) and np.array_equal(after.matrix, live.matrix)
                 and np.linalg.norm(extra_delta-delta, axis=1).max() * metres <= POSITION_TOLERANCE_M
                 and float(np.min(extra_delta @ scope["direction"])) * metres >= -POSITION_TOLERANCE_M
-                and peak_mm <= 1000 * STRENGTH_FRACTIONS["moderate"] * scope["radius"]
-                and gradient <= MAX_SLOPE and extra_mm.sum() <= spec["regional_permission"]["extra_total_mm"],
+                and peak_mm <= cap_mm * (2 if transition else 1)
+                and (not transition or float(extra_mm.max(initial=0)) <= cap_mm)
+                and gradient <= MAX_SLOPE and extra_mm.sum() <= permit["extra_total_mm"],
                 "local_refine_regional_actual_displacement_or_protection_failed")
+        if transition:
+            anchors = spec["registration"]["source_vertices"]
+            barycentric = vector(spec["registration"]["barycentric"])
+            actual_center = detail["center"]["before_mm"] - float(
+                barycentric @ (extra_delta[anchors] @ scope["direction"])) * metres * 1000
+            require(abs(actual_center - detail["center"]["target_mm"]) <= .02,
+                    "local_refine_transition_actual_center_target_unmet")
+            detail["center"]["actual_mm"] = actual_center
         updated = capture_contact()
         incremental = contact_report(selected_contact, updated, scope["obj_name"])
         cumulative = contact_report(scope["before_contact"], updated, scope["obj_name"])
         reason = "local_refine_regional_required_checks_" + (
             "fail" if "fail" in {incremental["status"], cumulative["status"]} else "unknown")
         require(incremental["status"] == cumulative["status"] == "pass", reason)
+        if transition:
+            current = {**scope, "active": draft, "evaluated": after.geometry(),
+                       "write_digest": arrays_digest(coordinates_after)}
+            detected = transition_detection({**spec, "preview_ref": draft}, current, obj, after, live,
+                spec["preview_ref"], live.geometry(), allowed, [], "current_trial", effects=effects)
+            require(not scope["dirty"] and detected["status"] == "measured"
+                    and detected["center"]["target_depth_mm"] is not None,
+                    "local_refine_transition_actual_target_readback_unknown")
+            require(abs(detected["center"]["target_depth_mm"] - detail["center"]["target_mm"]) <= .02,
+                    "local_refine_transition_actual_center_target_unmet")
         guard_deadline(spec)
     except Exception as exc:
         mutation_update(scope, obj, lambda: key.data.foreach_set("co", coordinates_before.ravel()))
@@ -942,17 +1020,23 @@ def periphery(spec, scope, obj):
             raise
         return {"status": "no_repair", "reason": str(exc), **identity,
                 "selected_draft_restored_exactly": True,
+                **({"transition_coordinate_checks": effects, "rejected_trial_ref": draft}
+                   if effects is not None else {}),
+                **({"transition_detection": {**detected, "rejected_trial_restored": True}}
+                   if detected is not None else {}),
                 **({"contact_incremental": incremental, "contact_cumulative": cumulative}
                    if str(exc).startswith("local_refine_regional_required_checks_") else {})}
-    draft = token("preview")
     detail.update(actual_extra_mm=float(extra_mm.sum()), actual_peak_cumulative_mm=peak_mm,
                   actual_max_edge_gradient=gradient, changed_vertices=np.flatnonzero(actual).tolist(),
                   original_support_point_count=int(np.count_nonzero(scope["weights"])))
     scope["regional_selected"] = {"mesh": live, "preview_ref": scope["active"],
         "coordinates": coordinates_before, "write_digest": scope["write_digest"],
-        "contact": selected_contact, "visual": prepared, "allowed": allowed, "proof": detail}
+        "contact": selected_contact, "visual": prepared, "allowed": allowed, "proof": detail,
+        **({"transition": True, "automatic_detection": detected,
+            "detection_attestation_sha256": detected["detection_attestation_sha256"]} if transition else {})}
     scope.update(active=draft, write_digest=arrays_digest(coordinates_after), evaluated=after.geometry(), review=None)
     return {**identity, "status": "previewed", "regional_draft": True, "preview_ref": draft,
+            **({"transition_draft": True, "transition_detection": detected} if transition else {}),
             "selected_preview_ref": spec["preview_ref"], "selected_geometry_sha256": live.geometry(),
             "base_geometry_sha256": original.geometry(), "comparison_before_geometry_sha256": live.geometry(),
             "evaluated_geometry_sha256": scope["evaluated"], "shape_key_coordinate_sha256": scope["write_digest"],
@@ -974,8 +1058,92 @@ def view_preview(spec, scope, obj):
                                  spec["preview_ref"], live.geometry(), spec.get("view_set"),
                                  spec["deadline_ns"], registration=spec["registration"])
     verify_unchanged_context(scope, obj, spec)
-    return result if regional is None else {**result, "regional_draft": True,
-        "selected_preview_ref": regional["preview_ref"], "periphery": regional["proof"]}
+    if regional is None:
+        return result
+    kind = {"transition_draft": True, "transition": regional["proof"]} if regional.get("transition") else {
+        "periphery": regional["proof"]}
+    return {**result, "regional_draft": True, "selected_preview_ref": regional["preview_ref"], **kind}
+
+
+def detection_images(prepared, signal=None):
+    if prepared is None:
+        return []
+    assert isinstance(prepared["root"], Path)
+    frames = prepared["preview"] if signal is None else prepared["preview_cache"].get(signal, {})
+    result = []
+    for role in ("target_angle", "front", "portrait", "closeup"):
+        frame = frames.get(role)
+        if frame is None:
+            continue
+        path = Path(frame["path"]).resolve(strict=True)
+        require(path.is_relative_to(prepared["root"]), "local_refine_detection_image_source_outside_capture")
+        require(visual._file_pin(path) == {name: frame[name] for name in ("sha256", "bytes")},
+                "local_refine_detection_image_source_changed")
+        result.append({**frame, "role": role + "_preview"})
+    return result
+
+
+def transition_detection(spec, scope, obj, live, baseline, selected_ref, base_digest, support, images,
+                         phase, *, history=None, effects=None):
+    from . import local_refine_detection as detection
+    from . import local_refine_sparse as sparse
+
+    original, _ = isolated_file(spec)
+    require(file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
+    detail = spec.get("detection_detail", "summary")
+    require(detail in ("summary", "points"), "local_refine_detection_detail_invalid")
+    permit = spec["center_permission"]
+    inspection = permit["inspection_vertices"]
+    mask(inspection, len(live.points), "local_refine_detection_indices_invalid")
+    mask(permit["vertices"], len(live.points), "local_refine_center_permission_indices_invalid")
+    world = live.world
+    scene = bpy.context.scene
+    graph = bpy.context.evaluated_depsgraph_get()
+
+    def image_points(witness, frames):
+        guard_deadline(spec)
+        sample = np.asarray(witness["barycentric"]) @ world[witness["source_vertices"]]
+        projected = []
+        for frame in frames:
+            camera = frame["camera"]
+            try:
+                pixel, _ = sparse.project_pixel(camera, sample)
+                if (0 <= pixel[0] < frame["width"] and 0 <= pixel[1] < frame["height"]
+                        and sparse._visibility(scene, graph, obj, camera, sample, scope["direction"],
+                                               witness["source_polygon"], scope["metres"] * 1000)):
+                    projected.append({"role": frame["role"], "sha256": frame["sha256"], "pixel_xy": pixel})
+            except (KeyError, TypeError, ValueError, np.linalg.LinAlgError):
+                # A camera that cannot be projected is not an image witness.
+                continue
+        return projected
+
+    output = detection.report(spec.get("measurement"), spec["registration"],
+                              {**scope, "detection_baseline_sha": base_digest}, obj, live, baseline,
+                              inspection, permit["vertices"], support,
+                              visibility=lambda ids: regional_visibility(spec, scope, obj, live, ids,
+                                                                         with_witness=True),
+                              image_rows=images, image_points=image_points, detail=detail, archive=history is not None)
+    if history is None:
+        output["coordinate_checks"] = (effects if effects is not None else
+            detection.coordinate_effects(baseline.points, live.points, baseline.base, live.base, support, scope["hard"]))
+        output["fixed_position_normals"] = detection.fixed_position_normal_effects(baseline, live)
+    else:
+        output["coordinate_checks"] = {"status": "unknown", "reason": "historical_baseline_source_rows_unavailable",
+                                       "authored_key_checked": False}
+    guard_deadline(spec)
+    final_geometry = mesh_read(obj).geometry() if history else verify_unchanged_context(scope, obj, spec).geometry()
+    require(final_geometry == live.geometry() and file_hash(original) == spec["expected_input_sha256"],
+            "local_refine_detection_source_changed")
+    binding = {"phase": phase, "scope_ref": scope["ref"], "preview_ref": spec["preview_ref"],
+               "selected_preview_ref": selected_ref, "selected_geometry_sha256": base_digest,
+               "evaluated_geometry_sha256": live.geometry(), "file_sha256": spec["expected_input_sha256"],
+               "permission_id": permit["permission_id"], "inspection_vertices_sha256": fingerprint(sorted(inspection)),
+               "approved_reference_sha256": output.get("reference", {}).get("reference_sha256"),
+               "historical_trial": history,
+               "image_binding": [{"role": row["role"], "sha256": row["sha256"]} for row in images]}
+    witness = [binding, output["motion"], output["inspection_counts"], output["residual_counts"],
+               output["center"], output["coordinate_checks"]]
+    return {**output, "binding": binding, "detection_attestation_sha256": fingerprint(witness)}
 
 
 def review(spec, scope, obj):
@@ -1017,10 +1185,41 @@ def review(spec, scope, obj):
              "visual_preference": "unresolved_needs_same_pose_pictures_and_human_choice"}
     guard_deadline(spec)
     review_ref = token("review")
+    payload = {}
+    if regional is not None:
+        payload["regional_draft"] = True
+        payload["scope_ref"] = scope["ref"]
+        if regional.get("transition"):
+            payload.update(transition_draft=True, transition=regional["proof"])
+            prepared = regional["visual"]
+            _, appearance, signal = visual.context(bpy.context.scene, obj, live.geometry())
+            require(appearance == prepared["appearance"], "local_refine_detection_appearance_changed")
+            from .local_refine_detection import coordinate_effects
+            current_key = coordinates(owned_key_live(scope, obj).data, "co", 3, np.float32)
+            effects = coordinate_effects(base.points, live.points, base.base, live.base, regional["allowed"],
+                                         scope["hard"], before_key=regional["coordinates"], after_key=current_key)
+            detected = transition_detection(spec, scope, obj, live, base, regional["preview_ref"],
+                                            base.geometry(), regional["allowed"],
+                                            detection_images(prepared, signal), "current_trial", effects=effects)
+            if effects["status"] != "pass":
+                facts["status"] = effects["status"]
+            payload["transition_detection"] = detected
+            if "detection_detail" in spec:
+                regional["detection_attestation_sha256"] = detected["detection_attestation_sha256"]
+        else:
+            payload["periphery"] = regional["proof"]
+    elif "detection_detail" in spec and spec.get("center_permission"):
+        permit = spec["center_permission"]
+        if scope["active"] is not None and live.geometry() == permit["selected_geometry_sha256"]                 and scope["write_digest"] == permit["selected_shape_key_coordinate_sha256"]:
+            payload["transition_detection"] = transition_detection(
+                spec, scope, obj, live, live, scope["active"], live.geometry(),
+                scope["weights"] > 0, [], "accepted_draft")
+        else:
+            payload["transition_detection"] = {"status": "target_depth_unknown", "read_only": True, "writes": 0,
+                                               "reason": "selected_draft_identity_unverified"}
     scope["review"] = (review_ref, scope["active"], facts)
     return {"status": "reviewed", "preview_ref": scope["active"], "review_ref": review_ref, "checks": facts,
-            **({"regional_draft": True, "scope_ref": scope["ref"], "periphery": regional["proof"]}
-               if regional is not None else {}),
+            **payload,
             "evaluated_geometry_sha256": live.geometry(),
             **({"visual": {"op": "view_preview", "session_id": spec["session_id"],
                           "preview_ref": scope["active"], "view_set": "detail"}}
@@ -1032,7 +1231,7 @@ def revert(spec, scope, obj):
     key = owned_key_live(scope, obj)
     guard_deadline(spec)
     if (regional := scope.get("regional_selected")) is not None:
-        verify_unchanged_context(scope, obj, spec)
+        previous = verify_unchanged_context(scope, obj, spec)
         mutation_update(scope, obj, lambda: key.data.foreach_set("co", regional["coordinates"].ravel()))
         actual = mesh_read(obj)
         exact = (actual.geometry() == regional["mesh"].geometry()
@@ -1045,7 +1244,12 @@ def revert(spec, scope, obj):
         del scope["regional_selected"]
         return {"status": "reverted", "preview_ref": spec["preview_ref"], "owned_key_removed": False,
                 "restored_selected_preview_ref": scope["active"], "selected_draft_restored_exactly": True,
-                "evaluated_geometry_sha256": scope["evaluated"], "shape_key_coordinate_sha256": scope["write_digest"]}
+                "evaluated_geometry_sha256": scope["evaluated"], "shape_key_coordinate_sha256": scope["write_digest"],
+                **({"historical_trial": {"preview_ref": spec["preview_ref"],
+                                        "evaluated_geometry_sha256": previous.geometry(),
+                                        "detection_attestation_sha256": regional.get("detection_attestation_sha256"),
+                                        "is_current": False}}
+                   if regional.get("transition") else {})}
     saved_active = obj.active_shape_key_index
     scope["review"] = None
     def remove():
@@ -1199,6 +1403,13 @@ def commit(state, spec, path, receipt, original):
             "local_refine_required_checks_" + record[2]["status"])
     live = verify_unchanged_context(scope, obj, spec)
     regional = scope.get("regional_selected")
+    if regional is not None and regional.get("transition"):
+        checked = regional["automatic_detection"]
+        require(checked["binding"]["preview_ref"] == spec["preview_ref"]
+                and checked["binding"]["evaluated_geometry_sha256"] == live.geometry()
+                and checked["coordinate_checks"]["status"] == "pass"
+                and checked["coordinate_checks"]["authored_key_checked"] is True,
+                "local_refine_transition_actual_coordinate_guard_unverified")
     last_stroke_enabled = regional is not None and spec.get("require_regional_visual_review") is True
     if last_stroke_enabled:
         binding = {"preview_ref": spec["preview_ref"], "review_ref": spec["review_ref"],
@@ -1230,6 +1441,9 @@ def commit(state, spec, path, receipt, original):
         if regional is not None:
             result.update(regional_draft=True, selected_preview_ref=regional["preview_ref"],
                           selected_geometry_sha256=regional["mesh"].geometry())
+            if regional.get("transition"):
+                result.update(transition_draft=True,
+                              detection_attestation_sha256=regional.get("detection_attestation_sha256"))
         if details is not None:
             result["last_stroke"] = details
         with provisional_receipt.open("x", encoding="utf8") as output:
@@ -1266,6 +1480,58 @@ def archive_subject(spec):
     return scene, obj, mesh_read(obj)
 
 
+def archived_transition_detection(spec, prepared, scene, obj, live, original):
+    from . import local_refine_impact as impact
+
+    proof, permit = spec["registration"], spec["center_permission"]
+    history = spec["historical_transition"]
+    before = prepared["baseline"].get("portrait", {}).get("impact_geometry")
+    current = prepared["preview"].get("portrait", {}).get("impact_geometry")
+    if before is None or current is None:
+        return {"status": "awaiting_view", "preview_ref": "current", "read_only": True,
+                "visual": {"op": "view_preview", "session_id": spec["session_id"],
+                           "preview_ref": "current", "view_set": "complete"}}
+    selected_geometry = permit["selected_geometry_sha256"]
+    require(live.geometry() == history["evaluated_geometry_sha256"] and prepared["base_geometry"] == selected_geometry,
+            "local_refine_detection_historical_preview_identity_mismatch")
+
+    def reopen_impact(item, expected):
+        require(item.get("status") == "available", "local_refine_detection_historical_native_capture_unavailable")
+        path = Path(item["path"]).resolve(strict=True)
+        require(path.is_relative_to(prepared["root"]) and visual._file_pin(path) == item["pin"],
+                "local_refine_detection_historical_native_capture_changed")
+        return impact.load_snapshot(path, expected)
+
+    baseline = reopen_impact(before, selected_geometry)
+    trial = reopen_impact(current, live.geometry())
+    require(impact.matching_geometry(baseline, trial)
+            and int(trial["subject_vertices"]) == len(live.points)
+            and int(trial["subject_triangles"]) == len(live.faces)
+            and np.array_equal(trial["world"][:len(live.points)], live.world)
+            and np.array_equal(trial["faces"][:len(live.faces)], live.faces)
+            and np.array_equal(trial["polygons"], live.polygons),
+            "local_refine_detection_historical_companion_or_topology_changed")
+    scope = {"ref": prepared["scope"], "keys": key_state(obj), "metres": proof["units_m"],
+             "direction": unit(proof["view_direction_outward"]),
+             "eligible": mask(proof["transition_vertices"], len(live.points), "local_refine_transition_indices_invalid"),
+             "hard": {role: mask(ids, len(live.points), "local_refine_hard_protection_indices_invalid")
+                      for role, ids in proof["hard_regions"].items()}}
+    # Published archive permissions constrain interpretation only. No editor
+    # state has been opened, and the outside-motion guard still spans the mesh.
+    from types import SimpleNamespace
+    baseline_geometry = SimpleNamespace(world=baseline["world"][:len(live.points)], points=live.points,
+                                        faces=live.faces, loops=live.loops, polygons=live.polygons,
+                                        matrix=live.matrix)
+    result = transition_detection(spec, scope, obj, live, baseline_geometry,
+                                  history["selected_preview_ref"], selected_geometry,
+                                  np.ones(len(live.points), dtype=bool), detection_images(prepared),
+                                  "historical_trial_not_live_activation",
+                                  history={**history, "is_current_live_draft": False})
+    return {"status": "reviewed", "preview_ref": "current", "read_only": True,
+            "checks": visual.archive_receipt(spec, prepared, scene, obj, live, original),
+            "transition_detection": result}
+
+
 def saved_review(spec, state, original):
     require(spec["preview_ref"] == "current" and spec.get("visual") is not None,
             "local_refine_saved_review_is_read_only")
@@ -1277,6 +1543,8 @@ def saved_review(spec, state, original):
         return {"status": "awaiting_view", "preview_ref": spec["preview_ref"],
                 "visual": {"op": "view_preview", "session_id": spec["session_id"], "preview_ref": spec["preview_ref"]}}
     read = visual.archive_receipt(spec, prepared, scene, obj, live, original)
+    if spec.get("historical_transition") is not None and spec.get("center_permission") is not None:
+        return archived_transition_detection(spec, prepared, scene, obj, live, original)
     return {"status": "reviewed", "preview_ref": spec["preview_ref"], "checks": read}
 
 
@@ -1344,7 +1612,8 @@ def measure_live(spec, host, original):
 def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
     require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",
-            "commit", "revert", "measure", "measure_sparse", "measure_periphery", "preview_periphery"},
+            "commit", "revert", "measure", "measure_sparse", "measure_periphery", "preview_periphery",
+            "measure_transition", "preview_transition"},
             "local_refine_operation_invalid")
     guard_deadline(spec)
     original, root = isolated_file(spec)
@@ -1364,5 +1633,6 @@ def dispatch(spec, host=None):
         return commit(state, spec, path, receipt, original)
     scope, obj = bound_scope(state, spec)
     handlers = {"preview": preview, "review": review, "view_preview": view_preview, "revert": revert,
-                "measure_sparse": measure_sparse, "measure_periphery": periphery, "preview_periphery": periphery}
+                "measure_sparse": measure_sparse, "measure_periphery": periphery, "preview_periphery": periphery,
+                "measure_transition": periphery, "preview_transition": periphery}
     return handlers[op](spec, scope, obj)
