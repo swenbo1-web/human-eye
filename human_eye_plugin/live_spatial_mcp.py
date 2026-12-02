@@ -594,7 +594,8 @@ def _enable_scoped_measurement_schema(tool):
     }})
 
 
-def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=False) -> dict | None:
+def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=False,
+                        whole_shape_first_look=False) -> dict | None:
     if not isinstance(arguments, dict):
         raise ValueError("arguments must be an object")
     allowed = {
@@ -648,6 +649,11 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
         if selected_query['mode'] == 'whole_shape_observe':
             has_reference = 'evidence_ref' in selected_query
+            if 'continue_from' in selected_query:
+                if not whole_shape_first_look:
+                    raise ValueError('whole_shape_continuation_disabled')
+                if arguments.get('include_image') is not False or arguments.get('task_instruction', ''):
+                    raise ValueError('whole_shape_continuation_requires_include_image_false_and_no_instruction')
             if (arguments.get('include_image', False) and not has_reference
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))
                     or has_reference and arguments.get('task_instruction', '')):
@@ -3122,7 +3128,8 @@ class LiveSpatialMCPServer:
         if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
             raise ValueError('Tool not exposed by this server mode: ' + name)
         scoped_query = _validate_arguments(name, arguments,
-                                           source_region_measurement=self.source_region_measurement)
+                                           source_region_measurement=self.source_region_measurement,
+                                           whole_shape_first_look=self.whole_shape_first_look)
         if scoped_query is not None:
             from .source_region import project_scoped_measurement
             session_id = arguments.get('session_id', self.default_session_id)
@@ -3155,6 +3162,8 @@ class LiveSpatialMCPServer:
         paired_request = False
         if name == "human_eye_scene_observe":
             query = args.get('query')
+            continuation_request = (isinstance(query, dict) and query.get('mode') == 'whole_shape_observe'
+                                    and 'continue_from' in query)
             paired_request = (self.paired_closeup and isinstance(query, dict)
                               and query.get('mode') == 'whole_shape_observe'
                               and args.get('include_image') is True and 'evidence_ref' in query)
@@ -3175,7 +3184,7 @@ class LiveSpatialMCPServer:
                 **context_kwargs,
                 **delta_kwargs,
                 **({'paired_closeup': True} if paired_request else {}),
-                **({'whole_shape_first_look': True} if first_look_request else {}),
+                **({'whole_shape_first_look': True} if first_look_request or continuation_request else {}),
                 **({'_include_witness_triangles': True} if witness_triangles else {}),
             )
             is_error = value.get("status") not in {"observed", "overview", "partial"}
@@ -3186,7 +3195,10 @@ class LiveSpatialMCPServer:
             if value.get('result_kind') in ('active_observation', 'source_region'):
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown', 'predicted'}
             if value.get('result_kind') == 'whole_shape_observe':
-                is_error = value.get('status') not in {'observed_whole_subject', 'observed_current_evidence', 'unknown'}
+                allowed_status = ({'observed_additional_region', 'no_remaining_supported_region'}
+                                  if continuation_request else
+                                  {'observed_whole_subject', 'observed_current_evidence', 'unknown'})
+                is_error = value.get('status') not in allowed_status
             if value.get('result_kind') == 'registered_frame_pick':
                 is_error = value.get('status') not in {'observed', 'unknown'}
             if value.get('result_kind') in ('structure_task','surface_task') and value.get('status')=='receipt':is_error=False
@@ -3362,6 +3374,21 @@ class LiveSpatialMCPServer:
                     "inspection suggestions for the current visible subject. Continue with "
                     "query={mode:whole_shape_observe,evidence_ref:...} for detailed evidence or request a "
                     "closeup with include_image=true. Each suggestion identifies a verified first surface.")
+                observe['description'] += (
+                    " With include_image=false, query={mode:whole_shape_observe,continue_from:...} uses any "
+                    "current first-look reference to ask for at most one supported region at a different height.")
+                schema = observe['inputSchema']
+                query = schema['properties']['query']
+                query['properties']['continue_from'] = copy.deepcopy(query['properties']['evidence_ref'])
+                rule = query['allOf'][0]
+                rule['then']['properties']['continue_from'] = {}
+                rule['then']['not'] = {'required': ['evidence_ref', 'continue_from']}
+                rule['else']['properties']['continue_from'] = False
+                schema['allOf'].append({
+                    'if': {'required': ['query'], 'properties': {'query': {'required': ['continue_from']}}},
+                    'then': {'required': ['include_image'],
+                             'properties': {'include_image': {'const': False}, 'task_instruction': {'const': ''}}},
+                })
             result = {"tools": tools}
         elif method == "tools/call":
             if not isinstance(params.get("name"), str):

@@ -1202,10 +1202,13 @@ class LiveSpatialService:
             and not self.config.get('focal_name') and not self.config.get('reference_name'))
         query = validate_query(query)
         if query['mode'] == 'whole_shape_observe':
+            continuation = 'continue_from' in query
+            if continuation and not whole_shape_first_look:
+                raise ValueError('whole_shape_continuation_disabled')
             if ((include_image and query.get('evidence_ref') is None)
                     or focal_id is not None or reference_id is not None or goal is not None
                     or scene_delta is not None or task_context is not None
-                    or (query.get('evidence_ref') is not None and task_instruction)
+                    or ((query.get('evidence_ref') is not None or continuation) and task_instruction)
                     or len(task_instruction.encode('utf8')) > 2048):
                 raise ValueError('whole_shape_observe requires a read-only whole-shape request or evidence_ref')
             return self._observe_whole_shape(session_id, query, include_image=include_image,
@@ -1954,6 +1957,7 @@ class LiveSpatialService:
         if not callable(observe):
             raise ValueError('whole_shape_observe_unsupported_by_current_host')
         reference = query.get('evidence_ref')
+        continuation = query.get('continue_from')
         with self._read_context.lock, self._observation_scope():
             rejected, source_check = self._read_source_identity()
             if rejected is not None:
@@ -1961,10 +1965,28 @@ class LiveSpatialService:
             deadline = self._native_appearance_deadline('before_whole_shape_observe')
             recall_started = time.perf_counter_ns()
             with span('host.whole_shape_observe', kind='host'):
-                reply = observe(deadline_ns=deadline, evidence_ref=reference)
+                if continuation is None:
+                    reply = observe(deadline_ns=deadline, evidence_ref=reference)
+                else:
+                    reply = observe(deadline_ns=deadline, continue_from=continuation)
             recall_closed = time.perf_counter_ns()
             self._check_request_budget('after_whole_shape_observe')
             status = reply.get('status')
+            if continuation is not None:
+                candidates = reply.get('candidates')
+                expected_count = {'observed_additional_region': 1, 'no_remaining_supported_region': 0}
+                if (status not in expected_count or reply.get('continued_from') != continuation
+                        or reply.get('artistic_defect_confirmed') is not False or type(candidates) is not list
+                        or len(candidates) != expected_count[status]):
+                    raise ValueError('whole_shape_continuation_invalid_host_reply')
+                if candidates:
+                    candidate, = candidates
+                    validated = validate_query({'mode': 'whole_shape_observe', 'evidence_ref': candidate['evidence_ref']})
+                    if validated['evidence_ref'] == continuation:
+                        raise ValueError('whole_shape_continuation_invalid_host_reply')
+                return {'result_kind': 'whole_shape_observe', 'status': status,
+                        'candidates': candidates, 'artistic_defect_confirmed': False,
+                        'read_only': True, 'execution_authority': False}
             if reference is None:
                 if status not in ('observed_whole_subject', 'unknown') or type(reply.get('candidates')) is not list or len(reply['candidates']) > 4:
                     raise ValueError('whole_shape_observe_invalid_host_reply')

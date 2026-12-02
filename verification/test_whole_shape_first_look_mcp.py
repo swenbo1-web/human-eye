@@ -90,7 +90,7 @@ class WholeShapeFirstLookMCPTests(unittest.TestCase):
         self.assertEqual(metadata, json.loads(baseline['content'][0]['text']))
         self.assertEqual(result['content'][1:], baseline['content'][1:])
 
-    def test_production_opt_in_wires_existing_tools_without_schema_changes(self):
+    def test_production_opt_in_only_adds_first_look_and_continuation(self):
         service = FakeService()
         enabled_options = {'paired_closeup': True, 'whole_shape_first_look': True}
         with patch.object(production_server, 'resolve_config'), \
@@ -116,8 +116,47 @@ class WholeShapeFirstLookMCPTests(unittest.TestCase):
         after = tools[1][0]
         description = after.pop('description')
         self.assertIn('whole_shape_first_look', description)
+        self.assertIn('continue_from', description)
         after['description'] = before['description']
+        schema = after['inputSchema']
+        rule = schema['allOf'].pop()
+        self.assertEqual(rule['then']['properties']['include_image'], {'const': False})
+        self.assertEqual(rule['then']['required'], ['include_image'])
+        query = schema['properties']['query']
+        self.assertEqual(query['properties'].pop('continue_from'), query['properties']['evidence_ref'])
+        mode_rule = query['allOf'][0]
+        self.assertEqual(mode_rule['then'].pop('not'), {'required': ['evidence_ref', 'continue_from']})
+        self.assertEqual(mode_rule['then']['properties'].pop('continue_from'), {})
+        self.assertIs(mode_rule['else']['properties'].pop('continue_from'), False)
         self.assertEqual(tools[0], tools[1])
+
+    def test_continuation_requires_opt_in_reference_and_explicit_no_image(self):
+        service = FakeService()
+        enabled = live_spatial_mcp.LiveSpatialMCPServer(service, whole_shape_first_look=True)
+        standard = live_spatial_mcp.LiveSpatialMCPServer(service)
+        reference = 'whole-shape:' + 'a' * 64
+        query = {'mode': 'whole_shape_observe', 'continue_from': reference}
+        good = {'query': query, 'include_image': False}
+        for server, arguments in (
+            (standard, good),
+            (enabled, {'query': query}),
+            (enabled, {**good, 'include_image': True}),
+            (enabled, {**good, 'task_instruction': 'Inspect the top edge'}),
+            (enabled, {**good, 'query': {**query, 'evidence_ref': reference}}),
+            (enabled, {**good, 'query': {**query, 'continue_from': 'a' * 64}}),
+        ):
+            with self.subTest(arguments=arguments):
+                self.assertTrue(observe(server, arguments)['isError'])
+        self.assertEqual(service.calls, [])
+        service._check_request_budget = Mock()
+        service.observation = {'result_kind': 'whole_shape_observe', 'status': 'no_remaining_supported_region',
+                               'candidates': [], 'artistic_defect_confirmed': False}
+        result = observe(enabled, good)
+        self.assertFalse(result['isError'])
+        self.assertEqual(service.calls[-1][2]['query'], query)
+        self.assertIs(service.calls[-1][2]['whole_shape_first_look'], True)
+        self.assertEqual(len(result['content']), 1)
+        self.assertEqual(json.loads(result['content'][0]['text']), service.observation)
 
 
 if __name__ == '__main__':

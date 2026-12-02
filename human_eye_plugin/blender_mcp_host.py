@@ -456,10 +456,12 @@ class BlenderMCPHost:
             raise ValueError('Arm twist selection requires an object')
         return _validate_arm_twist_report(self._request('observe_arm_twist', {'selection': selection}), selection)
 
-    def whole_shape_observe(self, *, deadline_ns, evidence_ref=None, expected_source=None):
+    def whole_shape_observe(self, *, deadline_ns, evidence_ref=None, expected_source=None, continue_from=None):
         params = {'deadline_ns': deadline_ns, 'evidence_ref': evidence_ref}
         if expected_source is not None:
             params['expected_source'] = expected_source
+        if continue_from is not None:
+            params['continue_from'] = continue_from
         return self._request('whole_shape_observe', params)
 
     def render_native_appearance(self, deadline_ns):
@@ -682,8 +684,13 @@ class BlenderMCPHost:
             required[command] = required[command] | {'selector'}
         if command == _SELECTIVE_SOURCE_REGION and type(params) is dict and 'known' in params:
             required[command] = required[command] | {'known'}
-        if command == 'whole_shape_observe' and type(params) is dict and 'expected_source' in params:
-            required[command] = required[command] | {'expected_source'}
+        if command == 'whole_shape_observe' and type(params) is dict:
+            optional = params.keys() & {'expected_source', 'continue_from'}
+            if len(optional) <= 1:
+                required[command] |= optional
+            if 'continue_from' in optional and (type(params['continue_from']) is not str
+                                                or params.get('evidence_ref') is not None):
+                raise ValueError('Invalid fixed whole-shape continuation command')
         if command not in required or type(params) is not dict or set(params) != required[command]:
             raise ValueError('Invalid fixed native observation command')
         return self._resident_code(command, params, request_id, 8192 if command == 'capture_task' else 4096)

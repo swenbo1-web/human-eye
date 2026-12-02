@@ -221,10 +221,15 @@ def validate_query(query, *, object_ids=None, focal_id=None):
     if type(query) is dict and query.get('mode') == 'whole_shape_observe':
         if set(query) == {'mode'}:
             return dict(query)
-        if set(query) != {'mode', 'evidence_ref'} or type(query.get('evidence_ref')) is not str:
+        fields = set(query)
+        if fields not in ({'mode', 'evidence_ref'}, {'mode', 'continue_from'}):
+            if 'continue_from' in fields:
+                raise ValueError('whole_shape_continuation_accepts_only_continue_from')
             raise ValueError('whole_shape_observe accepts only its own evidence_ref')
-        evidence = query['evidence_ref']
-        if not evidence.startswith('whole-shape:') or len(evidence) != 76 or any(
+        if 'evidence_ref' in fields and type(query['evidence_ref']) is not str:
+            raise ValueError('whole_shape_observe accepts only its own evidence_ref')
+        evidence = query.get('evidence_ref', query.get('continue_from'))
+        if type(evidence) is not str or not evidence.startswith('whole-shape:') or len(evidence) != 76 or any(
                 digit not in '0123456789abcdef' for digit in evidence[12:]):
             raise ValueError('invalid_whole_shape_evidence_reference')
         return dict(query)

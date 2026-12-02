@@ -239,6 +239,41 @@ def _reread(host, obj, visible_uids, graph, binding, evidence_ref, checkpoint, V
                 'new_render_count': 0, 'new_grid_rays': 0}}
 
 
+def _continue(host, deadline_ns, continue_from):
+    started = perf_counter_ns()
+    _checkpoint(deadline_ns)
+    lease = getattr(host, '_whole_shape_lease', None)
+    if lease is None or continue_from not in lease.get('initial_refs', ()):
+        raise ValueError('whole_shape_continuation_reference_not_current')
+    _, _, visible, binding = _current_source(host, lease['first_look_source'])
+    if binding != lease['binding'] or not any(
+            host.object_id(obj) == lease['source_object_id'] and str(obj.session_uid) == lease['source_uid']
+            for obj in visible):
+        raise ValueError('whole_shape_continuation_reference_not_current')
+    source_checked = perf_counter_ns()
+
+    candidate = lease.get('continuation_candidate')
+    pending = lease.get('pending_continuation')
+    if candidate is None and pending is not None:
+        witness = pending['witnesses'][0]
+        reference = 'whole-shape:' + uuid.uuid4().hex + uuid.uuid4().hex
+        candidate = {'kind': pending['kind'], 'status': pending['status'], 'evidence_ref': reference,
+                     'first_surface': {'yaw': witness['yaw'], 'pixel_rc': witness['pixel_rc'],
+                         'source_triangle_index': witness['triangle'],
+                         'point_world_m': [p * lease['scene_units_to_m'] for p in witness['xyz_world']]}}
+        _checkpoint(deadline_ns)
+        lease['regions'][reference] = {**pending, 'evidence_ref': reference}
+        lease['continuation_candidate'] = candidate
+        del lease['pending_continuation']
+    _checkpoint(deadline_ns)
+    return {'status': 'observed_additional_region' if candidate else 'no_remaining_supported_region',
+            'candidates': [deepcopy(candidate)] if candidate else [],
+            'continued_from': continue_from, 'artistic_defect_confirmed': False,
+            'work': {'source_check_ns': source_checked - started,
+                     'evidence_issuance_ns': perf_counter_ns() - source_checked, 'new_grid_rays': 0,
+                     'reread_scene_rays': 0, 'new_render_count': 0}}
+
+
 def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -290,7 +325,8 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
 
     source_identity = (host.object_id(subject), str(subject.session_uid))
     selection = rank.select(candidates, cameras, height, verify, checkpoint, world=world, triangles=faces,
-                            source_identity=source_identity)
+                            source_identity=source_identity,
+                            continuation_polygons=polygons if expected_source is not None else None)
     coverage = _coverage(host, graph, subject, visible_uids, depth, cameras, accuracy, Vector, checkpoint)
     retained = dict(Counter(row['kind'] for row in selection['details']))
     publication = uuid.uuid4().hex
@@ -314,6 +350,14 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
     host._whole_shape_lease = {**source, 'public_source': source, 'cameras': cameras, 'accuracy': accuracy,
                              'registered_views': camera_rows,
                              'regions': {region['evidence_ref']: region for region in regions}}
+    if expected_source is not None:
+        pending = selection['_pending_continuation']
+        retained_bytes = len(json.dumps(pending, ensure_ascii=False, allow_nan=False,
+                                        separators=(',', ':')).encode('utf8')) if pending is not None else 0
+        host._whole_shape_lease.update(first_look_source=expected_source,
+            initial_refs=tuple(host._whole_shape_lease['regions']), pending_continuation=pending)
+        first_look['_continuation_work'] = {**selection['_continuation_work'],
+                                           'retained_region_json_bytes': retained_bytes}
     return {**source, **first_look,
             'status': 'observed_whole_subject', 'registered_views': camera_rows,
             'coverage': coverage, 'candidates': regions,

@@ -1138,8 +1138,126 @@ def _priority_order(summaries, details, public):
     ]
 
 
+def _continuation_first_hit(witness, cameras, world, triangles, polygons, identity, accuracy):
+    yaw, address = witness.get("yaw"), witness.get("pixel_rc")
+    triangle = witness.get("triangle")
+    if (witness.get("status") != _VISIBLE
+            or (witness.get("source_object_id"), witness.get("source_uid")) != identity
+            or type(yaw) is not int or yaw not in _COMMON
+            or type(address) is not list or len(address) != 2
+            or type(triangle) is not int or not 0 <= triangle < len(triangles)
+            or type(witness.get("polygon")) is not int or witness["polygon"] != polygons[triangle]):
+        return False
+    view = cameras[yaw]
+    if any(type(i) is not int or not 0 <= i < limit
+           for i, limit in zip(address, (view.height, view.width), strict=True)):
+        return False
+    indices = triangles[triangle]
+    if indices.tolist() != witness.get("vertices") or not all(0 <= i < len(world) for i in indices):
+        return False
+    vertices = world[indices]
+    barycentric, point = witness.get("barycentric"), witness.get("xyz_world")
+    if any(type(row) is not list or len(row) != 3 or any(type(x) not in (int, float) for x in row)
+           for row in (barycentric, point)):
+        return False
+    barycentric = np.asarray(barycentric, dtype=np.float64)
+    point = np.asarray(point, dtype=np.float64)
+    distance = witness.get("camera_ray_distance_world")
+    if (not np.isfinite(vertices).all() or not np.isfinite(barycentric).all()
+            or not np.isfinite(point).all() or barycentric.min() < -2e-5
+            or abs(barycentric.sum() - 1.) > 1e-9
+            or type(distance) not in (int, float) or not isfinite(distance) or distance <= 0.):
+        return False
+    origin, ray = view.ray(*address)
+    return bool(np.linalg.norm(point - barycentric @ vertices) <= accuracy
+                and np.linalg.norm(point - (origin + distance * ray)) <= accuracy)
+
+
+def prepare_continuation(details, public, cameras, height, world, triangles, polygons, source_identity,
+                         check=lambda: None):
+    """Keep one independently supported, currently uncovered vertical band."""
+    audit = {"retained_details_examined": 0, "addresses_checked": 0, "details": []}
+    common = [cameras[yaw] for yaw in ANGLES if yaw in _COMMON and yaw in cameras]
+    audit["common_height_grid"] = False
+    if len(common) != len(_COMMON) or not public:
+        return None, audit
+    view = common[0]
+    grid = view.height, view.pivot[2], view.step
+    if (not isfinite(view.pivot[2]) or not isfinite(view.step) or view.step <= 0.
+            or any((other.height, other.pivot[2], other.step) != grid for other in common)):
+        return None, audit
+    audit["common_height_grid"] = True
+    accuracy = max(height * 2e-5, 1e-7)
+
+    def current(rows):
+        hits = []
+        for witness in rows:
+            if witness["yaw"] not in _COMMON:
+                continue
+            check()
+            audit["addresses_checked"] += 1
+            if _continuation_first_hit(witness, cameras, world, triangles, polygons, source_identity, accuracy):
+                hits.append(witness)
+        return _unique(hits)
+
+    published = [current(region["witnesses"]) for region in public]
+    if not all(published):
+        audit["published_height_rows_available"] = False
+        return None, audit
+    published_rows = {row["pixel_rc"][0] for hits in published for row in hits}
+    audit["published_height_rows"] = sorted(published_rows)
+    published_ids = {id(region) for region in public}
+    best, best_gap = None, 6
+    for ordinal, region in enumerate(details[:MAX_DETAILS], 1):
+        check()
+        audit["retained_details_examined"] += 1
+        row = {"detail_ordinal": ordinal}
+        audit["details"].append(row)
+        if id(region) in published_ids:
+            row["decision"] = "issued"
+        elif any(_repeated_public_area(region, previous, height) for previous in public):
+            row["decision"] = "spatial_duplicate"
+        elif region["status"] != "suggested_review" or region["checks"]["partly_obstructed"]:
+            row["decision"] = "visibility_unresolved"
+        else:
+            direct = current(region["witnesses"])
+            counts = Counter(witness["yaw"] for witness in direct)
+            directions = [yaw for yaw in ANGLES if yaw in region["_independent_detection_yaws"] and counts[yaw] >= 3]
+            row["valid_direct_addresses_by_yaw"] = dict(counts)
+            row["qualified_independent_yaws"] = directions
+            if len(directions) < 2:
+                row["decision"] = "independent_direct_addresses_insufficient"
+                continue
+            gap = min(abs(hit["pixel_rc"][0] - height_row)
+                      for hit in direct for height_row in published_rows)
+            row["nearest_issued_row_gap"] = gap
+            row["decision"] = "supported" if gap > 6 else "height_already_covered"
+            if gap > best_gap:
+                best, best_gap = (ordinal, region, direct), gap
+    if best is None:
+        return None, audit
+
+    ordinal, region, direct = best
+    # Alternates do not vote. Keep proven first hits as addresses without
+    # claiming that two directions observed the same material.
+    hits = _unique(direct + current(region["same_surface_other_views"]))
+    counts = Counter(witness["yaw"] for witness in hits)
+    checks = {**region["checks"],
+              "native_visible_samples": len(hits),
+              "visible_yaw_degrees": sorted(counts, key=ANGLES.index),
+              "actual_sample_count_by_view": {str(k): v for k, v in counts.items()},
+              "direct_sample_count_by_view": {str(k): v for k, v in
+                                              Counter(witness["yaw"] for witness in direct).items()}}
+    audit.update(selected_detail_ordinal=ordinal, nearest_issued_row_gap=best_gap,
+                 retained_addresses=[[hit["yaw"], *hit["pixel_rc"], hit["triangle"]] for hit in hits])
+    return {**{key: value for key, value in region.items() if not key.startswith("_")},
+            "checks": checks, "witnesses": hits, "same_surface_other_views": [], "unavailable_samples": [],
+            "interpretation": "Current first-surface samples support a further review suggestion. "
+                              "Material correspondence between views requires close-up evidence."}, audit
+
+
 def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, triangles=None,
-           source_identity=None):
+           source_identity=None, continuation_polygons=None):
     """Validate fixed-grid nominations and order at most four retained regions.
 
     The live producer supplies its current source identity. The offline
@@ -1224,6 +1342,13 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
     public_outline_continuity = {}
     _order_public_outlines(public, details, outline_groups, surface, source_identity, public_outline_continuity)
     priority_order = _priority_order(summaries, details, public)
+    continuation = {}
+    if continuation_polygons is not None:
+        started = perf_counter_ns()
+        additional, audit = prepare_continuation(details, public, cameras, height, world, triangles,
+                                                 continuation_polygons, source_identity, check)
+        continuation = {"_pending_continuation": additional,
+                        "_continuation_work": {**audit, "prepare_ns": perf_counter_ns() - started}}
     for row in details:
         del row["_priority"]
         del row["_nomination_source"]
@@ -1233,6 +1358,7 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         del row["_footprint"]
     return {
         "candidates": public,
+        **continuation,
         "details": details,
         "_priority_order": priority_order,
         "_surface_support_work": {**surface.metrics(), "public_recess_priority": public_recess_priority,

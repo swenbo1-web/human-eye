@@ -3214,8 +3214,8 @@ class BlenderSceneHost:
 
         root = Path(__file__).resolve().parent
         modules = []
-        for name, expected in (('contour_rank', 'd76e80e506dd0f782cab7aaaa7a14eb475bc594584e803942f99f644aaeb9a24'),
-                               ('native_whole_shape', '4549d0b1bbf12c8cb875c0cb5d15873e81811a0e5e02ba2ad80484480df172ae')):
+        for name, expected in (('contour_rank', '1a57beddd5ee827e6e81f80d8e5418d0b49d24ce3b1b147ebcb18738d2b3a298'),
+                               ('native_whole_shape', 'aeb0041dc36321e8c356df0a22e21bd83cfef670d01565362d1d10e4deb8f60c')):
             source = root / (name + '.py')
             if source.resolve() != source:
                 raise BlenderHostError('whole_shape_source_path_changed')
@@ -3239,16 +3239,22 @@ class BlenderSceneHost:
             modules.append(module)
         return modules
 
-    def whole_shape_observe(self, deadline_ns, evidence_ref, *, expected_source=None):
+    def whole_shape_observe(self, deadline_ns, evidence_ref, *, expected_source=None, continue_from=None):
         self._main_thread()
-        if evidence_ref is not None and (not isinstance(evidence_ref, str)
-                or not evidence_ref.startswith('whole-shape:') or not _hex_string(evidence_ref[12:], 64)):
-            raise BlenderHostError('invalid_whole_shape_evidence_reference')
+        for reference in (evidence_ref, continue_from):
+            if reference is not None and (not isinstance(reference, str)
+                    or not reference.startswith('whole-shape:') or not _hex_string(reference[12:], 64)):
+                raise BlenderHostError('invalid_whole_shape_evidence_reference')
         if expected_source is not None and (evidence_ref is not None or type(expected_source) is not dict
                 or set(expected_source) != {'document_epoch', 'display_sha256', 'object_instances_sha256', 'capture_state'}):
             raise ValueError('whole_shape_first_look_invalid_source')
+        if continue_from is not None and (evidence_ref is not None or expected_source is not None
+                or type(deadline_ns) is not int):
+            raise ValueError('whole_shape_continuation_invalid_request')
         with self._lock:
             rank, native = self._whole_shape_modules()
+            if continue_from is not None:
+                return native._continue(self, deadline_ns, continue_from)
             return native.observe(self, rank, deadline_ns, evidence_ref, expected_source=expected_source)
 
     def render_native_appearance(self, deadline_ns):
