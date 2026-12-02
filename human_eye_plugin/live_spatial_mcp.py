@@ -2788,7 +2788,7 @@ class LiveSpatialMCPServer:
                 raise ValueError('local_refine_not_enabled')
             value = self.service.local_refine(arguments, self.default_session_id)
             value, images = editor.image_content(value, arguments)
-            if guided:
+            if guided or getattr(editor, 'regional_permission', None) is not None:
                 value = editor.guided_result(value, arguments)
             result = _tool_result(value, is_error=value.get('status') in
                                   ('rejected', 'unknown', 'failed', 'verification_failed'))

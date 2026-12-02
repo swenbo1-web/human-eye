@@ -35,7 +35,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
-            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup"}
+            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling"}
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
@@ -68,7 +68,21 @@ def validate(config):
             raise ValueError("local_refine_visual_crop_invalid")
     if "closeup" in config:
         _validate_closeup(config["closeup"], config["views"]["target_angle"]["scale"])
+    if "regional_sampling" in config:
+        sampling = config["regional_sampling"]
+        if type(sampling) is not dict or sampling.keys() != {"markers", "outward"}:
+            raise ValueError("local_refine_regional_sampling_registration_invalid")
+        _validate_sampling(sampling["markers"], sampling["outward"])
     return config
+
+
+def _sample_point(value):
+    return (type(value) is list and len(value) == 3
+            and all(type(v) in (int, float) and math.isfinite(v) and abs(v) <= 1000 for v in value))
+
+
+def _sample_index(value):
+    return type(value) is int and value >= 0
 
 
 def _validate_closeup(closeup, original_scale):
@@ -76,31 +90,30 @@ def _validate_closeup(closeup, original_scale):
     if type(closeup) is not dict or closeup.keys() != keys:
         raise ValueError("local_refine_closeup_registration_invalid")
 
-    def point(value):
-        return (type(value) is list and len(value) == 3
-                and all(type(v) in (int, float) and math.isfinite(v) and abs(v) <= 1000 for v in value))
-
-    def index(value):
-        return type(value) is int and value >= 0
-
     scale = closeup["scale"]
+    if (not _sample_index(closeup["center_triangle"]) or not _sample_point(closeup["target"])
+            or type(scale) not in (int, float) or not .001 <= scale < original_scale):
+        raise ValueError("local_refine_closeup_registration_invalid")
     markers = closeup["markers"]
-    if (not index(closeup["center_triangle"]) or not point(closeup["target"])
-            or not point(closeup["outward"]) or np.linalg.norm(closeup["outward"]) <= 1e-8
-            or type(scale) not in (int, float) or not .001 <= scale < original_scale
+    _validate_sampling(markers, closeup["outward"])
+    if closeup["center_triangle"] not in {row["triangle"] for row in markers}:
+        raise ValueError("local_refine_closeup_marker_invalid")
+
+
+def _validate_sampling(markers, outward):
+    if (not _sample_point(outward) or np.linalg.norm(outward) <= 1e-8
             or type(markers) is not list or not 1 <= len(markers) <= 2):
         raise ValueError("local_refine_closeup_registration_invalid")
     fields = {"triangle", "polygon", "vertices", "corner_loops", "barycentric"}
     for row in markers:
         if (type(row) is not dict or row.keys() != fields
-                or not index(row["triangle"]) or not index(row["polygon"])
+                or not _sample_index(row["triangle"]) or not _sample_index(row["polygon"])
                 or any(type(row[key]) is not list or len(row[key]) != 3
-                       or not all(index(v) for v in row[key]) for key in ("vertices", "corner_loops"))
-                or not point(row["barycentric"]) or min(row["barycentric"]) <= 0
+                       or not all(_sample_index(v) for v in row[key]) for key in ("vertices", "corner_loops"))
+                or not _sample_point(row["barycentric"]) or min(row["barycentric"]) <= 0
                 or abs(sum(row["barycentric"])-1) > 1e-6):
             raise ValueError("local_refine_closeup_marker_invalid")
-    ids = {row["triangle"] for row in markers}
-    if len(ids) != len(markers) or closeup["center_triangle"] not in ids:
+    if len({row["triangle"] for row in markers}) != len(markers):
         raise ValueError("local_refine_closeup_marker_invalid")
 
 
@@ -558,19 +571,12 @@ def _visual_root(directory):
 
 
 
-def _mark_closeup(source, obj, mesh, meshes, config, frame, sparse, guard):
-    """Project unchanged native marker identities in the close-up actually rendered."""
-    closeup = config["closeup"]
-    camera = frame["camera"]
-    original = sparse.camera_receipts(config)["target_angle"]
-    if not np.array_equal(np.asarray(camera["world_camera"])[:3, :3],
-                          np.asarray(original["world_camera"])[:3, :3]):
-        raise ValueError("local_refine_closeup_view_direction_changed")
+def _mark_source_samples(source, obj, mesh, meshes, settings, camera, original, sparse, guard):
     metres = float(source.unit_settings.scale_length)
     if not math.isfinite(metres) or metres <= 0:
         raise ValueError("local_refine_closeup_units_invalid")
     span_mm = float(np.float32(camera["scale"]))*metres*1000
-    outward = np.asarray(closeup["outward"], dtype=np.float64)
+    outward = np.asarray(settings["outward"], dtype=np.float64)
     outward /= np.linalg.norm(outward)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     view_layer = bpy.context.view_layer
@@ -579,8 +585,12 @@ def _mark_closeup(source, obj, mesh, meshes, config, frame, sparse, guard):
     rays_qualified = visible == set(meshes) and not any(
         item.is_instance and item.object.type not in NO_GEOMETRY for item in depsgraph.object_instances)
     marks = []
+    width, height = camera["full_resolution"]
+    if camera["crop"] is not None:
+        x0, y0, x1, y1 = camera["crop"]
+        width, height = x1-x0, y1-y0
     world = mesh.world
-    for row in closeup["markers"]:
+    for row in settings["markers"]:
         guard()
         index = row["triangle"]
         if (index >= len(mesh.faces) or mesh.faces[index].tolist() != row["vertices"]
@@ -588,9 +598,9 @@ def _mark_closeup(source, obj, mesh, meshes, config, frame, sparse, guard):
                 or int(mesh.polygons[index]) != row["polygon"]):
             raise ValueError("local_refine_closeup_source_triangle_changed")
         point = np.asarray(row["barycentric"]) @ world[mesh.faces[index]]
-        _, full_xy = sparse.project_pixel(camera, point)
+        image_xy, full_xy = sparse.project_pixel(camera, point)
         _, angle_xy = sparse.project_pixel(original, point)
-        if not all(0 <= v < size for v, size in zip(full_xy, camera["full_resolution"], strict=True)):
+        if not (0 <= image_xy[0] < width and 0 <= image_xy[1] < height):
             ray = "marker_outside_frame"
         elif not rays_qualified:
             ray = "native_visibility_unqualified"
@@ -598,11 +608,37 @@ def _mark_closeup(source, obj, mesh, meshes, config, frame, sparse, guard):
             ray = "same_open_triangle"
         else:
             ray = "occluded_or_unresolved"
-        marks.append({**row, "full_xy": full_xy, "original_angle_full_xy": angle_xy,
+        marks.append({**row, "full_xy": full_xy, "image_xy": image_xy, "original_angle_full_xy": angle_xy,
                       "point_world": point.tolist(), "native_source_ray": ray})
-    frame["closeup_marker_sampling"] = {"marks": marks, "optical_span_mm": span_mm,
-        "sampling_px_per_mm": [size/span_mm for size in camera["full_resolution"]]}
-    return frame
+    return {"marks": marks, "optical_span_mm": span_mm,
+            "sampling_px_per_mm": [size/span_mm for size in camera["full_resolution"]]}
+
+
+def _mark_closeup(source, obj, mesh, meshes, config, frame, sparse, guard):
+    """Project unchanged native marker identities in the close-up actually rendered."""
+    camera = frame["camera"]
+    original = sparse.camera_receipts(config)["target_angle"]
+    if not np.array_equal(np.asarray(camera["world_camera"])[:3, :3],
+                          np.asarray(original["world_camera"])[:3, :3]):
+        raise ValueError("local_refine_closeup_view_direction_changed")
+    sampling = _mark_source_samples(source, obj, mesh, meshes, config["closeup"], camera, original, sparse, guard)
+    # Preserve the existing close-up receipt outside the regional action.
+    if "regional_sampling" not in config:
+        for mark in sampling["marks"]:
+            del mark["image_xy"]
+    frame["closeup_marker_sampling"] = sampling
+
+
+def _sample_motion(before, current):
+    marks = []
+    for start, end in zip(before["marks"], current["marks"], strict=True):
+        if start["triangle"] != end["triangle"]:
+            raise ValueError("local_refine_closeup_source_triangle_changed")
+        image_motion = np.asarray(end["full_xy"])-start["full_xy"]
+        angle_motion = np.asarray(end["original_angle_full_xy"])-start["original_angle_full_xy"]
+        marks.append({"triangle": start["triangle"], "before": start, "preview": end,
+                      "motion_px": image_motion.tolist(), "original_angle_motion_px": angle_motion.tolist()})
+    return marks
 
 
 def _worker(request_path):
@@ -649,9 +685,16 @@ def _worker(request_path):
             raise ValueError("local_refine_visual_background_deadline")
 
     frames = _render(config, source, meshes, folder, roles, guard)
-    if "closeup" in roles:
+    regional_marks = "target_angle" in roles and "regional_sampling" in config
+    if "closeup" in roles or regional_marks:
         sparse = importlib.import_module(package.__name__ + ".local_refine_sparse")
+    if "closeup" in roles:
         _mark_closeup(source, obj, mesh, meshes, config, frames["closeup"], sparse, guard)
+    if regional_marks:
+        frame = frames["target_angle"]
+        camera = frame["camera"]
+        frame["regional_marker_sampling"] = _mark_source_samples(
+            source, obj, mesh, meshes, config["regional_sampling"], camera, camera, sparse, guard)
     if "portrait" in roles:
         impact = importlib.import_module(package.__name__ + ".local_refine_impact")
         sidecar = impact.snapshot(mesh, meshes, obj, folder)
@@ -901,19 +944,17 @@ def _response(prepared, config, cache, roles, preview_ref, view_set, initial, ap
         center = next(mark["full_xy"] for mark in before["marks"] if mark["triangle"] == center_triangle)
         if np.max(np.abs(np.asarray(center)-config["size"]/2)) > .05:
             raise ValueError("local_refine_closeup_original_marker_not_centered")
-        marks = []
-        for start, end in zip(before["marks"], current["marks"], strict=True):
-            if start["triangle"] != end["triangle"]:
-                raise ValueError("local_refine_closeup_source_triangle_changed")
-            image_motion = np.asarray(end["full_xy"])-start["full_xy"]
-            angle_motion = np.asarray(end["original_angle_full_xy"])-start["original_angle_full_xy"]
-            marks.append({"triangle": start["triangle"], "before": start, "preview": end,
-                          "motion_px": image_motion.tolist(), "original_angle_motion_px": angle_motion.tolist()})
         result["closeup_sampling"] = {"closeup_rerender": True, "optical_view_from": "target_angle",
               "center_triangle": center_triangle,
               "optical_span_mm": before["optical_span_mm"],
-              "sampling_px_per_mm": before["sampling_px_per_mm"], "marks": marks,
+              "sampling_px_per_mm": before["sampling_px_per_mm"], "marks": _sample_motion(before, current),
               "notice": "Native series at the original oblique direction. Pair with the registered full view."}
+    if "regional_sampling" in config and "target_angle" in roles:
+        before, current = (record["regional_marker_sampling"] for record in
+                           (prepared["baseline"]["target_angle"], cache["target_angle"]))
+        result["regional_sampling"] = {"view": "target_angle", "marks": _sample_motion(before, current),
+            "sampling_px_per_mm": before["sampling_px_per_mm"],
+            "notice": "Motion in native pixels of the named source faces between the chosen draft and this preview."}
     if view_set == "impact":
         result.update(status="impact_view", images=[])
         return _impact_response(prepared, config, prepared["baseline"]["portrait"], cache["portrait"],

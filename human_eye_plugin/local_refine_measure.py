@@ -6,6 +6,7 @@ from heapq import heapify, heappop, heappush
 import json
 from pathlib import Path
 import re
+from time import perf_counter_ns
 
 import numpy as np
 
@@ -372,3 +373,179 @@ def compensate(config, proof, live, object_name, mesh_name, pose, geometry_sha, 
     if not lift_m.any():
         return None, {**detail, "status": "unchanged", "reason": "no_motion_within_transition_constraints"}
     return lift_m[:, None] * outward / proof["units_m"], {**detail, "status": "proposed"}
+
+
+def _reachable_vertices(allowed, seeds, edges):
+    graph = [[] for _ in allowed]
+    for i, j in edges[allowed[edges].all(axis=1)]:
+        graph[i].append(j)
+        graph[j].append(i)
+    seen = np.zeros(len(allowed), dtype=bool)
+    queue = list(seeds[allowed[seeds]])
+    seen[queue] = True
+    for index in queue:
+        for neighbour in graph[index]:
+            if not seen[neighbour]:
+                seen[neighbour] = True
+                queue.append(neighbour)
+    return seen
+
+
+def extend_keep_center(config, proof, original, selected, object_name, mesh_name, pose,
+                       selected_geometry_sha, brush_weights, edges, edge_lengths_m, cap_m,
+                       maximum_gradient, coordinate_reserve_m, *, permission, guard=None, visible=None):
+    """Propose additional motion from a selected measured draft with its old footprint pinned."""
+    started = perf_counter_ns()
+    measured, samples = _measure_samples(config, proof, selected, object_name, mesh_name, pose,
+                                        selected_geometry_sha)
+    details = {"method": "bounded_axial_periphery_keep_center", "measurement": measured,
+               "selected_geometry_sha256": selected_geometry_sha,
+               "strength_cap_mm": float(cap_m * 1000), "slope_limit": maximum_gradient,
+               "coordinate_rounding_reserve_mm": float(coordinate_reserve_m * 1000),
+               "writes": 0}
+
+    def finish(status, reason=None, delta=None):
+        result = {**details, "status": status, "solve_wall_ns": perf_counter_ns() - started}
+        if reason is not None:
+            result["reason"] = reason
+        if guard is not None:
+            guard()
+        return delta, result
+
+    if measured["status"] != "measured" or samples is None:
+        return finish("insufficient_evidence", measured.get("reason", "no_comparable_points"))
+    if (original.points.shape != selected.points.shape
+            or any(not np.array_equal(getattr(original, key), getattr(selected, key))
+                   for key in ("matrix", "base", "faces", "loops", "polygons", "authored"))):
+        return finish("insufficient_evidence", "local_refine_periphery_selected_native_identity_changed")
+    if guard is not None:
+        guard()
+
+    writable, known, residual_mm, outward = samples
+    size = len(writable)
+    scale_m = proof["units_m"]
+    selected_world = selected.world
+    original_world = original.world
+    original_delta_m = (selected_world - original_world) * scale_m
+    old_axial_m, old_lateral_m = _point_vector(original_delta_m, outward)
+    old_magnitude_m = np.linalg.norm(original_delta_m, axis=1)
+    old_brush = brush_weights > 0
+    i, j = edges.T
+    lengths = np.maximum(1e-12, edge_lengths_m)
+    changed = np.any(selected.points != original.points, axis=1)
+    details.update(locked_vertices=np.flatnonzero(old_brush).tolist(),
+                   old_support_vertices=int(old_brush.sum()), old_moved_vertices=int(changed.sum()),
+                   old_total_displacement_mm=float(old_magnitude_m.sum() * 1000),
+                   old_peak_displacement_mm=float(old_magnitude_m.max(initial=0) * 1000))
+    if (np.any(changed & ~old_brush) or np.min(old_axial_m, initial=0) < -coordinate_reserve_m
+            or np.max(old_lateral_m, initial=0) > coordinate_reserve_m
+            or old_magnitude_m.max(initial=0) > cap_m
+            or np.any(np.linalg.norm(original_delta_m[i] - original_delta_m[j], axis=1)
+                      > maximum_gradient * lengths)):
+        return finish("insufficient_evidence", "local_refine_periphery_original_stroke_unverified")
+
+    registered = np.zeros(size, dtype=bool)
+    registered[proof["transition_vertices"]] = True
+    hard = np.zeros(size, dtype=bool)
+    for entries in proof["hard_regions"].values():
+        hard[entries] = True
+    registered &= ~hard
+    boundary = np.zeros(size, dtype=bool)
+    boundary[i[registered[i] & ~registered[j]]] = True
+    boundary[j[registered[j] & ~registered[i]]] = True
+    allowed = np.zeros(size, dtype=bool)
+    allowed[permission["vertices"]] = True
+    traversable = registered & writable & known & ~boundary & (allowed | old_brush)
+    seeds = np.asarray(proof["source_vertices"], dtype=np.int32)
+    connected = _reachable_vertices(traversable, seeds, edges)
+    initially_eligible = connected & allowed & ~old_brush
+    unseen = np.zeros(size, dtype=bool)
+    visible_connected = connected
+    if visible is not None and initially_eligible.any():
+        candidates = np.flatnonzero(initially_eligible)
+        witnessed = np.asarray(visible(candidates))
+        if witnessed.shape != candidates.shape or witnessed.dtype != np.dtype(bool):
+            return finish("insufficient_evidence", "local_refine_periphery_visibility_evidence_invalid")
+        unseen[candidates[~witnessed]] = True
+        if unseen.any():
+            visible_connected = _reachable_vertices(traversable & ~unseen, seeds, edges)
+    eligible = initially_eligible & visible_connected
+    threshold = measured["classification_threshold_mm"]
+    actionable = eligible & (residual_mm > threshold)
+    nominal_dents = writable & known & (residual_mm > threshold)
+    details.update(
+        writable_vertices=np.flatnonzero(actionable).tolist(),
+        visibility_authorization=("native_outward_view_witness_required" if visible is not None
+                                  else "geometry_forecast_visibility_unchecked"),
+        region_counts={"nominal_writable": int(writable.sum()),
+                       "nominal_known": int((writable & known).sum()),
+                       "nominal_unknown": int((writable & ~known).sum()),
+                       "authorized_vertices": int(allowed.sum()),
+                       "authorized_boundary_locked": int((allowed & boundary).sum()),
+                       "authorized_hard_protected": int((allowed & hard).sum()),
+                       "authorized_outside_registered_surface": int((allowed & ~registered & ~hard).sum()),
+                       "authorized_out_of_range": int((allowed & registered & ~writable).sum()),
+                       "authorized_disconnected_or_incomparable": int((allowed & registered & writable
+                                                                       & ~connected & ~boundary).sum()),
+                       "authorized_without_native_visibility_witness": int(unseen.sum()),
+                       "authorized_disconnected_after_visibility_check": int((initially_eligible & ~unseen
+                                                                               & ~visible_connected).sum()),
+                       "remaining_dents_outside_permission": int((nominal_dents & ~allowed & ~old_brush).sum()),
+                       "periphery_with_confirmed_outward_deficit": int(actionable.sum())},
+        extra_total_limit_mm=permission["extra_total_mm"])
+    if not actionable.any():
+        if visible is not None and np.any(initially_eligible & nominal_dents):
+            return finish("insufficient_evidence", "local_refine_periphery_no_visible_connected_outward_deficit")
+        return finish("unchanged", "local_refine_periphery_no_known_writable_outward_deficit")
+    if permission["extra_total_mm"] == 0:
+        return finish("unchanged", "local_refine_periphery_no_additional_motion_authorized")
+
+    # The old scalar field is a fixed boundary condition. Quantization in an
+    # already written coordinate may shift it slightly from its float64 source.
+    ceiling = np.maximum(old_axial_m, 0.0)
+    rounding_margin_mm = measured["evidence_error_mm"] + measured["native_alignment_guard_mm"]
+    ceiling[actionable] = np.minimum((residual_mm[actionable] - rounding_margin_mm) / 1000,
+                                     max(0.0, cap_m - coordinate_reserve_m))
+    incident = actionable[edges].any(axis=1)
+    lift = _bounded_change(ceiling, edges[incident], lengths[incident], maximum_gradient, coordinate_reserve_m)
+    if np.any(lift[old_brush] < ceiling[old_brush] - coordinate_reserve_m):
+        return finish("insufficient_evidence", "local_refine_periphery_fixed_stroke_conflicts_with_edge_limits")
+    # Reuse the native writer's arithmetic. Fixed coordinates are carried from
+    # the selected key without recomputing their stored float32 values.
+    delta = np.zeros_like(selected_world)
+    delta[actionable] = lift[actionable, None] * outward / scale_m
+    stored = (selected.points + delta @ np.linalg.inv(selected.matrix[:3, :3]).T).astype(np.float32)
+    rounded_world = stored @ selected.matrix[:3, :3].T + selected.matrix[:3, 3]
+    extra_m = (rounded_world - selected_world) * scale_m
+    total_m = original_delta_m + extra_m
+    extra_axial_m, extra_lateral_m = _point_vector(extra_m, outward)
+    moved = np.any(stored != selected.points, axis=1)
+    extra_total_mm = float(np.linalg.norm(extra_m, axis=1).sum() * 1000)
+    peak_mm = float(np.linalg.norm(total_m, axis=1).max(initial=0) * 1000)
+    gradient = float(np.max(np.linalg.norm(total_m[i] - total_m[j], axis=1) / lengths, initial=0))
+    remaining_mm = residual_mm - extra_axial_m * 1000
+    old_excess_threshold = threshold + measured["evidence_error_mm"]
+    new_clearance_threshold = threshold - measured["evidence_error_mm"]
+    crossed = (writable & known & (residual_mm > old_excess_threshold)
+               & (remaining_mm <= new_clearance_threshold))
+    still = writable & known & (remaining_mm > threshold)
+    details.update(extra_total_displacement_mm=extra_total_mm, cumulative_peak_displacement_mm=peak_mm,
+                   edge_gradient=gradient, moved_vertices=int(moved.sum()),
+                   forecast_newly_within_vertices=np.flatnonzero(crossed).tolist(),
+                   confirmed_transition_thresholds_mm={"before_above": old_excess_threshold,
+                                                       "after_at_or_below": new_clearance_threshold},
+                   forecast_remaining_dent_vertices=int(still.sum()),
+                   projected_key_sha256=_digest(stored),
+                   requires_preview_and_review=True)
+    if (not np.isfinite(stored).all() or np.any(moved & ~actionable)
+            or np.max(np.linalg.norm(extra_m - delta * scale_m, axis=1), initial=0) > coordinate_reserve_m
+            or np.min(extra_axial_m, initial=0) < 0
+            or np.max(extra_lateral_m, initial=0) > coordinate_reserve_m
+            or np.any(remaining_mm[moved] < 0)
+            or peak_mm > cap_m * 1000 or gradient > maximum_gradient):
+        return finish("insufficient_evidence", "local_refine_periphery_projected_native_constraints_unverified")
+    if not moved.any():
+        return finish("unchanged", "local_refine_periphery_no_motion_within_transition_constraints")
+    if extra_total_mm > permission["extra_total_mm"]:
+        return finish("unchanged", "local_refine_periphery_additional_motion_exceeds_permission")
+    return finish("proposed", delta=delta)

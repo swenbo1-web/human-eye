@@ -5,6 +5,7 @@ from base64 import b64encode
 from copy import deepcopy
 from hashlib import file_digest, sha256
 import json
+from math import isfinite
 from pathlib import Path
 import re
 from struct import unpack
@@ -27,9 +28,13 @@ _FIELDS = {
     "verify_delivery": {"operation_id"},
     "measure": set(),
     "measure_sparse": {"scope_ref"},
+    "measure_periphery": {"scope_ref", "preview_ref"},
+    "preview_periphery": {"scope_ref", "preview_ref", "permission_id"},
 }
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
                     "measure_sparse": {"target_id", "preview_ref"},
+                    "measure_periphery": {"permission_id", "completion"},
+                    "preview_periphery": {"completion"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
 _VIEW_LIMIT = 3 * 1024 * 1024
@@ -138,7 +143,8 @@ class LocalRefinement:
         expected = {"session_id", "workspace", "input_blend", "input_sha256", "output_root", "registration"}
         if (not service.production_mode or type(settings) is not dict
                 or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
-                                                                "sparse_targets", "guided_actions", "partial_light"}):
+                                                                "sparse_targets", "guided_actions", "partial_light",
+                                                                "regional_permission", "regional_visual"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -184,6 +190,29 @@ class LocalRefinement:
                     or len(json.dumps(self.visual, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384):
                 raise ValueError("local_refine_trusted_registered_cameras_required")
             self.spec["visual"] = deepcopy(self.visual)
+        self.regional_permission = settings.get("regional_permission")
+        self.regional_visual = settings.get("regional_visual", self.visual)
+        self._regional_viewed = None
+        if "regional_permission" in settings:
+            permit = self.regional_permission
+            digests = ("selected_geometry_sha256", "selected_shape_key_coordinate_sha256")
+            if (type(permit) is not dict or set(permit) != {"permission_id", "vertices", "extra_total_mm", *digests}
+                    or type(permit["permission_id"]) is not str or not TOKEN.fullmatch(permit["permission_id"])
+                    or type(permit["vertices"]) is not list or not permit["vertices"]
+                    or any(type(index) is not int or index < 0 for index in permit["vertices"])
+                    or len(set(permit["vertices"])) != len(permit["vertices"])
+                    or type(permit["extra_total_mm"]) not in (int, float)
+                    or not isfinite(permit["extra_total_mm"]) or permit["extra_total_mm"] < 0
+                    or any(type(permit[name]) is not str or re.fullmatch(r"[0-9a-f]{64}", permit[name]) is None
+                           for name in digests)
+                    or "review_file" in settings):
+                raise ValueError("local_refine_regional_permission_invalid")
+            self.spec["regional_permission"] = deepcopy(permit)
+        if "regional_visual" in settings:
+            if (self.regional_permission is None or self.visual is None or type(self.regional_visual) is not dict
+                    or len(json.dumps(self.regional_visual, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384):
+                raise ValueError("local_refine_regional_visual_registration_invalid")
+            self.spec["regional_visual"] = deepcopy(self.regional_visual)
         self.sparse_targets = settings.get("sparse_targets")
         if "sparse_targets" in settings:
             from .local_refine_sparse import validate_sparse_targets
@@ -232,6 +261,23 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if self.regional_permission is None:
+            for op in ("measure_periphery", "preview_periphery"):
+                schema["properties"]["op"]["enum"].remove(op)
+        else:
+            schema["properties"]["permission_id"] = {
+                "const": self.regional_permission["permission_id"],
+                "description": "Use only when the user permits this additional regional stroke."}
+            schema["properties"]["completion"] = {
+                "enum": ["supported_only", "full_only"], "default": "supported_only",
+                "description": "Choose full_only if the user requires the whole region to reach the reference."}
+            tool["description"] += (
+                " To keep the selected measured moderate draft and assess its nearby skin, call measure_periphery "
+                "with its scope_ref and exact preview_ref. An approved matching reference and separate regional "
+                "permission are required for an extra preview. When the user allows supported partial correction, "
+                "explicitly send next_actions.preview_periphery. Compare the selected draft with the new trial using "
+                "next_actions.view_complete, then review and keep or revert the new trial. Reverting the regional "
+                "trial restores the selected draft. Unmeasured or protected skin stays fixed.")
         if self.sparse_targets is None:
             schema["properties"]["op"]["enum"].remove("measure_sparse")
         else:
@@ -288,7 +334,8 @@ class LocalRefinement:
             tool["description"] += (" View the current preview_ref with view_preview before saving. "
                 "It returns fixed-camera before/current images. Select portrait for the full face "
                 "or complete for the full face and both local crops. After a change of draft, use the latest preview_ref.")
-            if self.visual.get("closeup") is not None and self.review_file is None:
+            if (self.visual.get("closeup") is not None or self.regional_visual.get("closeup") is not None
+                    ) and self.review_file is None:
                 tool["description"] += (" An active draft can also return a freshly rendered closeup of the "
                                         "registered oblique detail. Use the original full-face view for context.")
             else:
@@ -395,7 +442,66 @@ class LocalRefinement:
                 evidence_ref=region["region_id"], layer="shape_key", goal=args["goal"], protect=list(protection))}
         return GuidedBindError(reason, details)
 
+    def regional_result(self, value, args):
+        op, status = args["op"], value.get("status")
+        draft = value.get("preview_ref")
+        if op == "commit" and status == "saved" and value.get("regional_draft") and self.reopen is not None:
+            self._regional_viewed = None
+            return {**value, "next_actions": {
+                "verify_saved": self._action("verify_delivery", operation_id=args["operation_id"])}}
+        if op == "revert" and status == "reverted" and value.get("restored_selected_preview_ref"):
+            self._regional_viewed = None
+            return {**value, "next_actions": {
+                "view_complete": self._action("view_preview", preview_ref=value["restored_selected_preview_ref"],
+                                              view_set="complete")}}
+        if (op == "preview" and status == "previewed" and self.regional_permission is not None
+                and value.get("evaluated_geometry_sha256") == self.regional_permission["selected_geometry_sha256"]
+                and value.get("shape_key_coordinate_sha256") == self.regional_permission["selected_shape_key_coordinate_sha256"]):
+            return {**value, "next_actions": {"measure_periphery": self._action("measure_periphery",
+                scope_ref=value["scope_ref"], preview_ref=draft)}}
+        if not (value.get("regional_draft") or op == "measure_periphery"
+                or op == "preview_periphery" and value.get("status") == "no_repair"):
+            return value
+        actions = {"review": self._action("review", preview_ref=draft),
+                   "revert": self._action("revert", preview_ref=draft)}
+        if self.regional_visual is not None:
+            actions["view_complete"] = self._action("view_preview", preview_ref=draft, view_set="complete")
+        if op == "measure_periphery" and value.get("periphery", {}).get("status") == "proposed":
+            actions["preview_periphery"] = self._action("preview_periphery", scope_ref=value["scope_ref"],
+                preview_ref=draft, permission_id=args["permission_id"], completion="supported_only")
+        elif value.get("regional_draft"):
+            actions["measure_periphery"] = self._action("measure_periphery", scope_ref=value["scope_ref"], preview_ref=draft)
+            required_views = {"complete"}
+            if self.regional_visual is not None and self.regional_visual.get("closeup") is not None:
+                required_views.add("closeup")
+                actions["view_closeup"] = self._action("view_preview", preview_ref=draft, view_set="closeup")
+            if op == "view_preview" and status == "preview_view":
+                view_set = value["view_set"]
+                images = value.get("images", ())
+                camera_marks = (value.get("closeup_sampling") if view_set == "closeup"
+                                else value.get("regional_sampling"))
+                witness = any(mark["before"]["native_source_ray"] == mark["preview"]["native_source_ray"]
+                              == "same_open_triangle" and any(mark["motion_px"]) for mark in
+                              (camera_marks or {}).get("marks", ()))
+                if ((view_set == "complete" and len(images) == 6
+                     and (witness or "closeup" in required_views))
+                        or view_set == "closeup" and len(images) == 2 and witness):
+                    _, previous = (self._regional_viewed if self._regional_viewed is not None
+                                   and self._regional_viewed[0] == draft else (draft, set()))
+                    self._regional_viewed = (draft, previous | {view_set})
+            if (op == "review" and value.get("checks", {}).get("status") == "pass"
+                    and self._regional_viewed is not None and self._regional_viewed[0] == draft
+                    and required_views <= self._regional_viewed[1] and self.reopen is not None):
+                identity = sha256(draft.encode("utf8")).hexdigest()[:32]
+                actions["save_if_selected"] = self._action("commit", preview_ref=draft,
+                    review_ref=value["review_ref"], operation_id="regional-" + identity, delivery="save_copy_and_reopen")
+        return {**value, "next_actions": actions}
+
     def guided_result(self, value, args):
+        if self.regional_permission is not None:
+            regional = self.regional_result(value, args)
+            if regional is not value:
+                return regional
         if not self.guided_actions:
             return value
         op, status = args["op"], value.get("status")
@@ -533,7 +639,8 @@ class LocalRefinement:
         rows = value["images"]
         view_set = args.get("view_set")
         if view_set is None:
-            view_set = self.visual.get("first_view_set", "detail") if value["initial_view"] is True else "detail"
+            config = self.regional_visual if value.get("regional_draft") else self.visual
+            view_set = config.get("first_view_set", "detail") if value["initial_view"] is True else "detail"
         coalesced = ()
         if view_set == "visible_change":
             summary = value["visible_change"]
@@ -620,6 +727,8 @@ class LocalRefinement:
             raise ValueError("local_refine_saved_review_use_preview_ref_current")
         if args.get("session_id", default_session) != self.session_id:
             raise ValueError("local_refine_session_is_not_editable")
+        if op in {"measure_periphery", "preview_periphery"} and self.regional_permission is None:
+            raise ValueError("local_refine_regional_permission_not_configured")
         if op == "measure_sparse" and self.sparse_targets is None:
             raise ValueError("local_refine_sparse_targets_not_configured")
         fields = set(args) - {"op", "session_id"}
@@ -710,10 +819,14 @@ class LocalRefinement:
         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
                                  or args["delivery"] != "save_copy_and_reopen"):
             raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
+        elif op in {"measure_periphery", "preview_periphery"}:
+            if args.get("completion", "supported_only") not in {"supported_only", "full_only"}:
+                raise ValueError("local_refine_regional_completion_invalid")
         elif op == "view_preview":
             view_set = args.get("view_set", "detail")
             if (self.visual is None or view_set not in _VIEW_SETS
-                    or view_set == "closeup" and (self.review_file is not None or self.visual.get("closeup") is None)):
+                    or view_set == "closeup" and (self.review_file is not None or all(
+                        config.get("closeup") is None for config in (self.visual, self.regional_visual)))):
                 raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
         elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
             raise ValueError("local_refine_independent_verification_or_operation_unavailable")
