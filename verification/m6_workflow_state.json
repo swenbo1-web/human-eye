@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "普通用户用自然语言要求轻提时，模型能否用插件从正确皮肤做到第一笔试稿，按同稿局部实测和全脸外观取舍，并在只要诊断时保持原形？"
+    "next_research_question": "如果普通笔触的所有顶点都避开遮挡物，插件能否仍认出被挡的面内部、制止试写和保存，同时允许其他可验证的造型？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-OCCLUDED-FACE-040",
+    "status": "dispatched_ordinary_occluded_face_protection",
+    "contract": "docs/M6_PLUGIN_REFINE_OCCLUDED_FACE_040_TASK.md",
+    "contract_commit": "fe1d81b1df977f0130194f32089d2bb4d21e5835",
+    "contract_blob": "5f9b1cdfbd07fad972f100eccca78edf9fda5a59",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "0207d9ed42bba621088ea881fe875386b820dc13",
+    "implementation_start_product": "194ea4812286e86ad79eb484a83a737e4d4c16ea",
+    "scope": "用风持和独立Face的窄前景验证普通提拉对变形三角面内部的保护，同时复核无遮挡、同投影但在后方、仅挡未动区的正常处理。本批仅工程。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_refine_ordinary_intent_039": {
     "id": "M6-PLUGIN-REFINE-ORDINARY-INTENT-039",
-    "status": "dispatched_ordinary_refine_intent_and_first_trial",
+    "status": "accepted_natural_trials_with_unresolved_face_interior_occlusion",
     "contract": "docs/M6_PLUGIN_REFINE_ORDINARY_INTENT_039_TASK.md",
     "contract_commit": "b73f9bd821f7efdc429f5412b2394336bf646073",
     "contract_blob": "57df62c2c8450c741960714c7e8d6a9c313aea28",
@@ -45,9 +62,17 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_commit": "0207d9ed42bba621088ea881fe875386b820dc13",
+    "product": "194ea4812286e86ad79eb484a83a737e4d4c16ea",
+    "review": "docs/M6_PLUGIN_REFINE_ORDINARY_INTENT_039_REVIEW.md",
+    "planning_commit": "fe1d81b1df977f0130194f32089d2bb4d21e5835",
+    "audit": "verification/m6_ordinary_intent_039_review/RESULTS.json",
+    "raw_count": 4483,
+    "raw_inventory_sha256": "c2ce340ae704a4bbdbc019f7d65d24eeb161fab7eb553879e1b6ddc20cb2da50",
+    "findings": "风持与Face的自然授权试、量、看、选均交付，风持诊断零笔。独立复算窄挡片下原生面50579同一皮肤点临时向外移动0.209200毫米，39的普通复核仍给保存选项，实机已撤回且没有提交。"
   },
   "prior_plugin_refine_stroke_choice_038": {
     "id": "M6-PLUGIN-REFINE-STROKE-CHOICE-038",
@@ -2264,6 +2289,14 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-REFINE-OCCLUDED-FACE-040",
+    "contract_commit": "fe1d81b1df977f0130194f32089d2bb4d21e5835",
+    "accepted": true,
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_refine_ordinary_intent_039_history": {
     "cycle_id": "M6-PLUGIN-REFINE-ORDINARY-INTENT-039",
     "contract_commit": "b73f9bd821f7efdc429f5412b2394336bf646073",
     "accepted": true,
