@@ -700,7 +700,34 @@ def _recess_detections(group, primary, surface):
     return best, votes, audit
 
 
-def _summarize(group, height, surface):
+def _common_view_witnesses(votes, source_identity):
+    # The producer already verified these first hits against the registered
+    # cameras and current full scene. A nearby hit in another view only counts
+    # here if it also re-observes the anchor's current ordered triangle.
+    def current(witness):
+        return (witness["status"] == _VISIBLE
+                and (source_identity is None
+                     or (witness.get("source_object_id"), witness.get("source_uid")) == source_identity))
+
+    result = {}
+    for item in votes:
+        for witness in item["direct"]:
+            yaw = witness["yaw"]
+            if yaw in _COMMON and current(witness):
+                result.setdefault(yaw, {"witness": witness})
+    for item in votes:
+        anchor = item["direct"][0]
+        if not current(anchor):
+            continue
+        for witness in item["alternate"]:
+            yaw = witness["yaw"]
+            if (yaw in _COMMON and yaw not in result and current(witness)
+                    and witness["triangle"] == anchor["triangle"] and witness["vertices"] == anchor["vertices"]):
+                result[yaw] = {"witness": witness, "direct_anchor": anchor}
+    return result
+
+
+def _summarize(group, height, surface, source_identity):
     primary = min(group, key=lambda row: (
         -int(row["proposal"]["yaw"] in _COMMON), *_proposal_order(row["proposal"])))
     main = primary["proposal"]
@@ -714,8 +741,10 @@ def _summarize(group, height, surface):
     # canonical views; other proven views still support the same world region.
     common_count = sum(n for yaw, n in direct_counts.items() if yaw in _COMMON)
     support_audit = None
+    common_view_witnesses = {}
     if main["kind"] == _KINDS[1]:
         independent, votes, support_audit = _recess_detections(group, primary, surface)
+        common_view_witnesses = _common_view_witnesses(votes, source_identity)
         score = max(item["proposal"]["score"] for item in votes)
         contributing_views = {w["yaw"] for item in votes for w in item["direct"] + item["alternate"]
                               if w["status"] == _VISIBLE}
@@ -749,6 +778,7 @@ def _summarize(group, height, surface):
         "_nomination_source": _nomination_source(main),
         "_independent_detection_yaws": list(independent),
         "_surface_support": support_audit,
+        "_common_view_witnesses": common_view_witnesses,
         "_footprint": [w["xyz_world"] for w in _unique(visible + alternate)],
     }
 
@@ -773,33 +803,40 @@ def _recess_priority_barrier(row):
     for metric in (row.get("amount_world"), row.get("mirror_local_contrast_world")):
         if type(metric) not in (int, float) or not isfinite(metric) or metric <= 0:
             return "unusable_physical_measurement"
+    if not row.get("_common_view_witnesses"):
+        return "no_verified_common_view_coverage"
     return None
 
 
 def _order_recess_run(details, start, stop):
-    metrics = [(row["amount_world"], row["mirror_local_contrast_world"]) for row in details[start:stop]]
-    incoming = [0] * len(metrics)
-    outgoing = [[] for _ in metrics]
+    run = details[start:stop]
+    metrics = [(row["amount_world"], row["mirror_local_contrast_world"]) for row in run]
+    coverage = [frozenset(row["_common_view_witnesses"]) for row in run]
+    dominators = [set() for _ in run]
     for i, (depth, contrast) in enumerate(metrics):
         for j in range(i + 1, len(metrics)):
             other_depth, other_contrast = metrics[j]
             if (depth, contrast) == (other_depth, other_contrast):
                 continue
             if depth >= other_depth and contrast >= other_contrast:
-                outgoing[i].append(j)
-                incoming[j] += 1
+                dominators[j].add(i)
             elif other_depth >= depth and other_contrast >= contrast:
-                outgoing[j].append(i)
-                incoming[i] += 1
+                dominators[i].add(j)
     pending = list(range(len(metrics)))
     ordered = []
     while pending:
-        # Pick the earliest retained detail that no remaining detail dominates.
-        first = next(i for i in pending if incoming[i] == 0)
+        # To move forward, a detail must cover every earlier pending detail.
+        # Comparing only to a proposed neighbor can jump an uncovered detail.
+        required = set()
+        eligible = []
+        for i in pending:
+            if required <= coverage[i]:
+                eligible.append(i)
+            required.update(coverage[i])
+        eligible_set = set(eligible)
+        first = next(i for i in eligible if dominators[i].isdisjoint(eligible_set))
         pending.remove(first)
         ordered.append(start + first)
-        for following in outgoing[first]:
-            incoming[following] -= 1
     n = len(metrics)
     return ordered, n * (n - 1) // 2
 
@@ -838,9 +875,11 @@ def _select_public(details, height, *, audit=None):
     if audit is not None:
         audit["issued_detail_ordinals"] = [i + 1 for i in public]
         audit["details"] = [
-            {"detail_ordinal": i + 1, "ordering_barrier": reason, "duplicate_of_detail_ordinal": suppressed[i] + 1}
-            if i in suppressed else {"detail_ordinal": i + 1, "ordering_barrier": reason}
-            for i, reason in enumerate(barriers)
+            {"detail_ordinal": i + 1, "ordering_barrier": reason,
+             "common_view_witnesses": [row["_common_view_witnesses"][yaw] for yaw in ANGLES
+                                       if yaw in row.get("_common_view_witnesses", {})],
+             **({"duplicate_of_detail_ordinal": suppressed[i] + 1} if i in suppressed else {})}
+            for i, (row, reason) in enumerate(zip(details, barriers, strict=True))
         ]
     return [details[i] for i in public]
 
@@ -860,8 +899,13 @@ def _priority_order(summaries, details, public):
     ]
 
 
-def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, triangles=None):
-    """Validate fixed-grid nominations, merge repeated source support, and order at most four."""
+def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, triangles=None,
+           source_identity=None):
+    """Validate fixed-grid nominations and order at most four retained regions.
+
+    The live producer supplies its current source identity. The offline
+    verifier instead operates on one explicitly supplied source mesh.
+    """
     if len(candidates) > len(ANGLES) * MAX_RAW_REGIONS_PER_VIEW:
         raise ValueError("contour_raw_nomination_budget_exceeded")
     check = checkpoint or (lambda: None)
@@ -919,7 +963,7 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
                 groups[:] = [existing for existing in groups if existing is not old]
         groups.append(group)
     surface = _SurfaceSupport(world, triangles, 6 * height / HEIGHT_PIXELS, check)
-    summaries = sorted((_summarize(group, height, surface) for group in groups),
+    summaries = sorted((_summarize(group, height, surface, source_identity) for group in groups),
                        key=lambda row: row["_priority"], reverse=True)
     per_kind = Counter()
     details = []
@@ -938,6 +982,7 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         del row["_nomination_source"]
         del row["_independent_detection_yaws"]
         del row["_surface_support"]
+        del row["_common_view_witnesses"]
         del row["_footprint"]
     return {
         "candidates": public,

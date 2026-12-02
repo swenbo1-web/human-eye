@@ -288,7 +288,9 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
         return _verify(host, graph, subject, visible_uids, tree, world, faces, polygons, cameras[yaw],
                        row, column, accuracy, Vector)
 
-    selection = rank.select(candidates, cameras, height, verify, checkpoint, world=world, triangles=faces)
+    source_identity = (host.object_id(subject), str(subject.session_uid))
+    selection = rank.select(candidates, cameras, height, verify, checkpoint, world=world, triangles=faces,
+                            source_identity=source_identity)
     coverage = _coverage(host, graph, subject, visible_uids, depth, cameras, accuracy, Vector, checkpoint)
     retained = dict(Counter(row['kind'] for row in selection['details']))
     publication = uuid.uuid4().hex
@@ -297,8 +299,8 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
         token = sha256(f'{publication}:{source_sha}:{index}'.encode()).hexdigest()
         regions.append({**region, 'evidence_ref': 'whole-shape:' + token})
     camera_rows = {str(yaw): view.public() for yaw, view in cameras.items()}
-    source = {'source_object': str(subject.name_full), 'source_object_id': host.object_id(subject),
-              'source_uid': str(subject.session_uid), 'source_sha256': source_sha,
+    source = {'source_object': str(subject.name_full), 'source_object_id': source_identity[0],
+              'source_uid': source_identity[1], 'source_sha256': source_sha,
               'scene_units_to_m': scale, 'whole_object_height_scene_units': height, 'binding': binding,
               'reference_comparison_used': False, 'artistic_defect_confirmed': False}
     first_look = {}
