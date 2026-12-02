@@ -635,14 +635,22 @@ class BlenderMCPHost:
         else:
             lines += ['    with _cl.redirect_stdout(_io.StringIO()):',
                       '        _result = getattr(_host, ' + repr(method) + ")(**_request['params'])"]
-        if baseline is not None and command != 'capture':
-            lines.append('    _result = _host.capture_delta(_result, _json.loads(' + repr(baseline) + '))')
+        encode = "_json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':'))"
+        if command == 'capture_nearest_candidates':
+            lines.append('    _serialized = _host._nearest_delta_json(_result, _json.loads(' + repr(baseline)
+                         + "), _request['id'])")
+        else:
+            if baseline is not None and command != 'capture':
+                lines.append('    _result = _host.capture_delta(_result, _json.loads(' + repr(baseline) + '))')
+            lines.append("    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}")
         lines += [
-            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
             'except Exception as _exc:',
             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply'}}",
-            'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
         ]
+        if command == 'capture_nearest_candidates':
+            lines.append('    _serialized = ' + encode)
+            encode = '_serialized'
+        lines.append('print(' + repr(RPC_PREFIX) + ' + ' + encode + ')')
         return '\n'.join(lines)
 
     def _supervision_code(self, command, params, request_id):

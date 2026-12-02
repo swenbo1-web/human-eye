@@ -977,10 +977,19 @@ class BlenderSceneHost:
         return result
 
     def capture_delta(self, capture, known=None):
+        return self._capture_delta(capture, known, copy.deepcopy)
+
+    def _nearest_delta_json(self, capture, known, request_id):
+        # The view is consumed synchronously on the Blender thread. Only text escapes.
+        packet = self._capture_delta(capture, known, lambda value: value)
+        return json.dumps(dict(protocol_version='1.0', id=request_id, result=packet),
+                          ensure_ascii=True, allow_nan=False, separators=(',', ':'))
+
+    def _capture_delta(self, capture, known, copy_value):
         scene=capture.get('capture',capture);token=scene.get('capture_state')
         if token is None or self._residency is None or token!=self._residency.token(token.get('selection_key','')):
-            return copy.deepcopy(capture)
-        return self._residency_module.encode_capture(capture,known,self._residency.wire)
+            return copy_value(capture)
+        return self._residency_module._encode_capture(capture,known,self._residency.wire,copy_value)
 
     def _objects(self, graph, *, _surface_scan=False):
         objects = list(self.scene.objects)
