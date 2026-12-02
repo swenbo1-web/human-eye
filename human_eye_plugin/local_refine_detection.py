@@ -140,9 +140,13 @@ def _prove_from_observed_medium(scope, baseline, in_scope, qualified_pair, suppo
         return {"status": "insufficient_evidence", "reason": "no_bound_approved_baseline_reference"}
     mm = 1000 * scope["metres"]
     old_axial_mm = (baseline.world - scope["original"].world) @ scope["direction"] * mm
-    return prove_remaining_reach(signed_before, in_scope, qualified_pair, support, old_axial_mm,
+    result = prove_remaining_reach(signed_before, in_scope, qualified_pair, support, old_axial_mm,
         scope["edges"], 1000 * scope["lengths"], threshold_mm=before_measured["classification_threshold_mm"],
         gap_error_mm=before_measured["evidence_error_mm"] + before_measured["native_alignment_guard_mm"], **options)
+    limits = result.pop("representative_point_bounds", ())
+    if limits:
+        result["representative_point_bound"] = limits[0]
+    return result
 
 
 def report(config, proof, scope, obj, live, baseline, inspection, authorized, writable_support, *,
