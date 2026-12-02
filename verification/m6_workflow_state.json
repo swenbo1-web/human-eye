@@ -30,11 +30,28 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "如果普通笔触的所有顶点都避开遮挡物，插件能否仍认出被挡的面内部、制止试写和保存，同时允许其他可验证的造型？"
+    "next_research_question": "在不触碰下眼睑保护边缘和被挡面内皮肤的条件下，明确授权的局部原笔触能否保住风持中心，并在真实高清成品上维持自然过渡？"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-VISIBLE-SUPPORT-041",
+    "status": "dispatched_explicit_visible_skin_trial",
+    "contract": "docs/M6_PLUGIN_REFINE_VISIBLE_SUPPORT_041_TASK.md",
+    "contract_commit": "be90d730521a80fe7b7e0ae9086d85578255965b",
+    "contract_blob": "966f6996bf690be7d904f86dd4fd559b674f5a17",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "cc2e54e3f08aad316b4455a6ab7424b4dfbf843d",
+    "implementation_start_product": "ec6fc5aae1b78155a55936e7b96c47f2b503f63c",
+    "scope": "风持原眼下折叠两侧固定，仅在显式选择后对剩余可见皮肤试原剂量。普通实机验两档、同稿测量、边缘和全脸原图，并保留 Face 及前景拒绝对照。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_refine_occluded_face_040": {
     "id": "M6-PLUGIN-REFINE-OCCLUDED-FACE-040",
-    "status": "dispatched_ordinary_occluded_face_protection",
+    "status": "accepted_research_no_go_occluded_ordinary_work_and_wind_coverage_conflict",
     "contract": "docs/M6_PLUGIN_REFINE_OCCLUDED_FACE_040_TASK.md",
     "contract_commit": "fe1d81b1df977f0130194f32089d2bb4d21e5835",
     "contract_blob": "5f9b1cdfbd07fad972f100eccca78edf9fda5a59",
@@ -45,9 +62,17 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_commit": "cc2e54e3f08aad316b4455a6ab7424b4dfbf843d",
+    "product": "ec6fc5aae1b78155a55936e7b96c47f2b503f63c",
+    "review": "docs/M6_PLUGIN_REFINE_OCCLUDED_FACE_040_REVIEW.md",
+    "planning_commit": "be90d730521a80fe7b7e0ae9086d85578255965b",
+    "audit": "verification/m6_occluded_face_040_review/RESULTS.json",
+    "raw_count": 2602,
+    "raw_inventory_sha256": "091541cbdde4b95c8ab813504880af6430edac4271aec931447484a5424ba9e3",
+    "findings": "实际两资产窄挡片均挡住旧稿曾移动的皮肤，候选都零写；Face 两清楚格同源同图，风持四格均因原生折叠拒绝。独立锁定三张被遮面、一层覆盖和一项边界，九个固定点中两点原会动，57 点可在离线保留原笔触。边界外观和保存待 041 实测。"
   },
   "prior_plugin_refine_ordinary_intent_039": {
     "id": "M6-PLUGIN-REFINE-ORDINARY-INTENT-039",
@@ -2289,6 +2314,14 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-REFINE-VISIBLE-SUPPORT-041",
+    "contract_commit": "be90d730521a80fe7b7e0ae9086d85578255965b",
+    "accepted": true,
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_refine_occluded_face_040_history": {
     "cycle_id": "M6-PLUGIN-REFINE-OCCLUDED-FACE-040",
     "contract_commit": "fe1d81b1df977f0130194f32089d2bb4d21e5835",
     "accepted": true,
