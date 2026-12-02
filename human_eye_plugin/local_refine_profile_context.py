@@ -156,17 +156,17 @@ def archived_endpoints(spec, scene, obj, mesh, snapshot, material, source, befor
 def _summary(profile):
     sections = {}
     for key, raw in profile.get("sections", {}).items():
-        row = {name: raw[name] for name in ("orientation", "full_width_mm", "status", "reason", "center_sag_decrease_mm",
+        row = {name: raw[name] for name in ("full_width_mm", "status", "reason", "center_sag_decrease_mm",
                "center_outward_motion_mm", "lowest_relative_height_increase_mm", "shape_change") if name in raw}
         if "material_point_drift" in raw:
             row["max_material_tangent_drift_mm"] = raw["material_point_drift"]["max_mm"]
         for endpoint in ("before", "after"):
             facts = raw[endpoint]
             row[endpoint] = {name: facts[name] for name in ("status", "reason", "center_sag_mm",
-                "lowest_relative_height_mm", "lowest_offset_mm", "lowest_source", "verified_full_intervals",
+                "lowest_relative_height_mm", "lowest_offset_mm", "verified_full_intervals",
                 "source_triangle", "foremost_owner", "at_interval_mm", "at_mm") if name in facts}
-            if "landmarks" in facts:
-                row[endpoint]["landmark_source_triangles"] = [item["source_triangle"] for item in facts["landmarks"]]
+            if "lowest_source" in facts:
+                row[endpoint]["lowest_source_triangle"] = facts["lowest_source"]["source_triangle"]
         sections[key] = row
     return {**profile, "sections": sections}
 
