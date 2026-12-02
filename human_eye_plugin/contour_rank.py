@@ -755,19 +755,14 @@ def _summarize(group, height, surface):
 
 def _select_public(details, height):
     public = []
-    supported_families_chosen = Counter()
-    available = details.copy()
-    while available and len(public) < MAX_PUBLIC_REGIONS:
-        supported = [row for row in available if row["_priority"][0] and row["_priority"][2] >= 2]
-        if supported:
-            # Give an independently supported family a turn when it has an
-            # eligible head. A single family can use all four positions.
-            selected = min(supported, key=lambda row: supported_families_chosen[row["kind"]])
-            supported_families_chosen[selected["kind"]] += 1
-        else:
-            selected = available[0]
-        public.append(selected)
-        available = [row for row in available if row is not selected and not _repeated_public_area(row, selected, height)]
+    # Details already follow their verified evidence priority. Only suppress
+    # regions that repeat a surface area already included in the first reply.
+    for row in details:
+        if any(_repeated_public_area(row, chosen, height) for chosen in public):
+            continue
+        public.append(row)
+        if len(public) == MAX_PUBLIC_REGIONS:
+            break
     return public
 
 
