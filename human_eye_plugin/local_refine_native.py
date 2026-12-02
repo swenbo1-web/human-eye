@@ -933,7 +933,15 @@ class TransitionPointVisibility:
             return rows
         # Adjacent faces of a valid vertex share actual source edges. A
         # second disconnected fan at the same vertex cannot establish a layer.
-        remaining = {int(row): set(self.mesh.faces[row]) - {vertices[0]} for row in rows}
+        remaining = {int(row): frozenset(map(int, self.mesh.faces[row])) - {vertices[0]} for row in rows}
+        if any(len(sides) != 2 for sides in remaining.values()) or len(set(remaining.values())) != len(remaining):
+            raise ValueError("ambiguous_duplicate_vertex_face")
+        radial_counts = {}
+        for sides in remaining.values():
+            for radial_tip in sides:
+                radial_counts[radial_tip] = radial_counts.get(radial_tip, 0) + 1
+        if any(count > 2 for count in radial_counts.values()):
+            raise ValueError("ambiguous_nonmanifold_vertex_edge")
         fan = [remaining.pop(int(rows[0]))]
         for face in fan:
             for row in [row for row, sides in remaining.items() if face & sides]:
