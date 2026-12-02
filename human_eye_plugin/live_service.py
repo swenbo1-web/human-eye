@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager, ExitStack
 from contextvars import ContextVar
+from dataclasses import replace
 import copy
 from fractions import Fraction
 from functools import wraps, partial
@@ -1116,6 +1117,8 @@ class LiveSpatialService:
             if (task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None):
                 raise ValueError('source_region accepts region and reference selectors only in query')
+            if 'view_intent' in query and not include_image:
+                raise ValueError('alternate_oblique requires image output and the issued region_ref and prior_frame')
             return self._observe_source_region(session_id, query, include_image=include_image)
         if query['mode'] == 'active_observation':
             if (focal_id is not None or reference_id is not None or goal is not None or scene_delta is not None):
@@ -1756,8 +1759,19 @@ class LiveSpatialService:
             return result
 
     def _register_observation_frames(self, cards):
-        with self._read_context.lock:
-            self._read_context.register_observation_frames(cards)
+        from .registered_frame_pick import RegisteredFrame
+
+        context = self._read_context
+        with context.lock:
+            retained = []
+            for card in cards:
+                if isinstance(card, RegisteredFrame) and card.closeup is None:
+                    original = context.registered_observation_frame(card.token)
+                    if (isinstance(original, RegisteredFrame) and original.closeup is not None
+                            and replace(original, closeup=None) == card):
+                        card = original
+                retained.append(card)
+            context.register_observation_frames(retained)
 
     def _native_appearance_deadline(self, stage):
         remaining = self._check_request_budget(stage)
@@ -1919,6 +1933,7 @@ class LiveSpatialService:
     def _observe_source_region(self, session_id, query, *, include_image, _whole_shape_evidence=None):
         from .active_observation_host import source_binding
         from .read_context import query_key
+        from .registered_frame_pick import RegisteredFrame, frame_source
         from .scene_cache import _validate_scene
         from .source_region import (prepare_region, validate_region_ref, observe_region,
                                     measure_region, ordered_geometry_identity, display_state,
@@ -1933,6 +1948,12 @@ class LiveSpatialService:
             rejected, source_check = self._read_source_identity()
             if rejected is not None:
                 return copy.deepcopy(rejected)
+            prior = None
+            if query.get('view_intent') == 'alternate_oblique':
+                prior = context.registered_observation_frame(query['prior_frame'])
+                if (not isinstance(prior, RegisteredFrame) or prior.closeup is None
+                        or prior.closeup[0] != query['region_ref']):
+                    raise ValueError('alternate_oblique_prior_frame_not_current_region_closeup')
             self._check_request_budget('before_source_region_capture')
             capture_started = time.perf_counter_ns()
             with span('host.capture', kind='host'):
@@ -1951,6 +1972,9 @@ class LiveSpatialService:
             validation_closed = time.perf_counter_ns()
             display_started = time.perf_counter_ns()
             display = display_state(captured, binding)
+            if prior is not None and frame_source(captured, binding, display=display,
+                                                 ordered_sha=ordered_geometry_sha256) != prior.source:
+                raise ValueError('alternate_oblique_prior_frame_current_source_mismatch')
             self._check_request_budget('after_source_region_display_validation')
             display_closed = time.perf_counter_ns()
             evidence_source_stage = None
@@ -2016,8 +2040,11 @@ class LiveSpatialService:
 
             try:
                 directory = self.state_path.parent / (self.state_path.name + '.source_region') / uuid.uuid4().hex
-                result = observe_region(prepared, directory, include_image=include_image,
-                    construction_callback=before_construction, check_budget=self._check_request_budget)
+                if prior is not None:
+                    result = self._source_region_oblique(prepared, prior, directory, before_construction)
+                else:
+                    result = observe_region(prepared, directory, include_image=include_image,
+                        construction_callback=before_construction, check_budget=self._check_request_budget)
                 if _whole_shape_evidence is not None:
                     closeup = evidence_closeup_anchor(prepared, _whole_shape_evidence, result, self._check_request_budget)
                     result['stages']['whole_shape_closeup_source'] = evidence_source_stage
@@ -2050,7 +2077,6 @@ class LiveSpatialService:
                 result['task_result'] = task
                 self._bind_read_result(task, source_check)
             if result['frames']:
-                from .registered_frame_pick import frame_source
                 result['_registered_pick_source'] = frame_source(captured, binding, display=display,
                     ordered_sha=ordered_geometry_sha256)
             result.setdefault('work', {}).update(capture_calls=1, prepare_cache_hit=prepare_hit,
@@ -2088,6 +2114,36 @@ class LiveSpatialService:
         closed = time.perf_counter_ns()
         result['stages']['service_total'] = {'started_ns': started, 'closed_ns': closed,
                                              'elapsed_ns': closed - started}
+        return result
+
+    def _source_region_oblique(self, prepared, prior, directory, before_construction):
+        from .read_context import query_key
+        from .registered_frame_pick import _MAX_ARRAYS_BYTES, _MAX_PNG_BYTES, _verified_payload
+        from .source_region_oblique import observe_oblique
+
+        key = query_key({'mode': 'source_region_oblique', 'region_id': prepared.region_ref['region_id'],
+                         'prior_frame': prior.token})
+        result, hit = self._read_context.result(key, lambda: observe_oblique(
+            prepared, prior, prior.closeup[1], directory, construction_callback=before_construction,
+            check_budget=self._check_request_budget), cache_partial=False)
+        if not hit:
+            return result
+        started = time.perf_counter_ns()
+        self._check_request_budget('before_alternate_oblique_reuse_artifacts')
+        _verified_payload(prior.png_path, prior.png_bytes, prior.token['image_sha256'], _MAX_PNG_BYTES)
+        _verified_payload(prior.arrays_path, prior.arrays_bytes, prior.arrays_sha256, _MAX_ARRAYS_BYTES)
+        frame, = result['frames']
+        new_array_bytes = frame['compressed_array_file_bytes']
+        _verified_payload(Path(frame['arrays_path']), new_array_bytes, frame['arrays_sha256'], _MAX_ARRAYS_BYTES)
+        self._check_request_budget('after_alternate_oblique_reuse_artifacts')
+        closed = time.perf_counter_ns()
+        result['generation_work'] = result['work']
+        result['generation_stages'] = result['stages']
+        result['work'] = {'raster_attempts': 0, 'raster_completed': 0, 'frame_reuses': 1,
+                          'angle_candidates_tested': 0, 'prior_PNG_bytes_read': prior.png_bytes,
+                          'prior_NPZ_bytes_read': prior.arrays_bytes, 'oblique_NPZ_bytes_read': new_array_bytes}
+        result['stages'] = {'oblique_reuse_artifact_validation': {'started_ns': started, 'closed_ns': closed,
+                                                                'elapsed_ns': closed - started}}
         return result
 
     def _region_task_observation_producer(self, binding, conditions):

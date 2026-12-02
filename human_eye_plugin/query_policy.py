@@ -112,12 +112,21 @@ def validate_source_region_query(value):
     """Select current evaluated source faces by row or closed world box."""
     from .task_query import validate_object_selector
 
-    fields = {'mode', 'region', 'region_ref', 'reference', 'requested_facts'}
+    fields = {'mode', 'region', 'region_ref', 'reference', 'requested_facts', 'prior_frame', 'view_intent'}
     if type(value) is not dict or value.get('mode') != 'source_region' or set(value) - fields:
         raise ValueError('source_region query contains unsupported fields')
     if ('region' in value) == ('region_ref' in value):
         raise ValueError('source_region requires exactly one of region or region_ref')
-    if set(value) == {'mode', 'region_ref'}:
+    if {'prior_frame', 'view_intent'} & value.keys():
+        from .registered_frame_pick import validate_frame_token
+        if (set(value) != {'mode', 'region_ref', 'prior_frame', 'view_intent'}
+                or value['view_intent'] != 'alternate_oblique'):
+            raise ValueError('alternate_oblique requires the issued region_ref and prior_frame')
+        frame = validate_frame_token(value['prior_frame'])
+        if not frame['image_ref'].startswith('source-region-image:'):
+            raise ValueError('alternate_oblique requires a registered source-region frame')
+        result = {'mode': 'source_region', 'prior_frame': frame, 'view_intent': 'alternate_oblique'}
+    elif set(value) == {'mode', 'region_ref'}:
         result = {'mode': 'source_region'}
     else:
         if value.get('requested_facts') != ['surface_proximity']:

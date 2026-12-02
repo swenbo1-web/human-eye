@@ -25,15 +25,21 @@ _MAX_ARRAYS_BYTES = 64 * 1024 * 1024
 _MAX_PNG_BYTES = 16 * 1024 * 1024
 
 
-def validate_query(query):
-    frame, pixel = query.get('frame'), query.get('pixel')
-    if (set(query) != {'mode', 'frame', 'pixel'} or type(frame) is not dict
-            or set(frame) != set(_FRAME_KEYS)
+def validate_frame_token(frame):
+    if (type(frame) is not dict or set(frame) != set(_FRAME_KEYS)
             or type(frame['image_ref']) is not str
             or re.fullmatch(r'(active-host-image|source-region-image|native-appearance-image):[0-9a-f]{64}', frame['image_ref']) is None
             or any(type(frame[key]) is not str or _DIGEST.fullmatch(frame[key]) is None
                    for key in _FRAME_KEYS[1:])):
         raise ValueError('registered_frame_pick requires the issued original frame token')
+    return dict(frame)
+
+
+def validate_query(query):
+    if set(query) != {'mode', 'frame', 'pixel'}:
+        raise ValueError('registered_frame_pick requires the issued original frame token')
+    frame = validate_frame_token(query['frame'])
+    pixel = query['pixel']
     if (type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
             or any(type(value) is not int for value in pixel.values())
             or not (2 <= pixel['width'] <= _MAX_SIZE and 2 <= pixel['height'] <= _MAX_SIZE)
@@ -78,6 +84,7 @@ class RegisteredFrame:
     arrays_sha256: str
     owner_identity: str
     image_scope_identity: str | None
+    closeup: tuple[dict, dict] | None = None
 
     def public_token(self, native_index):
         return {'frame': dict(self.token), 'width': self.size[0], 'height': self.size[1],
@@ -229,10 +236,16 @@ def offered_frames(value, png_dimensions, image_root):
                 or not png_path.is_absolute() or not png_path.is_relative_to(image_root)
                 or arrays_path != png_path.with_suffix('.npz')):
             continue
+        closeup = None
+        if value['result_kind'] == 'source_region' and 'evidence_closeup' in value:
+            anchor = value['evidence_closeup']['anchor']
+            if any(anchor[key] != frame[key] for key in ('image_ref', 'frame_identity', 'view_name')):
+                raise ValueError('source_region_closeup_frame_anchor_mismatch')
+            closeup = copy.deepcopy((value['region_ref'], anchor))
         card = RegisteredFrame(source, {key: frame[key] for key in _FRAME_KEYS}, dimensions,
             copy.deepcopy(pose), frame['view_name'], png_path, frame['PNG_bytes'], arrays_path,
             frame['compressed_array_file_bytes'], frame['arrays_sha256'],
-            frame['owner_mapping_identity'], scope_identity)
+            frame['owner_mapping_identity'], scope_identity, closeup)
         cards.append((index + 1, card))
     return cards
 
