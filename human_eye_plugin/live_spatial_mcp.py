@@ -3015,6 +3015,13 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
     server = LiveSpatialMCPServer(service, spatial_task_only=spatial_task_only,
                                   region_task_evidence=region_task_evidence,
                                   source_region_measurement=source_region_measurement)
+    encoding_fallback = False
+
+    def wire_error_fields():
+        nonlocal encoding_fallback
+        encoding_fallback = True
+        return server.request_error_fields()
+
     try:
         for req,error in wire.requests(incoming):
             if error is not None:
@@ -3025,6 +3032,7 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
             scope=server.request_trace(params.get('name'),params.get('arguments',{}),mcp_request_id=req['id']) if traced else nullcontext()
             budget=getattr(service,'_request_budget',nullcontext) if traced else nullcontext
             published=False;pipe_closed=False;write_started=False
+            encoding_fallback = False
             try:
                 with budget(),scope:
                     response=server.handle_jsonrpc_message(req)
@@ -3032,7 +3040,7 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                         terminal_error=('error' in response or response.get('result',{}).get('isError') is True)
                         try:
                             with span('mcp.wire_encode',kind='encoding'):
-                                encoded=wire.encode_response(response,req,error_fields=server.request_error_fields)
+                                encoded=wire.encode_response(response,req,error_fields=wire_error_fields)
                         except Exception as exc:
                             response={'jsonrpc':'2.0','id':req['id'],'result':server._error_result(exc)}
                             encoded=wire.encode_response(response,req,error_fields=server.request_error_fields)
@@ -3052,7 +3060,8 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                         if pipe_closed:break
                         published=True
                         annotate(output_bytes=len(encoded.encode('utf8')),delivery='stdio_write_completed')
-                        if traced and params.get('name') == 'human_eye_local_refine':
+                        if (not encoding_fallback and traced and params.get('name') == 'human_eye_local_refine'
+                                and response.get('result', {}).get('isError') is False):
                             editor = getattr(service, 'local_refinement', None)
                             if getattr(editor, 'require_regional_visual_review', False):
                                 editor.record_regional_publication(

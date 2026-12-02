@@ -403,8 +403,9 @@ def bound_scope(state, spec):
     return scope, obj
 
 
-def verify_unchanged_context(scope, obj, spec):
-    guard_deadline(spec)
+def verify_unchanged_context(scope, obj, spec, *, check_deadline=True):
+    if check_deadline:
+        guard_deadline(spec)
     bpy.context.view_layer.update()
     live = mesh_read(obj)
     own_key = scope["key"]
@@ -1154,7 +1155,10 @@ def stage_last_stroke(staged, spec, scope, obj, original, live):
             require(mesh_read(obj).geometry() == state_digests[f"{first}/{second}"],
                     f"local_refine_last_stroke_staged_weights_{first}_{second}_mismatch")
         guard_deadline(spec)
-        save_staged_blend(staged, original, remap_resources=True)
+        # Blender can flush a dependency graph update while saving a copy of
+        # our temporary layers. Keep that synchronous operation inside the
+        # same ownership barrier as their creation and restoration.
+        mutation_update(scope, obj, lambda: save_staged_blend(staged, original, remap_resources=True))
     finally:
         def restore():
             if stroke is not None:
@@ -1165,9 +1169,10 @@ def stage_last_stroke(staged, spec, scope, obj, original, live):
 
         try:
             mutation_update(scope, obj, restore)
+            restored = verify_unchanged_context(scope, obj, spec, check_deadline=False)
+            _, appearance, _ = visual.context(bpy.context.scene, obj, restored.geometry())
             exact = (key_state(obj) == prior_keys and resource_path_identity() == resources
-                     and verify_unchanged_context(scope, obj, {**spec, "deadline_ns": 2**63-1}).geometry()
-                     == live.geometry())
+                     and restored.geometry() == live.geometry() and appearance == selected["visual"]["appearance"])
         except Exception:
             scope["dirty"] = True
             raise
