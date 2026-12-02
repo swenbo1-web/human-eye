@@ -1125,7 +1125,54 @@ def _nearest_linear(prepared, budget, witness_pair=None):
     return best
 
 
-def _distance_roots(prepared, budget, holder=None):
+class _ScanBuildLedger:
+    def __init__(self, budget):
+        self.budget = budget
+        self.events = []
+
+    def consume(self, amount, stage):
+        self.budget.consume(amount, stage)
+        self.events.append((amount, stage))
+
+    def checkpoint(self, stage):
+        self.budget.checkpoint(stage)
+        self.events.append((None, stage))
+
+
+class _ScanTreeCache:
+    """Reuse a small SAH tree only for the same ordered bounds up to translation."""
+
+    def __init__(self):
+        self.entries = {}
+        self.retained_faces = 0
+
+    def root(self, bounds, budget):
+        from .surface_geometry import _bvh_from_flat_bounds
+        if not 8 <= len(bounds) <= 256:
+            return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
+        x, y, z = bounds[0][:3]
+        key = tuple((row[0]-x, row[1]-y, row[2]-z, row[3]-x, row[4]-y, row[5]-z) for row in bounds)
+        cached = self.entries.get(key)
+        if cached is not None:
+            (ox, oy, oz), root, events = cached
+            for amount, stage in events:
+                if amount is None:
+                    budget.checkpoint(stage)
+                else:
+                    budget.consume(amount, stage)
+            if (x, y, z) == (ox, oy, oz):
+                return root
+            return _translate_bvh(root, 0, x-ox, y-oy, z-oz)
+        if self.retained_faces + len(bounds) > 2048:
+            return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
+        ledger = _ScanBuildLedger(budget)
+        root = _bvh_from_flat_bounds(bounds, ledger, leaf_size=2)
+        self.entries[key] = ((x, y, z), root, ledger.events)
+        self.retained_faces += len(bounds)
+        return root
+
+
+def _distance_roots(prepared, budget, holder=None, *, scan_tree_cache=None):
     from .surface_geometry import _bvh_from_flat_bounds
     roots = []
     retained_bounds = [] if holder is not None else None
@@ -1158,7 +1205,9 @@ def _distance_roots(prepared, budget, holder=None):
                     flat_bounds[row_idx] = (ax, ay, az, bx, by, bz, ax + bx, ay + by, az + bz)
             retained_bounds.append(bounds)
         budget.tick('tree_builds')
-        roots.append(_bvh_from_flat_bounds(flat_bounds, budget, leaf_size=2))
+        root = (_bvh_from_flat_bounds(flat_bounds, budget, leaf_size=2) if scan_tree_cache is None
+                else scan_tree_cache.root(flat_bounds, budget))
+        roots.append(root)
     if holder is not None:
         holder['trees'] = dict(pair=holder['pair'], triangles=tuple(prepared),
                                bounds=tuple(retained_bounds), roots=tuple(roots),
@@ -2273,11 +2322,11 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
 
 
 def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, witness_pair=None,
-             projection_mode=None):
+             projection_mode=None, scan_tree_cache=None):
     if len(prepared[0])*len(prepared[1]) <= LINEAR_PAIR_LIMIT:
         return _nearest_linear(prepared, budget, witness_pair)
     if prepared_trees is None:
-        roots = _distance_roots(prepared,budget,holder=prepared_holder)
+        roots = _distance_roots(prepared,budget,holder=prepared_holder,scan_tree_cache=scan_tree_cache)
     else:
         roots = prepared_trees['roots']
         budget.counts['shared_trees'] = True
@@ -2959,10 +3008,12 @@ def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, reta
                         and len(_prepared_trees.get('triangles', ())) == 2
                         and all(a is b for a,b in zip(_prepared_trees['triangles'],prepared))):
                     trees = _prepared_trees
+                scan_tree_cache = (_mesh_cache.get(_ScanTreeCache) if type(_mesh_cache) is dict
+                                   and _prepared_holder is None else None)
                 numerator, denominator, descriptor = _nearest(prepared, budget, prepared_trees=trees,
                                                              prepared_holder=_prepared_holder,
                                                              witness_pair=witness_pair,
-                                                             projection_mode=mode)
+                                                             projection_mode=mode, scan_tree_cache=scan_tree_cache)
         else:
             budget.counts['zero_witness_reused'] = True
             numerator, denominator, descriptor = 0, 1, ('contact', contact)

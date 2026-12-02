@@ -8,7 +8,7 @@ from itertools import combinations
 import json
 import math
 
-from .surface_proximity import MAX_BITS, _compare_distance_keys, _exact_distance_key
+from .surface_proximity import MAX_BITS, _compare_distance_keys, _exact_distance_key, _ScanTreeCache
 
 
 MAX_OBJECTS = 256
@@ -234,7 +234,7 @@ def surface_scan_result(packet, cache, checkpoint, *, diagnostics=None, _normali
 
     ordered = sorted(pairs, key=lambda row: (tuple(row['object_ids']) in unknown,
                                              row['lower_bound_m'], row['object_ids']))
-    mesh_cache = {'__sealed_query_meshes__': True}
+    mesh_cache = {'__sealed_query_meshes__': True, _ScanTreeCache: _ScanTreeCache()}
     for row in ordered:
         checkpoint('surface_scan_pair')
         ids = tuple(row['object_ids'])
