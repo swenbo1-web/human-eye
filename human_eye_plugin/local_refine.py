@@ -43,6 +43,7 @@ _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
                     "preview_transition": {"completion", "target_fraction"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
+_ORDINARY_INTENTS = ("repair_dent", "lift_dent")
 _VIEW_LIMIT = 3 * 1024 * 1024
 _VIEW_TOTAL_LIMIT = 14 * 1024 * 1024
 _VIEW_SETS = {"detail": ("front", "target_angle"), "portrait": ("portrait",),
@@ -278,6 +279,11 @@ class LocalRefinement:
             if actual != self.review_file["sha256"]:
                 raise ValueError("local_refine_saved_review_reference_mismatch")
             self.spec["review_file"] = {"path": str(before), "sha256": actual}
+        self._ordinary_guidance = (self.review_file is None and self.sparse_targets is None
+                                   and self.selected_permission is None)
+        self._ordinary_observation = None
+        self._ordinary_scope = None
+        self._ordinary_draft = None
         self.profile_enabled = "local_profile" in settings
         if self.profile_enabled:
             profile = settings["local_profile"]
@@ -312,6 +318,10 @@ class LocalRefinement:
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
         service.host.enable_local_refine()
+
+    @property
+    def ordinary_guidance(self):
+        return getattr(self, "_ordinary_guidance", False)
 
     def tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
@@ -455,6 +465,19 @@ class LocalRefinement:
             "reference is available. Positive signed residual means a remaining dent, negative means overshoot.")
         if self.reopen is not None and self.review_file is None:
             tool["description"] += " Measure operation_id to independently read and re-measure the saved draft."
+        if self.ordinary_guidance:
+            tool["description"] = (
+                "Refine only the registered skin in the configured editable Blender copy. After "
+                "human_eye_scene_observe confirms the current source face, use its next_actions to send "
+                "a complete non-editing binding with the exact source evidence, reversible shape_key layer "
+                "and registered protections. Choose bind_repair_dent to estimate the surface from reliable "
+                "surrounding skin, which can return no_repair; choose bind_lift_dent only when the user "
+                "explicitly asks for an outward shaping trial. A fresh binding is required to change intent. "
+                "For a diagnosis-only request, use read-only measure and do not preview or save. For an "
+                "authorized trial, send the chosen preview, get its complete local and whole-face views, "
+                "review its exact measurements and protection checks, then explicitly choose to revert "
+                "or save the editable draft. No healthy target is inferred from pictures. With an "
+                "authorized matching reference, repair_measured remains available.")
         if self.profile_enabled:
             schema["properties"]["profile_detail"] = {"const": "summary", "description": (
                 "Optional on review. Compare the registered local shape against its own endpoint chord. "
@@ -467,7 +490,9 @@ class LocalRefinement:
 
     def observation_guidance(self, value, session_id):
         """Use the ordinary source-region reply to recognize the registered edit scope."""
-        if (not self.guided_actions or self._guided_preview is not None
+        if ((not self.guided_actions and not self.ordinary_guidance)
+                or self.guided_actions and self._guided_preview is not None
+                or self.ordinary_guidance and self._ordinary_draft is not None
                 or session_id != self.session_id or value.get("session_id") != session_id
                 or value.get("result_kind") != "source_region" or value.get("status") not in {"complete", "partial"}):
             return None
@@ -488,6 +513,17 @@ class LocalRefinement:
         if not any(row["host_id"] == region["host_id"] and row["instance_id"] == region["instance_id"]
                    and row.get("participates") is True for row in display):
             return None
+        if self.ordinary_guidance:
+            if not self._ordinary_registration_matches(value):
+                return None
+            return {"guided_refine": {
+                        "confirmed": "registered_current_source_face", "writes": 0,
+                        "scope": "This binding does not edit. Blender rechecks the exact current skin and protection.",
+                        "repair_dent": "Use only to test a surface estimate from reliable neighboring skin.",
+                        "lift_dent": "Use only for an explicitly requested outward shaping trial.",
+                        "diagnosis": "Read or report uncertainty. Do not preview or save."},
+                    "next_actions": {f"bind_{intent}": self._ordinary_bind(region, intent)
+                                     for intent in _ORDINARY_INTENTS}}
         return {
             "guided_refine": {"confirmed": "registered_current_source_face",
                               "decision": "Bind this observed face if it is the requested skin. "
@@ -496,10 +532,51 @@ class LocalRefinement:
                 layer="shape_key", goal="repair_sparse", protect=sorted(registration["hard_regions"]))},
         }
 
-    def remember_observation(self, guidance):
+    def ordinary_observation_source(self, session_id):
+        if not self.ordinary_guidance or session_id != self.session_id:
+            return None
+        registration = self.spec["registration"]
+        keys = ("object_name", "source_polygon", "frame", "units_m", "point_world",
+                "view_direction_outward", "visibility_ray")
+        if not registration.keys() >= set(keys):
+            return None
+        return {"armed_input": self.spec["armed_input"], "registration": {key: registration[key] for key in keys}}
+
+    def _ordinary_registration_matches(self, value):
+        if value.get("_local_refine_source_confirmed") is not True:
+            return False
+        registration = self.spec["registration"]
+        hard = registration["hard_regions"]
+        if set(hard) != {"lower_lid", "contralateral_eye"} or any(not ids for ids in hard.values()):
+            return False
+        if value.get("observation_status") == "evidence_insufficient":
+            return False
+        facts = value["facts"]["region"]
+        vertices = dict(zip(facts["source_vertex_indices"], facts["vertices_world_m"], strict=True))
+        # Reuse the three captured world-space vertices. This checks the existing
+        # registration's anchor without another capture, evaluation or solve.
+        source = registration["source_vertices"]
+        weights = registration["barycentric"]
+        scale = registration["units_m"]
+        anchor = registration["point_world"]
+        anchor_error_sq = sum((sum(weight * vertices[index][axis]
+                                   for weight, index in zip(weights, source, strict=True))
+                               - anchor[axis] * scale) ** 2 for axis in range(3))
+        return anchor_error_sq <= (0.000002 ** 2)
+
+    def _ordinary_bind(self, region, intent):
+        return self._action("bind", region_ref=deepcopy(region), evidence_ref=region["region_id"],
+                            layer="shape_key", goal=intent, protect=sorted(self.spec["registration"]["hard_regions"]))
+
+    def remember_observation(self, guidance, value=None):
         if self.guided_actions:
             self._observed_bind_region = (deepcopy(guidance["next_actions"]["bind"]["arguments"]["region_ref"])
                                           if guidance is not None else None)
+        if self.ordinary_guidance:
+            self._ordinary_observation = None if guidance is None else {
+                "region": deepcopy(value["region_ref"]),
+                "image_refs": {frame["image_ref"] for frame in value["frames"] if "image_ref" in frame},
+            }
 
     def _bind_error(self, args, reason, *, conflicting=()):
         required = _FIELDS["bind"]
@@ -527,6 +604,19 @@ class LocalRefinement:
                    "conflicting_fields": sorted(conflicts), "writes": 0,
                    "guidance": "Bind uses the exact current region, its evidence ID, layer, goal and "
                                "protection names. Use target_id later on measure_sparse or preview."}
+        if self.ordinary_guidance:
+            details["guidance"] = ("Bind needs the current skin's region_id as evidence_ref, not an image_ref. "
+                                   "Select the intent explicitly and use the registered reversible shape_key layer.")
+            observed = self._ordinary_observation
+            if observed is not None and selected == observed["region"]:
+                image_ref = args.get("evidence_ref")
+                replace_image = type(image_ref) is str and image_ref in observed["image_refs"]
+                recoverable = conflicts <= ({"evidence_ref"} if replace_image else set())
+                if (recoverable and not extras and self._ordinary_draft is None
+                        and args.get("goal") in _ORDINARY_INTENTS):
+                    details["next_actions"] = {
+                        f"bind_{args['goal']}": self._ordinary_bind(observed["region"], args["goal"])}
+            return GuidedBindError(reason, details)
         region = self._observed_bind_region
         if (not conflicts and region is not None and selected == region and args.get("goal") == "repair_sparse"
                 and protection is not None and extras <= {"target_id"}
@@ -680,6 +770,8 @@ class LocalRefinement:
             regional = self.regional_result(value, args)
             if regional is not value:
                 return regional
+        if self.ordinary_guidance:
+            return self._ordinary_result(value, args)
         if not self.guided_actions:
             return value
         op, status = args["op"], value.get("status")
@@ -808,6 +900,84 @@ class LocalRefinement:
             self._guided_preview = None
         return value
 
+    def _ordinary_result(self, value, args):
+        op, status = args["op"], value.get("status")
+        scope, draft = value.get("scope_ref"), value.get("preview_ref")
+        if op == "bind" and status == "bound":
+            observed = self._ordinary_observation
+            self._ordinary_observation = None
+            self._ordinary_scope = (scope, value["region_ref"]) if (
+                observed is not None and observed["region"] == value["region_ref"]) else None
+            self._ordinary_draft = None
+            intent = value["goal"]
+            if intent not in _ORDINARY_INTENTS:
+                return value
+            permitted = self.spec.get("trial_limits", {}).get("strengths", _STRENGTHS)
+            strengths = ("light", "subtle") if intent == "lift_dent" else ("light",)
+            direction = {"direction": "surface_outward"} if intent == "lift_dent" else {}
+            actions = {f"preview_{strength}": self._action("preview", scope_ref=scope, edit=intent,
+                                                          strength=strength, **direction)
+                       for strength in strengths if strength in permitted}
+            return {**value, "guided_refine": {
+                        "confirmed": "current_shape_key_scope",
+                        "decision": "Binding moved no points. Only send an explicitly authorized trial."},
+                    "next_actions": actions}
+        if op == "preview" and status == "no_repair" and args.get("edit") == "repair_dent":
+            actions = {}
+            matched = self._ordinary_scope
+            if (value.get("existing_preview_ref") is None and self._ordinary_draft is None
+                    and matched is not None and matched[0] == scope):
+                # Native just rechecked the unchanged bound context before
+                # declining the estimate. A new bind still rechecks live geometry.
+                actions["bind_lift_dent"] = self._ordinary_bind(matched[1], "lift_dent")
+            return {**value, "guided_refine": {
+                        "confirmed": "trial_did_not_write", "target_depth_mm": None,
+                        "decision": "Keep the shape if diagnosing. If the user explicitly asked to shape outward, "
+                                    "only a fresh lift_dent binding can authorize a reversible lift trial."},
+                    "next_actions": actions}
+        if op == "preview" and status == "previewed":
+            self._ordinary_observation = None
+            self._ordinary_draft = {"ref": draft, "scope": scope, "geometry": value["evaluated_geometry_sha256"],
+                                    "view_roles": set(), "review_ref": None}
+        if (op == "revert" and status == "reverted") or (op == "commit" and status == "saved"):
+            self._ordinary_draft = None
+            self._ordinary_observation = None
+            self._ordinary_scope = None
+            if op == "commit" and self.reopen is not None:
+                return {**value, "next_actions": {
+                    "verify_saved": self._action("verify_delivery", operation_id=args["operation_id"])}}
+            return value
+        known = self._ordinary_draft
+        if (known is None or draft != known["ref"] or value.get("evaluated_geometry_sha256") != known["geometry"]
+                or (op, status) not in {("preview", "previewed"), ("view_preview", "preview_view"),
+                                        ("view_preview", "impact_view"), ("review", "reviewed")}):
+            return value
+        if op == "view_preview":
+            # image_content already validated the source, pose, PNG bytes and role identities.
+            known["view_roles"].update(image["role"] for image in value.get("images", ()))
+        if op == "review":
+            known["review_ref"] = value["review_ref"] if value["checks"]["status"] == "pass" else None
+        profile = {"profile_detail": "summary"} if self.profile_enabled else {}
+        actions = {"review": self._action("review", preview_ref=draft, **profile),
+                   "revert": self._action("revert", preview_ref=draft)}
+        if self.visual is not None:
+            actions["view_complete"] = self._action("view_preview", preview_ref=draft, view_set="complete")
+        if not self.profile_enabled:
+            actions["measure"] = self._action("measure", scope_ref=known["scope"], preview_ref=draft)
+        needed = {"target_angle_before", "target_angle_preview", "portrait_before", "portrait_preview"}
+        if known["review_ref"] is not None and needed <= known["view_roles"] and self.reopen is not None:
+            identity = sha256(draft.encode("utf8")).hexdigest()[:32]
+            actions["save_if_selected"] = self._action("commit", preview_ref=draft, review_ref=known["review_ref"],
+                operation_id="ordinary-" + identity, delivery="save_copy_and_reopen")
+        decision = ("Read the actual point moves and protection checks for this exact draft. "
+                    "The registered section measures local shape change and can be unknown if occluded; "
+                    "it does not identify a healthy target. Compare the oblique detail and whole face before "
+                    "explicitly selecting or reverting.") if self.profile_enabled else (
+                    "Read the actual point moves and protection checks and compare this exact draft's pictures "
+                    "before explicitly selecting or reverting. An absent trusted target remains unknown.")
+        return {**value, "guided_refine": {"confirmed": "current_editable_draft", "decision": decision},
+                "next_actions": actions}
+
     def image_content(self, value, args):
         if args["op"] != "view_preview":
             return value, []
@@ -928,7 +1098,7 @@ class LocalRefinement:
             if sparse_preview:
                 optional = optional | {"stroke_mode"}
         if not required <= fields or fields - required - optional:
-            if op == "bind" and self.guided_actions:
+            if op == "bind" and (self.guided_actions or self.ordinary_guidance):
                 raise self._bind_error(args, "local_refine_operation_arguments_invalid")
             if op in {"preview", "view_preview"}:
                 raise RefineArgumentsError(args, self.session_id, required, optional)
@@ -937,7 +1107,7 @@ class LocalRefinement:
             val = args[key]
             if type(val) is not str or not val.strip() or len(val.encode("utf8")) > 256:
                 error = "local_refine_" + key + "_invalid"
-                if op == "bind" and self.guided_actions:
+                if op == "bind" and (self.guided_actions or self.ordinary_guidance):
                     raise self._bind_error(args, error, conflicting=(key,))
                 raise ValueError(error)
         if "allowed_strengths" in args:
@@ -968,7 +1138,7 @@ class LocalRefinement:
                     or any(type(name) is not str or len(name) > 80 for name in protect)
                     or len(set(protect)) != len(protect)):
                 error = "local_refine_bind_requires_registered_shape_key_and_protections"
-                if self.guided_actions:
+                if self.guided_actions or self.ordinary_guidance:
                     raise self._bind_error(args, error)
                 raise ValueError(error)
             region = args["region_ref"]
@@ -980,7 +1150,7 @@ class LocalRefinement:
                 raise ValueError(error)
             if set(protect) != set(self.spec["registration"]["hard_regions"]):
                 error = "local_refine_protection_names_must_match_registered_hard_features"
-                if self.guided_actions:
+                if self.guided_actions or self.ordinary_guidance:
                     raise self._bind_error(args, error, conflicting=("protect",))
                 raise ValueError(error)
         elif op == "measure":
@@ -1065,15 +1235,20 @@ class LocalRefinement:
                         "target_depth_mm": None}
             return {**measure, **facts, "preview_ref": delivery["save_receipt"]["preview_ref"],
                     "saved_sha256": delivery["save_receipt"]["saved_sha256"]}
-        with service.host.transaction():
-            service._check_request_budget("before_local_refine_read")
-            if spec["op"] == "bind" or (spec["op"] == "measure" and "region_ref" in spec):
-                capture = service.host.capture_scene()
-                binding = source_binding(capture)
-                validate_region_ref(capture, spec["region_ref"], service._check_request_budget, _binding=binding)
-                if binding["capture_state"] is None:
-                    raise ValueError("local_refine_current_capture_generation_required")
-                spec["capture_revision"] = capture["revision"]
-            service._check_request_budget("before_local_refine_native")
-            spec["deadline_ns"] = self._deadline()
-            return service.host.local_refine(spec)
+        try:
+            with service.host.transaction():
+                service._check_request_budget("before_local_refine_read")
+                if spec["op"] == "bind" or (spec["op"] == "measure" and "region_ref" in spec):
+                    capture = service.host.capture_scene()
+                    binding = source_binding(capture)
+                    validate_region_ref(capture, spec["region_ref"], service._check_request_budget, _binding=binding)
+                    if binding["capture_state"] is None:
+                        raise ValueError("local_refine_current_capture_generation_required")
+                    spec["capture_revision"] = capture["revision"]
+                service._check_request_budget("before_local_refine_native")
+                spec["deadline_ns"] = self._deadline()
+                return service.host.local_refine(spec)
+        except Exception:
+            if self.ordinary_guidance:
+                self._ordinary_observation = None
+            raise

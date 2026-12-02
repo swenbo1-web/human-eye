@@ -1709,8 +1709,13 @@ class LiveSpatialService:
                 return copy.deepcopy(rejected)
             self._check_request_budget('before_source_region_capture')
             capture_started = time.perf_counter_ns()
+            local_refine_source = (None if self.local_refinement is None
+                                   else self.local_refinement.ordinary_observation_source(session_id))
             with span('host.capture', kind='host'):
-                captured = self.host.capture_scene()
+                captured = (self.host.capture_scene() if local_refine_source is None
+                            else self.host.capture_scene(local_refine_source=local_refine_source))
+            source_confirmed = (captured.pop('_local_refine_source_confirmed', None)
+                                if local_refine_source is not None else None)
             capture_closed = time.perf_counter_ns()
             self._check_request_budget('after_source_region_capture')
             binding = source_binding(captured)
@@ -1797,6 +1802,8 @@ class LiveSpatialService:
                     error_type=type(error).__name__)
                 raise
             result['session_id'] = session_id
+            if source_confirmed is not None:
+                result['_local_refine_source_confirmed'] = source_confirmed
             result['task_result'] = task
             self._bind_read_result(result, source_check)
             self._bind_read_result(task, source_check)

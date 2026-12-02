@@ -274,8 +274,9 @@ class BlenderMCPHost:
             self._native_observation_caps = _OBSERVATION_UNPROBED
             self._observation_document_epoch = epoch
 
-    def capture_scene(self) -> dict[str, Any]:
-        return self._request("capture", {})
+    def capture_scene(self, *, local_refine_source=None) -> dict[str, Any]:
+        params = {} if local_refine_source is None else {"local_refine_source": local_refine_source}
+        return self._request("capture", params)
 
     def capture_task_scene(self, selectors) -> dict[str, Any]:
         return self._request('capture_task', {'selectors': selectors})
@@ -718,6 +719,8 @@ class BlenderMCPHost:
             'native_observation_capabilities': set(),
             'observe_readonly_native': {'request_id', 'focal_id', 'reference_id', 'expected_capture_revision', 'deadline_ns', 'view'},
             'last_readonly_native_audit': {'request_id'}}
+        if command == 'capture' and type(params) is dict and 'local_refine_source' in params:
+            required[command] = {'local_refine_source'}
         if command == 'capture_nearest_candidates' and type(params) is dict and 'selector' in params:
             required[command] = required[command] | {'selector'}
         if command == _SELECTIVE_SOURCE_REGION and type(params) is dict and 'known' in params:

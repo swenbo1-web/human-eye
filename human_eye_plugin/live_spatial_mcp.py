@@ -2783,12 +2783,13 @@ class LiveSpatialMCPServer:
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
         editor = getattr(self.service, 'local_refinement', None)
         guided = getattr(editor, 'guided_actions', False)
+        ordinary_guidance = getattr(editor, 'ordinary_guidance', False)
         if name == 'human_eye_local_refine':
             if self.spatial_task_only or editor is None:
                 raise ValueError('local_refine_not_enabled')
             value = self.service.local_refine(arguments, self.default_session_id)
             value, images = editor.image_content(value, arguments)
-            if (guided or getattr(editor, 'regional_permission', None) is not None
+            if (ordinary_guidance or guided or getattr(editor, 'regional_permission', None) is not None
                     or getattr(editor, 'center_permission', None) is not None):
                 value = editor.guided_result(value, arguments)
             result = _tool_result(value, is_error=value.get('status') in
@@ -2828,7 +2829,8 @@ class LiveSpatialMCPServer:
         query_kwargs = {"query": args["query"]} if "query" in args else {}
         context_kwargs = {'task_context': args['task_context']} if 'task_context' in args else {}
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
-        if guided and name in {'human_eye_scene_observe', 'human_eye_transform', 'human_eye_clearance_segment'}:
+        if (guided or ordinary_guidance and session_id == editor.session_id) and name in {
+                'human_eye_scene_observe', 'human_eye_transform', 'human_eye_clearance_segment'}:
             editor.remember_observation(None)
         if name == "human_eye_scene_observe":
             query = args.get('query')
@@ -2905,7 +2907,9 @@ class LiveSpatialMCPServer:
             try:
                 displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
                 refine_guidance = (editor.observation_guidance(displayed, session_id)
-                                   if guided and ordinary_observe and not is_error else None)
+                                   if (guided or ordinary_guidance) and ordinary_observe and not is_error else None)
+                if '_local_refine_source_confirmed' in displayed:
+                    displayed = {key: val for key, val in displayed.items() if key != '_local_refine_source_confirmed'}
                 result = _tool_result(displayed, is_error=is_error,
                     response_detail=response_detail,
                     segment_brief=(name == 'human_eye_clearance_segment'),
@@ -2925,8 +2929,9 @@ class LiveSpatialMCPServer:
                     source_region_measurement_evidence=source_region_measurement_evidence,
                     source_region_image_evidence=source_region_image_evidence,
                     local_refine_guidance=refine_guidance)
-                if refine_guidance is not None:
-                    editor.remember_observation(refine_guidance)
+                if refine_guidance is not None or (ordinary_guidance and ordinary_observe
+                                                      and session_id == editor.session_id):
+                    editor.remember_observation(refine_guidance, displayed)
             finally:
                 recorder = getattr(self.service, 'record_event', None)
                 if delivery_audit is not None and callable(recorder):
