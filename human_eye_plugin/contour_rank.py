@@ -48,12 +48,16 @@ class View:
         return np.array([cos(angle), sin(angle), 0.])
 
     @property
+    def up(self):
+        return np.array([0., 0., 1.])
+
+    @property
     def center(self):
         return np.asarray(self.pivot) + self.near*self.back
 
     def ray(self, row, col):
         return self.center + (col+.5-.5*self.width)*self.step*self.right + \
-               (.5*self.height-row-.5)*self.step*np.array([0.,0.,1.]), -self.back
+               (.5*self.height-row-.5)*self.step*self.up, -self.back
 
     def project(self, point):
         pos = np.asarray(point)-self.center
@@ -65,7 +69,7 @@ class View:
         return {"yaw_degrees": self.yaw,"width":self.width,"height":self.height,
                 "world_center":list(self.pivot),"camera_range_before_aim_point":self.near,
                 "world_step_per_pixel":self.step,"camera_right":self.right.tolist(),"camera_back":self.back.tolist(),
-                "up_world":[0.,0.,1.],"pixel_sample":"integer array indices, pixel centers"}
+                "up_world":self.up.tolist(),"pixel_sample":"integer array indices, pixel centers"}
 
 
 def views(world):
@@ -363,6 +367,8 @@ _BLOCKED = "blocked_by_other_scene_geometry"
 _COMMON = frozenset({0, 25, -25})
 _KINDS = ("localized_outline_turn", "local_recess_of_visible_surface")
 _DETECTION_ARC_DEGREES = 90
+_MAX_OPPOSING_ROWS = 32
+_MAX_SECTION_TRIANGLES = 32
 
 
 def _sample(probe, camera, yaw, row, col):
@@ -1143,7 +1149,7 @@ def _continuation_first_hit(witness, cameras, world, triangles, polygons, identi
     triangle = witness.get("triangle")
     if (witness.get("status") != _VISIBLE
             or (witness.get("source_object_id"), witness.get("source_uid")) != identity
-            or type(yaw) is not int or yaw not in _COMMON
+            or type(yaw) is not int or yaw not in cameras
             or type(address) is not list or len(address) != 2
             or type(triangle) is not int or not 0 <= triangle < len(triangles)
             or type(witness.get("polygon")) is not int or witness["polygon"] != polygons[triangle]):
@@ -1173,8 +1179,227 @@ def _continuation_first_hit(witness, cameras, world, triangles, polygons, identi
                 and np.linalg.norm(point - (origin + distance * ray)) <= accuracy)
 
 
+def _horizontal_section(surface, triangle, z, epsilon):
+    """Return the two open-edge intersections, indexed by original half-edge."""
+    if not surface._triangle_valid(triangle):
+        return {}
+    vertices = surface.world[surface.triangles[triangle]]
+    heights = vertices[:, 2] - z
+    if not np.isfinite(heights).all() or np.any(abs(heights) <= epsilon):
+        return {}
+    section = {}
+    for i in range(3):
+        j = (i + 1) % 3
+        a, b = heights[i], heights[j]
+        if (a > 0.) != (b > 0.):
+            section[3 * triangle + i] = vertices[i] + a / (a - b) * (vertices[j] - vertices[i])
+    return section
+
+
+def _opposing_section(surface, view, front, back, outward, accuracy):
+    """Trace the actual row section between two opposite first-hit triangles."""
+    row, column = front["pixel_rc"]
+    start, _ = view.ray(row, column)
+    right = view.right * outward
+    near, far = front["triangle"], back["triangle"]
+    if near == far:
+        return None
+    epsilon = max(1., abs(start).max()) * (32 * np.finfo(np.float64).eps)
+    if epsilon > view.step * 1e-6:
+        return None
+
+    def lateral(point):
+        return float((point - start) @ right)
+
+    first = _horizontal_section(surface, near, start[2], epsilon)
+    last = _horizontal_section(surface, far, start[2], epsilon)
+
+    def endpoint(section, witness):
+        if len(section) != 2:
+            return None
+        a, b = section.values()
+        x, y = lateral(a), lateral(b)
+        if min(x, y) >= -epsilon or max(x, y) <= epsilon:
+            return None
+        point = a + x / (x - y) * (b - a)
+        return point if dist(point, witness["xyz_world"]) <= accuracy else None
+
+    front_point, back_point = endpoint(first, front), endpoint(last, back)
+    if front_point is None or back_point is None:
+        return None
+    separation = dist(front_point, back_point)
+    if separation <= accuracy:
+        return None
+    limit = 2 * separation + 2 * view.step
+    edge = next(edge for edge, point in first.items() if lateral(point) > epsilon)
+    point = first[edge]
+    length = dist(front_point, point)
+    crossings, edges, triangles = [], [], [near]
+    while len(triangles) < _MAX_SECTION_TRIANGLES:
+        surface.check()
+        if length > limit or not -epsilon <= lateral(point) <= view.step + epsilon:
+            break
+        twin = int(surface.twins[edge])
+        if twin < 0 or min(edge, twin) not in surface._edges(triangles[-1]):
+            break
+        triangle = twin // 3
+        if triangle in triangles:
+            break
+        triangles.append(triangle)
+        crossings.append(point.tolist())
+        edges.append([edge, twin])
+        if triangle == far:
+            length += dist(point, back_point)
+            if length <= limit:
+                return {"triangles": triangles, "shared_half_edges": edges,
+                        "edge_crossings_world": crossings, "endpoint_world": [front_point.tolist(), back_point.tolist()],
+                        "length_world": length, "endpoint_distance_world": separation}
+            break
+        section = _horizontal_section(surface, triangle, start[2], epsilon)
+        if len(section) != 2 or twin not in section:
+            break
+        edge = next(slot for slot in section if slot != twin)
+        following = section[edge]
+        length += dist(point, following)
+        point = following
+    return None
+
+
+def _opposing_yaw(yaw):
+    return (yaw + 180) if yaw <= 0 else yaw - 180
+
+
+def _opposing_view(front, back):
+    return (front.yaw == _opposing_yaw(back.yaw)
+            and (front.pivot, front.near, front.step, front.height, front.width)
+            == (back.pivot, back.near, back.step, back.height, back.width)
+            and np.array_equal(front.up, (0., 0., 1.)) and np.array_equal(front.up, back.up)
+            and np.allclose(front.right, -back.right, atol=1e-14, rtol=0.)
+            and np.allclose(front.back, -back.back, atol=1e-14, rtol=0.))
+
+
+def _opposing_contour(blocked, published, receipts, cameras, depths, surface, current, accuracy):
+    """Use only direct first hits from this scan to link opposite outside edges."""
+    audit = {"decision": "no_proven_opposite_contour", "path_attempts": 0, "paths": [],
+             "qualified_detail_ordinals": [], "new_grid_rays": 0, "new_rasters": 0}
+    if not blocked:
+        audit["decision"] = "no_height_blocked_outline"
+        return None, audit
+    if depths is None or not all(
+            yaw in depths and depths[yaw].shape == (view.height, view.width)
+            for yaw, view in cameras.items()):
+        audit["decision"] = "registered_depth_unavailable"
+        return None, audit
+    surface_before = surface.counts.copy()
+    started = perf_counter_ns()
+    try:
+        return _match_opposing_contour(blocked, published, receipts, cameras, depths,
+                                       surface, current, accuracy, audit), audit
+    finally:
+        audit.update(work_ns=perf_counter_ns() - started,
+                     edge_index_reused=bool(surface_before["index_builds"] and audit["path_attempts"]),
+                     index_builds=surface.counts["index_builds"] - surface_before["index_builds"],
+                     index_edges=surface.counts["index_edges"],
+                     index_ns=surface.counts["index_ns"] - surface_before["index_ns"],
+                     index_array_bytes=surface.counts["index_array_bytes"])
+
+
+def _match_opposing_contour(blocked, published, receipts, cameras, depths, surface, current, accuracy, audit):
+    # Check the full subject row, not adjacency to the first gap. Each endpoint
+    # is also independently proven to be the full scene's first surface by the
+    # original sparse validation and must agree with this scan's retained depth.
+    def outside(hit, outward):
+        row, col = hit["pixel_rc"]
+        strip = depths[hit["yaw"]][row]
+        present = np.flatnonzero(np.isfinite(strip))
+        return (not np.isnan(strip).any() and not np.isneginf(strip).any()
+                and len(present) > 1 and col == present[-1 if outward > 0 else 0]
+                and abs(strip[col] - hit["camera_ray_distance_world"]) <= accuracy)
+
+    def independent(hits, angle):
+        return angle in hits and any(
+            0 < min((a - angle) % 360, (angle - a) % 360) <= _DETECTION_ARC_DEGREES
+            for a in hits)
+
+    receipts_by_region = {}
+    for region, witnesses in receipts:
+        surface.check()
+        if region["kind"] != _KINDS[0] or region["status"] != "suggested_review":
+            continue
+        hits = {}
+        for angle in region["_independent_detection_yaws"]:
+            at_view = [w for w in current(witnesses, allowed_yaws=(angle,))]
+            if len({w["pixel_rc"][0] for w in at_view}) >= 3:
+                hits[angle] = {(w["pixel_rc"][0], w["pixel_rc"][1]): w for w in at_view}
+        if len(hits) >= 2:
+            receipts_by_region[id(region)] = (region, hits)
+    published_addresses = {yaw: [w["pixel_rc"] for hits in published for w in hits if w["yaw"] == yaw]
+                           for yaw in _COMMON}
+    matched = None
+    for ordinal, region, direct in blocked:
+        if id(region) not in receipts_by_region:
+            continue
+        front_hits = receipts_by_region[id(region)][1]
+        proven_by_rear, checked = {}, {}
+        for yaw in ANGLES:
+            back_yaw = _opposing_yaw(yaw)
+            if (yaw not in _COMMON or not independent(front_hits, yaw) or back_yaw not in cameras
+                    or not published_addresses[yaw] or not _opposing_view(cameras[yaw], cameras[back_yaw])):
+                continue
+            view = cameras[yaw]
+            rear_groups = [(key, hits[back_yaw]) for key, (rear, hits) in receipts_by_region.items()
+                           if rear is not region and rear["sign"] == region["sign"]
+                           and independent(hits, back_yaw)]
+            for (row, col), front in sorted(front_hits[yaw].items()):
+                surface.check()
+                if any(max(abs(row-r), abs(col-c)) <= 6 for r, c in published_addresses[yaw]):
+                    continue
+                address = row, view.width - 1 - col
+                for rear_id, rear_rows in rear_groups:
+                    back = rear_rows.get(address)
+                    if back is None:
+                        continue
+                    key = yaw, row, col, front["triangle"], back["triangle"]
+                    if key not in checked:
+                        sides = [side for side in (-1, 1) if outside(front, side) and outside(back, -side)]
+                        checked[key] = False
+                        if len(sides) != 1:
+                            continue
+                        audit["path_attempts"] += 1
+                        if surface.twins is None:
+                            surface._index()
+                        result = _opposing_section(surface, view, front, back, sides[0], accuracy)
+                        checked[key] = result is not None
+                        audit["paths"].append({"detail_ordinal": ordinal, "front_yaw": yaw, "back_yaw": back_yaw,
+                            "row": row, "front_column": col, "back_column": address[1],
+                            "front_triangle": front["triangle"], "back_triangle": back["triangle"],
+                            "outer_side": sides[0], "proved": result is not None, **(result or {})})
+                        if audit["path_attempts"] >= _MAX_OPPOSING_ROWS:
+                            audit["decision"] = "row_attempt_limit"
+                            return None
+                    if checked[key]:
+                        proven_by_rear.setdefault((rear_id, yaw), {})[(yaw, row, col)] = front
+        for proven in proven_by_rear.values():
+            rows = sorted({row for _, row, _ in proven})
+            anchor = next((hit for hit in direct if (hit["yaw"], *hit["pixel_rc"]) in proven), None)
+            if len(rows) < 3 or anchor is None:
+                continue
+            audit["qualified_detail_ordinals"].append(ordinal)
+            if matched is not None:
+                audit["decision"] = "multiple_proven_regions"
+                return None
+            # Keep the existing front addresses and use a certified endpoint
+            # among them as the close-up anchor.
+            audit["selected_rows"] = rows
+            matched = ordinal, region, _unique([anchor, *direct])
+            break
+    if matched is not None:
+        audit.update(decision="adopted", selected_detail_ordinal=matched[0])
+    return matched
+
+
 def prepare_continuation(details, public, cameras, height, world, triangles, polygons, source_identity,
-                         check=lambda: None):
+                         check=lambda: None, *, opposing_depths=None, outline_receipts=(), surface=None):
     """Keep one independently supported, currently uncovered vertical band."""
     audit = {"retained_details_examined": 0, "addresses_checked": 0, "details": []}
     common = [cameras[yaw] for yaw in ANGLES if yaw in _COMMON and yaw in cameras]
@@ -1189,10 +1414,10 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
     audit["common_height_grid"] = True
     accuracy = max(height * 2e-5, 1e-7)
 
-    def current(rows):
+    def current(rows, *, allowed_yaws=_COMMON):
         hits = []
         for witness in rows:
-            if witness["yaw"] not in _COMMON:
+            if witness["yaw"] not in allowed_yaws:
                 continue
             check()
             audit["addresses_checked"] += 1
@@ -1208,6 +1433,7 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
     audit["published_height_rows"] = sorted(published_rows)
     published_ids = {id(region) for region in public}
     best, best_gap = None, 6
+    height_blocked_outlines = []
     for ordinal, region in enumerate(details[:MAX_DETAILS], 1):
         check()
         audit["retained_details_examined"] += 1
@@ -1234,6 +1460,16 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
             row["decision"] = "supported" if gap > 6 else "height_already_covered"
             if gap > best_gap:
                 best, best_gap = (ordinal, region, direct), gap
+            if gap <= 6 and region["kind"] == _KINDS[0]:
+                height_blocked_outlines.append((ordinal, region, direct))
+    if opposing_depths is not None:
+        opposing, proof = _opposing_contour(
+            height_blocked_outlines, published, outline_receipts, cameras, opposing_depths,
+            surface or _SurfaceSupport(world, triangles, 6 * height / HEIGHT_PIXELS, check), current, accuracy)
+        audit["opposing_contour"] = proof
+        if opposing is not None:
+            best = opposing
+            best_gap = audit["details"][best[0] - 1]["nearest_issued_row_gap"]
     if best is None:
         return None, audit
 
@@ -1257,7 +1493,7 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
 
 
 def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, triangles=None,
-           source_identity=None, continuation_polygons=None):
+           source_identity=None, continuation_polygons=None, continuation_depths=None):
     """Validate fixed-grid nominations and order at most four retained regions.
 
     The live producer supplies its current source identity. The offline
@@ -1345,8 +1581,13 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
     continuation = {}
     if continuation_polygons is not None:
         started = perf_counter_ns()
+        receipts = ((summary, _unique(w for item in outline_groups[id(summary)]
+                                         if item["proposal"]["sign"] == summary["sign"] for w in item["direct"]))
+                    for summary in summaries if id(summary) in outline_groups)
         additional, audit = prepare_continuation(details, public, cameras, height, world, triangles,
-                                                 continuation_polygons, source_identity, check)
+                                                 continuation_polygons, source_identity, check,
+                                                 opposing_depths=continuation_depths,
+                                                 outline_receipts=receipts, surface=surface)
         continuation = {"_pending_continuation": additional,
                         "_continuation_work": {**audit, "prepare_ns": perf_counter_ns() - started}}
     for row in details:

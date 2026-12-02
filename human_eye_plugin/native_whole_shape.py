@@ -326,7 +326,8 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
     source_identity = (host.object_id(subject), str(subject.session_uid))
     selection = rank.select(candidates, cameras, height, verify, checkpoint, world=world, triangles=faces,
                             source_identity=source_identity,
-                            continuation_polygons=polygons if expected_source is not None else None)
+                            continuation_polygons=polygons if expected_source is not None else None,
+                            continuation_depths=depth if expected_source is not None else None)
     coverage = _coverage(host, graph, subject, visible_uids, depth, cameras, accuracy, Vector, checkpoint)
     retained = dict(Counter(row['kind'] for row in selection['details']))
     publication = uuid.uuid4().hex
