@@ -1,0 +1,2829 @@
+{
+  "plan": {
+    "stage": "054",
+    "base_product": "fb185ba5efd4264ce376266cbc37493d224de95a",
+    "arms": {
+      "base": {
+        "release": "D:\\HumanEye\\runs\\M3-BVH-QUERY-052\\install\\.human-eye\\releases\\9.7.2+bvh052",
+        "source": "d058cd8f06cedbf7eecbeee8264903fc2d7908210e07891f86ac76fe4a797c53",
+        "entry": "dceabd0b6b6d5535cd5ecb2ecd4ba354c9e7a16aec8b2afe782f15af41b57ace"
+      },
+      "candidate": {
+        "release": "D:\\HumanEye\\runs\\M3-BVH-CONTACT-054\\install\\.human-eye\\releases\\9.7.2+bvh054",
+        "source": "41d3c91bdc594777e7ff186232f2f3566b457b2432afa283179fe5cbe6967aab",
+        "entry": "2447fa06c71abbed7e25566c3922c5fa6158e64e05563bb083d804a1b97d479f"
+      }
+    },
+    "scenes": {
+      "G60": {
+        "name": "G60",
+        "asset": "D:\\HumanEye\\runs\\M6-041-KERNEL-HOOK\\s0\\source_R3\\verification\\scale_diag_001\\fixtures\\G60_D12.blend",
+        "asset_sha256": "9bba515e72bcbd307d3b41b42d426e253d9da56b1723c0da21663b3653bb7cd8",
+        "focal": "Target",
+        "scan": true
+      },
+      "D48": {
+        "name": "D48",
+        "asset": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\native\\input\\D48_original.blend",
+        "asset_sha256": "8729d98bcbcc774b36b69e7df73ac48c5ec09553df27e55bb24b6fbce28bc431",
+        "focal": "Target",
+        "scan": false
+      },
+      "Assembly": {
+        "name": "Assembly",
+        "asset": "D:\\HumanEye\\runs\\M6-037-BVH-DIRECTIONAL-BOUND\\native\\input\\assembly_original.blend",
+        "asset_sha256": "7f6452d1d706a9f2db31126eb3aa7d08622e37a28abb9610992006bad5f5ad66",
+        "focal": "Obj_014",
+        "scan": true
+      },
+      "G508": {
+        "name": "G508",
+        "asset": "D:\\HumanEye\\runs\\M6-041-KERNEL-HOOK\\s0\\source_R3\\verification\\scale_diag_001\\fixtures\\G508.blend",
+        "asset_sha256": "04ec6907cb2384c7f8f248c7f7ad56373ca5203692deba20c1f6eae4ec0e1c6f",
+        "focal": "Target",
+        "scan": false
+      },
+      "ContactGrid": {
+        "name": "ContactGrid",
+        "asset": "D:\\HumanEye\\runs\\M3-BVH-CONTACT-054\\ContactGrid.blend",
+        "asset_sha256": "2cfdafd0be44037ab223ac3604cd8f9d4f1eb4c934f73bfb90674f537058824a",
+        "focal": "Target",
+        "scan": false
+      }
+    },
+    "helper": "D:/HumanEye/runs/M6-041-KERNEL-HOOK/s0/source_R3/verification/scale_diag_001/session.py",
+    "blender": "D:/Tools/blender5.2/blender.exe",
+    "helper_sha256": "d636da8ad4d6e052792bb26163ac46dabc006db93635548e027003d4a9cd5ece",
+    "blender_sha256": "284f4041f98e113f3dc10654a7193ffaaa9bfdfec8b87fa116620a48b5f6d4cb",
+    "cases": [
+      {
+        "name": "G508_first",
+        "scene": "G508",
+        "mode": "fresh",
+        "rounds": 8
+      },
+      {
+        "name": "ContactGrid",
+        "scene": "ContactGrid",
+        "mode": "fresh",
+        "rounds": 8
+      },
+      {
+        "name": "G60_contact_scan",
+        "scene": "G60",
+        "mode": "fresh",
+        "rounds": 4
+      },
+      {
+        "name": "G508_cold",
+        "scene": "G508",
+        "mode": "cold",
+        "rounds": 6
+      },
+      {
+        "name": "G508_edited",
+        "scene": "G508",
+        "mode": "edit",
+        "rounds": 4
+      }
+    ],
+    "primary": "G508_first nearest_first >=5% median paired reduction and >=6/8 faster",
+    "controls": "Investigate contact control regressions over both 5% and 5 ms. Cold is fresh MCP with Blender ready. Compare all exact fields, work counters, approvals zero; repeat only pairs with observed external native study."
+  },
+  "installs": {
+    "base": {
+      "source": "d058cd8f06cedbf7eecbeee8264903fc2d7908210e07891f86ac76fe4a797c53",
+      "host": "6402155aa883ef5566c72d9238890e0bc70addd37bbd3a1e8fd096423ce5e030",
+      "entry": "dceabd0b6b6d5535cd5ecb2ecd4ba354c9e7a16aec8b2afe782f15af41b57ace",
+      "wheel": "527c8bfc54ab00c7f5d9beabda760b8c8361db3d43e34befdffff6655cdbb0e7",
+      "version": "9.7.2+bvh052"
+    },
+    "candidate": {
+      "source": "41d3c91bdc594777e7ff186232f2f3566b457b2432afa283179fe5cbe6967aab",
+      "host": "6402155aa883ef5566c72d9238890e0bc70addd37bbd3a1e8fd096423ce5e030",
+      "entry": "2447fa06c71abbed7e25566c3922c5fa6158e64e05563bb083d804a1b97d479f",
+      "wheel": "fe9f27d4f6c3dea33372e593f5faef6d78a750d355456e5aab739a3aab30cc01",
+      "version": "9.7.2+bvh054"
+    }
+  },
+  "cases": {
+    "G508_first": {
+      "statistics": {
+        "candidate": {
+          "initialize": {
+            "base_ms": 931.3456,
+            "arm_ms": 954.2789,
+            "saved_ms": -10.45805,
+            "saved_pct": -1.0835636725198938,
+            "faster": 2,
+            "windows": 8
+          },
+          "nearest_first": {
+            "base_ms": 2760.57425,
+            "arm_ms": 2293.4874,
+            "saved_ms": 494.6281,
+            "saved_pct": 17.653981176681356,
+            "faster": 8,
+            "windows": 8
+          },
+          "nearest_repeat": {
+            "base_ms": 29.04945,
+            "arm_ms": 27.057,
+            "saved_ms": 0.69205,
+            "saved_pct": 2.324179782028546,
+            "faster": 7,
+            "windows": 8
+          },
+          "close": {
+            "base_ms": 131.73665,
+            "arm_ms": 129.07555,
+            "saved_ms": -1.38055,
+            "saved_pct": -1.0556401166550544,
+            "faster": 3,
+            "windows": 8
+          }
+        }
+      },
+      "rows": [
+        {
+          "window": 1,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 910499100,
+              "nearest_first": 2657330800,
+              "nearest_repeat": 29468700,
+              "close": 128312200
+            },
+            "candidate": {
+              "initialize": 912208000,
+              "nearest_first": 2299669900,
+              "nearest_repeat": 24965600,
+              "close": 120247200
+            }
+          },
+          "result_sha256": "79ce578d13e5688f775c50d7f50d7d1e3ce6f746e63e5a635d0f7c888635ed7a",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 2656523400,
+                "host.capture": 99828000,
+                "observation.surface_nearest": 2555698800,
+                "scene.validate": 4158800,
+                "scene.hash": 1350100,
+                "mcp.content_encode": 53000,
+                "mcp.wire_encode": 143600,
+                "mcp.stdio_write": 33800
+              },
+              "nearest_repeat": {
+                "service.observe": 28120800,
+                "host.capture": 27372500,
+                "observation.surface_nearest": 45900,
+                "mcp.content_encode": 44400,
+                "mcp.wire_encode": 120000,
+                "mcp.stdio_write": 26000
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2298885500,
+                "host.capture": 89645300,
+                "observation.surface_nearest": 2208138200,
+                "scene.validate": 4243800,
+                "scene.hash": 1408200,
+                "mcp.content_encode": 61300,
+                "mcp.wire_encode": 91800,
+                "mcp.stdio_write": 18700
+              },
+              "nearest_repeat": {
+                "service.observe": 23963500,
+                "host.capture": 23266800,
+                "observation.surface_nearest": 45800,
+                "mcp.content_encode": 42800,
+                "mcp.wire_encode": 89000,
+                "mcp.stdio_write": 17200
+              }
+            }
+          }
+        },
+        {
+          "window": 2,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 916016800,
+              "nearest_first": 2287304900,
+              "nearest_repeat": 28257700,
+              "close": 128591300
+            },
+            "base": {
+              "initialize": 970428700,
+              "nearest_first": 2879718900,
+              "nearest_repeat": 28630200,
+              "close": 136749500
+            }
+          },
+          "result_sha256": "7fd16a182fa87a3ec351c48e25de3ab4d099d851511a510b12cad4fef632360d",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2286589900,
+                "host.capture": 96577200,
+                "observation.surface_nearest": 2189193500,
+                "scene.validate": 4344400,
+                "scene.hash": 1406300,
+                "mcp.content_encode": 50700,
+                "mcp.wire_encode": 89600,
+                "mcp.stdio_write": 17400
+              },
+              "nearest_repeat": {
+                "service.observe": 27196800,
+                "host.capture": 26430800,
+                "observation.surface_nearest": 45600,
+                "mcp.content_encode": 58800,
+                "mcp.wire_encode": 146500,
+                "mcp.stdio_write": 19300
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2878977600,
+                "host.capture": 100833300,
+                "observation.surface_nearest": 2777276800,
+                "scene.validate": 5069300,
+                "scene.hash": 1374500,
+                "mcp.content_encode": 51100,
+                "mcp.wire_encode": 101600,
+                "mcp.stdio_write": 17300
+              },
+              "nearest_repeat": {
+                "service.observe": 27481500,
+                "host.capture": 26676700,
+                "observation.surface_nearest": 49600,
+                "mcp.content_encode": 44300,
+                "mcp.wire_encode": 89700,
+                "mcp.stdio_write": 16900
+              }
+            }
+          }
+        },
+        {
+          "window": 3,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 938941900,
+              "nearest_first": 2899211200,
+              "nearest_repeat": 30505400,
+              "close": 158708000
+            },
+            "candidate": {
+              "initialize": 948831400,
+              "nearest_first": 2377300200,
+              "nearest_repeat": 30453000,
+              "close": 180606100
+            }
+          },
+          "result_sha256": "3894f28cd159814b5c136c5fa51b5306d540efe0ed43779b3e7cacf17e0b99cc",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 2898469300,
+                "host.capture": 113498600,
+                "observation.surface_nearest": 2784011700,
+                "scene.validate": 4719400,
+                "scene.hash": 1451500,
+                "mcp.content_encode": 53800,
+                "mcp.wire_encode": 97400,
+                "mcp.stdio_write": 17000
+              },
+              "nearest_repeat": {
+                "service.observe": 29173500,
+                "host.capture": 28158400,
+                "observation.surface_nearest": 46800,
+                "mcp.content_encode": 71300,
+                "mcp.wire_encode": 154100,
+                "mcp.stdio_write": 25300
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2376474400,
+                "host.capture": 115462700,
+                "observation.surface_nearest": 2259914400,
+                "scene.validate": 4668600,
+                "scene.hash": 1468300,
+                "mcp.content_encode": 70500,
+                "mcp.wire_encode": 96300,
+                "mcp.stdio_write": 27100
+              },
+              "nearest_repeat": {
+                "service.observe": 28994100,
+                "host.capture": 28123700,
+                "observation.surface_nearest": 54200,
+                "mcp.content_encode": 60300,
+                "mcp.wire_encode": 91900,
+                "mcp.stdio_write": 20600
+              }
+            }
+          }
+        },
+        {
+          "window": 4,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 959726400,
+              "nearest_first": 2198391000,
+              "nearest_repeat": 25057600,
+              "close": 127829400
+            },
+            "base": {
+              "initialize": 915513300,
+              "nearest_first": 2699293100,
+              "nearest_repeat": 27082800,
+              "close": 126481100
+            }
+          },
+          "result_sha256": "3cfaea4f4118d5f5bd7d0d2c4e0abc2fe1c2b70fd6ac8569701788e653e42ef6",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2197572600,
+                "host.capture": 99775600,
+                "observation.surface_nearest": 2096962800,
+                "scene.validate": 4230000,
+                "scene.hash": 1379300,
+                "mcp.content_encode": 51200,
+                "mcp.wire_encode": 114400,
+                "mcp.stdio_write": 27700
+              },
+              "nearest_repeat": {
+                "service.observe": 23668800,
+                "host.capture": 22637500,
+                "observation.surface_nearest": 47900,
+                "mcp.content_encode": 71500,
+                "mcp.wire_encode": 169800,
+                "mcp.stdio_write": 40500
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2698544400,
+                "host.capture": 94692400,
+                "observation.surface_nearest": 2602911100,
+                "scene.validate": 4246100,
+                "scene.hash": 1378500,
+                "mcp.content_encode": 56900,
+                "mcp.wire_encode": 90300,
+                "mcp.stdio_write": 18000
+              },
+              "nearest_repeat": {
+                "service.observe": 26045400,
+                "host.capture": 25299200,
+                "observation.surface_nearest": 47100,
+                "mcp.content_encode": 47100,
+                "mcp.wire_encode": 90400,
+                "mcp.stdio_write": 19500
+              }
+            }
+          }
+        },
+        {
+          "window": 5,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 989938400,
+              "nearest_first": 2821855400,
+              "nearest_repeat": 30225800,
+              "close": 135161100
+            },
+            "candidate": {
+              "initialize": 1000965000,
+              "nearest_first": 2333501300,
+              "nearest_repeat": 25856300,
+              "close": 136573900
+            }
+          },
+          "result_sha256": "fec19dd6fbc4191d3497a49f95b498a7e39dcd65ab4ea26c5a6a72e44b89b1fa",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 2821150200,
+                "host.capture": 117294400,
+                "observation.surface_nearest": 2702886700,
+                "scene.validate": 4867000,
+                "scene.hash": 1441200,
+                "mcp.content_encode": 54900,
+                "mcp.wire_encode": 92200,
+                "mcp.stdio_write": 18200
+              },
+              "nearest_repeat": {
+                "service.observe": 29141100,
+                "host.capture": 28347200,
+                "observation.surface_nearest": 47800,
+                "mcp.content_encode": 60600,
+                "mcp.wire_encode": 151700,
+                "mcp.stdio_write": 24000
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2332672800,
+                "host.capture": 96026500,
+                "observation.surface_nearest": 2235602500,
+                "scene.validate": 5159800,
+                "scene.hash": 1368000,
+                "mcp.content_encode": 57100,
+                "mcp.wire_encode": 93000,
+                "mcp.stdio_write": 19200
+              },
+              "nearest_repeat": {
+                "service.observe": 24827400,
+                "host.capture": 24064600,
+                "observation.surface_nearest": 46300,
+                "mcp.content_encode": 54100,
+                "mcp.wire_encode": 91300,
+                "mcp.stdio_write": 17700
+              }
+            }
+          }
+        },
+        {
+          "window": 6,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 970514800,
+              "nearest_first": 2224879100,
+              "nearest_repeat": 29209900,
+              "close": 146062400
+            },
+            "base": {
+              "initialize": 923749300,
+              "nearest_first": 2682961000,
+              "nearest_repeat": 30221500,
+              "close": 127031800
+            }
+          },
+          "result_sha256": "a13e0b48e48dd68bcc6601d5da828274490762bc6604951edb1e085947c3abdb",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2224022500,
+                "host.capture": 99653400,
+                "observation.surface_nearest": 2123429600,
+                "scene.validate": 4425900,
+                "scene.hash": 1456700,
+                "mcp.content_encode": 63600,
+                "mcp.wire_encode": 91500,
+                "mcp.stdio_write": 26300
+              },
+              "nearest_repeat": {
+                "service.observe": 27803000,
+                "host.capture": 27005900,
+                "observation.surface_nearest": 50000,
+                "mcp.content_encode": 58500,
+                "mcp.wire_encode": 168200,
+                "mcp.stdio_write": 28800
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2682245100,
+                "host.capture": 89904300,
+                "observation.surface_nearest": 2591401100,
+                "scene.validate": 4526800,
+                "scene.hash": 1409600,
+                "mcp.content_encode": 50900,
+                "mcp.wire_encode": 92000,
+                "mcp.stdio_write": 17800
+              },
+              "nearest_repeat": {
+                "service.observe": 29039600,
+                "host.capture": 27826600,
+                "observation.surface_nearest": 67100,
+                "mcp.content_encode": 52900,
+                "mcp.wire_encode": 101200,
+                "mcp.stdio_write": 23900
+              }
+            }
+          }
+        },
+        {
+          "window": 7,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 1010539800,
+              "nearest_first": 3224090800,
+              "nearest_repeat": 25066600,
+              "close": 142887700
+            },
+            "candidate": {
+              "initialize": 988561800,
+              "nearest_first": 2199413100,
+              "nearest_repeat": 24856300,
+              "close": 118299200
+            }
+          },
+          "result_sha256": "2645e24aaf8a5c25f7d226ce20aad01fb1d3353a629e662951e5dceedf616482",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 3223298400,
+                "host.capture": 106975200,
+                "observation.surface_nearest": 3115409100,
+                "scene.validate": 5124900,
+                "scene.hash": 1890400,
+                "mcp.content_encode": 55800,
+                "mcp.wire_encode": 90300,
+                "mcp.stdio_write": 18100
+              },
+              "nearest_repeat": {
+                "service.observe": 23887600,
+                "host.capture": 22816700,
+                "observation.surface_nearest": 55000,
+                "mcp.content_encode": 59600,
+                "mcp.wire_encode": 93600,
+                "mcp.stdio_write": 21400
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2198691600,
+                "host.capture": 86476800,
+                "observation.surface_nearest": 2111297300,
+                "scene.validate": 4423400,
+                "scene.hash": 1409100,
+                "mcp.content_encode": 54700,
+                "mcp.wire_encode": 92700,
+                "mcp.stdio_write": 18900
+              },
+              "nearest_repeat": {
+                "service.observe": 23796200,
+                "host.capture": 22766600,
+                "observation.surface_nearest": 56600,
+                "mcp.content_encode": 52200,
+                "mcp.wire_encode": 93100,
+                "mcp.stdio_write": 20500
+              }
+            }
+          }
+        },
+        {
+          "window": 8,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 943860500,
+              "nearest_first": 2309925500,
+              "nearest_repeat": 30460600,
+              "close": 129559800
+            },
+            "base": {
+              "initialize": 887310800,
+              "nearest_first": 2618602900,
+              "nearest_repeat": 27791500,
+              "close": 119959500
+            }
+          },
+          "result_sha256": "c89bf84ca24bd64c91c582e3a783feeaf5b48b7f779c1b1edca4fefa9afeeedb",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2309073000,
+                "host.capture": 109410300,
+                "observation.surface_nearest": 2198434900,
+                "scene.validate": 4448200,
+                "scene.hash": 1374500,
+                "mcp.content_encode": 70000,
+                "mcp.wire_encode": 147200,
+                "mcp.stdio_write": 23600
+              },
+              "nearest_repeat": {
+                "service.observe": 29211600,
+                "host.capture": 28414900,
+                "observation.surface_nearest": 59200,
+                "mcp.content_encode": 53000,
+                "mcp.wire_encode": 95700,
+                "mcp.stdio_write": 17400
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2617897600,
+                "host.capture": 86128800,
+                "observation.surface_nearest": 2530854800,
+                "scene.validate": 4181000,
+                "scene.hash": 1371800,
+                "mcp.content_encode": 52000,
+                "mcp.wire_encode": 91500,
+                "mcp.stdio_write": 20200
+              },
+              "nearest_repeat": {
+                "service.observe": 26642800,
+                "host.capture": 25870900,
+                "observation.surface_nearest": 53400,
+                "mcp.content_encode": 46300,
+                "mcp.wire_encode": 91600,
+                "mcp.stdio_write": 20500
+              }
+            }
+          }
+        }
+      ],
+      "coverage": [
+        {
+          "nearest_first": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 11,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          },
+          "nearest_repeat": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 11,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          }
+        }
+      ],
+      "unused_attempts": []
+    },
+    "ContactGrid": {
+      "statistics": {
+        "candidate": {
+          "initialize": {
+            "base_ms": 910.90705,
+            "arm_ms": 903.3206,
+            "saved_ms": -5.7143,
+            "saved_pct": -0.6192828007497486,
+            "faster": 4,
+            "windows": 8
+          },
+          "nearest_first": {
+            "base_ms": 225.2973,
+            "arm_ms": 231.36755,
+            "saved_ms": -3.01065,
+            "saved_pct": -1.2627125165663555,
+            "faster": 4,
+            "windows": 8
+          },
+          "nearest_repeat": {
+            "base_ms": 25.9292,
+            "arm_ms": 25.409,
+            "saved_ms": 0.65735,
+            "saved_pct": 2.52328415707882,
+            "faster": 5,
+            "windows": 8
+          },
+          "close": {
+            "base_ms": 119.26685,
+            "arm_ms": 129.56925,
+            "saved_ms": -4.0476,
+            "saved_pct": -3.4260130458544586,
+            "faster": 4,
+            "windows": 8
+          }
+        }
+      },
+      "rows": [
+        {
+          "window": 1,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 909691000,
+              "nearest_first": 223494900,
+              "nearest_repeat": 26108200,
+              "close": 137303600
+            },
+            "candidate": {
+              "initialize": 899286000,
+              "nearest_first": 218999300,
+              "nearest_repeat": 24999800,
+              "close": 132900700
+            }
+          },
+          "result_sha256": "49e4f3720cc8b182b596850fa7abd5052c885b69bb8f8b2b6afa3e315b4fa1dd",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 222677000,
+                "host.capture": 104793100,
+                "observation.surface_nearest": 116805700,
+                "scene.validate": 5410200,
+                "scene.hash": 1851900,
+                "mcp.content_encode": 76100,
+                "mcp.wire_encode": 140800,
+                "mcp.stdio_write": 28200
+              },
+              "nearest_repeat": {
+                "service.observe": 24950000,
+                "host.capture": 24228200,
+                "observation.surface_nearest": 57000,
+                "mcp.content_encode": 50900,
+                "mcp.wire_encode": 137900,
+                "mcp.stdio_write": 26100
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 218121800,
+                "host.capture": 100067000,
+                "observation.surface_nearest": 116897200,
+                "scene.validate": 5030000,
+                "scene.hash": 1808800,
+                "mcp.content_encode": 72800,
+                "mcp.wire_encode": 137900,
+                "mcp.stdio_write": 38600
+              },
+              "nearest_repeat": {
+                "service.observe": 23771100,
+                "host.capture": 22866100,
+                "observation.surface_nearest": 77700,
+                "mcp.content_encode": 67500,
+                "mcp.wire_encode": 197400,
+                "mcp.stdio_write": 32100
+              }
+            }
+          }
+        },
+        {
+          "window": 2,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 933921000,
+              "nearest_first": 241798900,
+              "nearest_repeat": 25526000,
+              "close": 121030700
+            },
+            "base": {
+              "initialize": 922347100,
+              "nearest_first": 234398000,
+              "nearest_repeat": 29888000,
+              "close": 126161800
+            }
+          },
+          "result_sha256": "13372b11f23b41613f60c41cdbf8c84d684f07f6b6c018279772ae7465069799",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 240930700,
+                "host.capture": 122076600,
+                "observation.surface_nearest": 118047800,
+                "scene.validate": 5214700,
+                "scene.hash": 1823100,
+                "mcp.content_encode": 57500,
+                "mcp.wire_encode": 144500,
+                "mcp.stdio_write": 26100
+              },
+              "nearest_repeat": {
+                "service.observe": 24438900,
+                "host.capture": 23641500,
+                "observation.surface_nearest": 58500,
+                "mcp.content_encode": 79800,
+                "mcp.wire_encode": 241700,
+                "mcp.stdio_write": 36100
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 233568700,
+                "host.capture": 109707100,
+                "observation.surface_nearest": 122897900,
+                "scene.validate": 5607000,
+                "scene.hash": 1851400,
+                "mcp.content_encode": 67500,
+                "mcp.wire_encode": 145700,
+                "mcp.stdio_write": 28600
+              },
+              "nearest_repeat": {
+                "service.observe": 28683300,
+                "host.capture": 27861500,
+                "observation.surface_nearest": 60500,
+                "mcp.content_encode": 58900,
+                "mcp.wire_encode": 139300,
+                "mcp.stdio_write": 26400
+              }
+            }
+          }
+        },
+        {
+          "window": 3,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 917127800,
+              "nearest_first": 228268200,
+              "nearest_repeat": 24733000,
+              "close": 121178500
+            },
+            "candidate": {
+              "initialize": 969502000,
+              "nearest_first": 252865300,
+              "nearest_repeat": 27089000,
+              "close": 162411100
+            }
+          },
+          "result_sha256": "d8687bd0764c9c5a64c58fa6f85366197a79089be242c508afa0ee0af892e601",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 227404500,
+                "host.capture": 108314500,
+                "observation.surface_nearest": 118055700,
+                "scene.validate": 5094100,
+                "scene.hash": 1790500,
+                "mcp.content_encode": 75800,
+                "mcp.wire_encode": 150200,
+                "mcp.stdio_write": 29800
+              },
+              "nearest_repeat": {
+                "service.observe": 23481100,
+                "host.capture": 22791000,
+                "observation.surface_nearest": 56400,
+                "mcp.content_encode": 70400,
+                "mcp.wire_encode": 269200,
+                "mcp.stdio_write": 32700
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 251938400,
+                "host.capture": 105000300,
+                "observation.surface_nearest": 145953800,
+                "scene.validate": 7680700,
+                "scene.hash": 2102700,
+                "mcp.content_encode": 69000,
+                "mcp.wire_encode": 227600,
+                "mcp.stdio_write": 38800
+              },
+              "nearest_repeat": {
+                "service.observe": 25813200,
+                "host.capture": 25024300,
+                "observation.surface_nearest": 81200,
+                "mcp.content_encode": 53400,
+                "mcp.wire_encode": 138700,
+                "mcp.stdio_write": 24200
+              }
+            }
+          }
+        },
+        {
+          "window": 4,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 1319868700,
+              "nearest_first": 459933300,
+              "nearest_repeat": 41292300,
+              "close": 252278200
+            },
+            "base": {
+              "initialize": 1156595600,
+              "nearest_first": 231225500,
+              "nearest_repeat": 24696100,
+              "close": 118596200
+            }
+          },
+          "result_sha256": "82327336e99bf10c755a9efa6b2a18a343e524c45de7f5bb58e16498aa01efab",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 458557100,
+                "host.capture": 174226700,
+                "observation.surface_nearest": 282581500,
+                "scene.validate": 7039600,
+                "scene.hash": 1924600,
+                "mcp.content_encode": 93700,
+                "mcp.wire_encode": 277200,
+                "mcp.stdio_write": 58300
+              },
+              "nearest_repeat": {
+                "service.observe": 38861400,
+                "host.capture": 37697000,
+                "observation.surface_nearest": 84700,
+                "mcp.content_encode": 80600,
+                "mcp.wire_encode": 259800,
+                "mcp.stdio_write": 42100
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 230488100,
+                "host.capture": 104081600,
+                "observation.surface_nearest": 125567300,
+                "scene.validate": 5206800,
+                "scene.hash": 1827800,
+                "mcp.content_encode": 59300,
+                "mcp.wire_encode": 137600,
+                "mcp.stdio_write": 24700
+              },
+              "nearest_repeat": {
+                "service.observe": 23693200,
+                "host.capture": 22979900,
+                "observation.surface_nearest": 49200,
+                "mcp.content_encode": 47700,
+                "mcp.wire_encode": 136000,
+                "mcp.stdio_write": 23900
+              }
+            }
+          }
+        },
+        {
+          "window": 5,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 899465300,
+              "nearest_first": 218297200,
+              "nearest_repeat": 22574100,
+              "close": 113417900
+            },
+            "candidate": {
+              "initialize": 889875100,
+              "nearest_first": 216917600,
+              "nearest_repeat": 24858400,
+              "close": 129977300
+            }
+          },
+          "result_sha256": "6f225e49ee6651843cfcf5a04a1c033b95940dbba9bb8edcd9fc7f3a8422580e",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 217514000,
+                "host.capture": 102665800,
+                "observation.surface_nearest": 113993500,
+                "scene.validate": 5020800,
+                "scene.hash": 1839600,
+                "mcp.content_encode": 55800,
+                "mcp.wire_encode": 142600,
+                "mcp.stdio_write": 27500
+              },
+              "nearest_repeat": {
+                "service.observe": 21618500,
+                "host.capture": 21040600,
+                "observation.surface_nearest": 47400,
+                "mcp.content_encode": 44100,
+                "mcp.wire_encode": 153000,
+                "mcp.stdio_write": 21100
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 216123200,
+                "host.capture": 98861100,
+                "observation.surface_nearest": 116361400,
+                "scene.validate": 5163800,
+                "scene.hash": 1771600,
+                "mcp.content_encode": 61800,
+                "mcp.wire_encode": 143800,
+                "mcp.stdio_write": 26500
+              },
+              "nearest_repeat": {
+                "service.observe": 23791100,
+                "host.capture": 23121500,
+                "observation.surface_nearest": 53400,
+                "mcp.content_encode": 46200,
+                "mcp.wire_encode": 138700,
+                "mcp.stdio_write": 24100
+              }
+            }
+          }
+        },
+        {
+          "window": 6,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 893146200,
+              "nearest_first": 258820400,
+              "nearest_repeat": 23960900,
+              "close": 116628000
+            },
+            "base": {
+              "initialize": 893291500,
+              "nearest_first": 208867400,
+              "nearest_repeat": 27244400,
+              "close": 119274200
+            }
+          },
+          "result_sha256": "b2615567bef49702585217db38009b665a09524a2160df949716a77bb32c3039",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 257656100,
+                "host.capture": 139294300,
+                "observation.surface_nearest": 117511900,
+                "scene.validate": 6739800,
+                "scene.hash": 2921900,
+                "mcp.content_encode": 98500,
+                "mcp.wire_encode": 279700,
+                "mcp.stdio_write": 41200
+              },
+              "nearest_repeat": {
+                "service.observe": 22771200,
+                "host.capture": 22073300,
+                "observation.surface_nearest": 59600,
+                "mcp.content_encode": 52500,
+                "mcp.wire_encode": 139300,
+                "mcp.stdio_write": 26500
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 208087300,
+                "host.capture": 94182200,
+                "observation.surface_nearest": 113078400,
+                "scene.validate": 5407300,
+                "scene.hash": 1830000,
+                "mcp.content_encode": 52600,
+                "mcp.wire_encode": 136700,
+                "mcp.stdio_write": 24800
+              },
+              "nearest_repeat": {
+                "service.observe": 26354700,
+                "host.capture": 25697100,
+                "observation.surface_nearest": 53500,
+                "mcp.content_encode": 47700,
+                "mcp.wire_encode": 137500,
+                "mcp.stdio_write": 23000
+              }
+            }
+          }
+        },
+        {
+          "window": 7,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 912123100,
+              "nearest_first": 222849300,
+              "nearest_repeat": 25750200,
+              "close": 118419800
+            },
+            "candidate": {
+              "initialize": 888151600,
+              "nearest_first": 220811200,
+              "nearest_repeat": 25543900,
+              "close": 129161200
+            }
+          },
+          "result_sha256": "6753e08d76b5167947151e8a63ab74a5ad7b39141d13de2a314d0b70b6ae162c",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 222061500,
+                "host.capture": 105254800,
+                "observation.surface_nearest": 115959000,
+                "scene.validate": 5106300,
+                "scene.hash": 1786200,
+                "mcp.content_encode": 57700,
+                "mcp.wire_encode": 140600,
+                "mcp.stdio_write": 26000
+              },
+              "nearest_repeat": {
+                "service.observe": 24733200,
+                "host.capture": 23926900,
+                "observation.surface_nearest": 54300,
+                "mcp.content_encode": 51200,
+                "mcp.wire_encode": 136900,
+                "mcp.stdio_write": 23500
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 219987300,
+                "host.capture": 99334100,
+                "observation.surface_nearest": 119706900,
+                "scene.validate": 5428000,
+                "scene.hash": 1827600,
+                "mcp.content_encode": 60000,
+                "mcp.wire_encode": 155200,
+                "mcp.stdio_write": 37400
+              },
+              "nearest_repeat": {
+                "service.observe": 24407500,
+                "host.capture": 23718400,
+                "observation.surface_nearest": 55700,
+                "mcp.content_encode": 47700,
+                "mcp.wire_encode": 136700,
+                "mcp.stdio_write": 24100
+              }
+            }
+          }
+        },
+        {
+          "window": 8,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 907355200,
+              "nearest_first": 220936200,
+              "nearest_repeat": 25292000,
+              "close": 111124500
+            },
+            "base": {
+              "initialize": 882599400,
+              "nearest_first": 227099700,
+              "nearest_repeat": 28697200,
+              "close": 119259500
+            }
+          },
+          "result_sha256": "3ffbcbd5d755486f9350b83dcc44c97906d39efc41195d1fca124a5c265a3eae",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 220170000,
+                "host.capture": 105161600,
+                "observation.surface_nearest": 114187200,
+                "scene.validate": 5401200,
+                "scene.hash": 1846000,
+                "mcp.content_encode": 55000,
+                "mcp.wire_encode": 139000,
+                "mcp.stdio_write": 24600
+              },
+              "nearest_repeat": {
+                "service.observe": 24299800,
+                "host.capture": 23622200,
+                "observation.surface_nearest": 57000,
+                "mcp.content_encode": 49900,
+                "mcp.wire_encode": 136500,
+                "mcp.stdio_write": 23700
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 226184600,
+                "host.capture": 109439700,
+                "observation.surface_nearest": 115919200,
+                "scene.validate": 5099100,
+                "scene.hash": 1822500,
+                "mcp.content_encode": 56700,
+                "mcp.wire_encode": 171100,
+                "mcp.stdio_write": 30500
+              },
+              "nearest_repeat": {
+                "service.observe": 27483900,
+                "host.capture": 26599000,
+                "observation.surface_nearest": 56600,
+                "mcp.content_encode": 70500,
+                "mcp.wire_encode": 276500,
+                "mcp.stdio_write": 31500
+              }
+            }
+          }
+        }
+      ],
+      "coverage": [
+        {
+          "nearest_first": {
+            "targets_excluding_focal": 4,
+            "distance_valid": 4,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          },
+          "nearest_repeat": {
+            "targets_excluding_focal": 4,
+            "distance_valid": 4,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          }
+        }
+      ],
+      "unused_attempts": []
+    },
+    "G60_contact_scan": {
+      "statistics": {
+        "candidate": {
+          "initialize": {
+            "base_ms": 890.67685,
+            "arm_ms": 896.71325,
+            "saved_ms": 15.20745,
+            "saved_pct": 1.6278396205881784,
+            "faster": 3,
+            "windows": 4
+          },
+          "nearest_first": {
+            "base_ms": 101.0338,
+            "arm_ms": 94.63635,
+            "saved_ms": 2.75365,
+            "saved_pct": 2.854347353959241,
+            "faster": 3,
+            "windows": 4
+          },
+          "nearest_repeat": {
+            "base_ms": 20.25995,
+            "arm_ms": 18.83105,
+            "saved_ms": 0.42810000000000004,
+            "saved_pct": 2.2997481954559307,
+            "faster": 3,
+            "windows": 4
+          },
+          "scan_first": {
+            "base_ms": 400.04235,
+            "arm_ms": 399.1046,
+            "saved_ms": 7.9368,
+            "saved_pct": 1.9785055867289514,
+            "faster": 3,
+            "windows": 4
+          },
+          "scan_repeat": {
+            "base_ms": 23.58785,
+            "arm_ms": 33.36805,
+            "saved_ms": -4.9129000000000005,
+            "saved_pct": -22.078185186399793,
+            "faster": 1,
+            "windows": 4
+          },
+          "close": {
+            "base_ms": 114.47015,
+            "arm_ms": 117.1894,
+            "saved_ms": -2.9785000000000004,
+            "saved_pct": -2.695602576885192,
+            "faster": 2,
+            "windows": 4
+          }
+        }
+      },
+      "rows": [
+        {
+          "window": 1,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 900829000,
+              "nearest_first": 94503400,
+              "nearest_repeat": 19113000,
+              "scan_first": 395925400,
+              "scan_repeat": 22535000,
+              "close": 119750900
+            },
+            "candidate": {
+              "initialize": 863376700,
+              "nearest_first": 89921700,
+              "nearest_repeat": 18789100,
+              "scan_first": 410129500,
+              "scan_repeat": 27200600,
+              "close": 116795500
+            }
+          },
+          "result_sha256": "c80264273fcf65eec18b15cb13c5ef4d8bfe2df1e41e810b490b76dad4dd1d99",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 93841400,
+                "host.capture": 78087300,
+                "observation.surface_nearest": 15032100,
+                "scene.validate": 2456000,
+                "scene.hash": 686600,
+                "mcp.content_encode": 42000,
+                "mcp.wire_encode": 87800,
+                "mcp.stdio_write": 16700
+              },
+              "nearest_repeat": {
+                "service.observe": 18126900,
+                "host.capture": 17445600,
+                "observation.surface_nearest": 56400,
+                "mcp.content_encode": 55900,
+                "mcp.wire_encode": 91400,
+                "mcp.stdio_write": 21300
+              },
+              "scan_first": {
+                "service.observe": 390547200,
+                "host.capture": 42152000,
+                "surface_scan.validate_packet": 315000,
+                "observation.surface_scan": 346533000,
+                "scene.validate": 2343700,
+                "scene.hash": 676300,
+                "mcp.content_encode": 205300,
+                "mcp.wire_encode": 952500,
+                "mcp.stdio_write": 89600
+              },
+              "scan_repeat": {
+                "service.observe": 20524100,
+                "host.capture": 18957100,
+                "surface_scan.validate_packet": 311700,
+                "observation.surface_scan": 552300,
+                "mcp.content_encode": 215700,
+                "mcp.wire_encode": 928500,
+                "mcp.stdio_write": 86300
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 89033200,
+                "host.capture": 70285100,
+                "observation.surface_nearest": 17817300,
+                "scene.validate": 2787500,
+                "scene.hash": 723500,
+                "mcp.content_encode": 68800,
+                "mcp.wire_encode": 151400,
+                "mcp.stdio_write": 23200
+              },
+              "nearest_repeat": {
+                "service.observe": 17746100,
+                "host.capture": 17082300,
+                "observation.surface_nearest": 65600,
+                "mcp.content_encode": 46900,
+                "mcp.wire_encode": 90300,
+                "mcp.stdio_write": 17400
+              },
+              "scan_first": {
+                "service.observe": 404853500,
+                "host.capture": 45321600,
+                "surface_scan.validate_packet": 399300,
+                "observation.surface_scan": 357298800,
+                "scene.validate": 3768200,
+                "scene.hash": 763900,
+                "mcp.content_encode": 216300,
+                "mcp.wire_encode": 930100,
+                "mcp.stdio_write": 93600
+              },
+              "scan_repeat": {
+                "service.observe": 24208700,
+                "host.capture": 22234800,
+                "surface_scan.validate_packet": 326600,
+                "observation.surface_scan": 671000,
+                "mcp.content_encode": 365100,
+                "mcp.wire_encode": 1737400,
+                "mcp.stdio_write": 117300
+              }
+            }
+          }
+        },
+        {
+          "window": 2,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 871879400,
+              "nearest_first": 98259000,
+              "nearest_repeat": 17792300,
+              "scan_first": 386679500,
+              "scan_repeat": 27162900,
+              "close": 117583300
+            },
+            "base": {
+              "initialize": 877898800,
+              "nearest_first": 93490800,
+              "nearest_repeat": 18324600,
+              "scan_first": 389944800,
+              "scan_repeat": 22002700,
+              "close": 110814800
+            }
+          },
+          "result_sha256": "28bfc22d9d620b8cda396721682ae978c90b616480d261659db27a50bd731600",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 97567300,
+                "host.capture": 80845700,
+                "observation.surface_nearest": 15855300,
+                "scene.validate": 2522900,
+                "scene.hash": 703200,
+                "mcp.content_encode": 52100,
+                "mcp.wire_encode": 89900,
+                "mcp.stdio_write": 17200
+              },
+              "nearest_repeat": {
+                "service.observe": 16814100,
+                "host.capture": 16170900,
+                "observation.surface_nearest": 60500,
+                "mcp.content_encode": 42800,
+                "mcp.wire_encode": 89200,
+                "mcp.stdio_write": 17300
+              },
+              "scan_first": {
+                "service.observe": 381407200,
+                "host.capture": 41571300,
+                "surface_scan.validate_packet": 317800,
+                "observation.surface_scan": 338041200,
+                "scene.validate": 2344700,
+                "scene.hash": 686000,
+                "mcp.content_encode": 292300,
+                "mcp.wire_encode": 1036300,
+                "mcp.stdio_write": 112000
+              },
+              "scan_repeat": {
+                "service.observe": 25291200,
+                "host.capture": 23718400,
+                "surface_scan.validate_packet": 320600,
+                "observation.surface_scan": 510600,
+                "mcp.content_encode": 215300,
+                "mcp.wire_encode": 924700,
+                "mcp.stdio_write": 87400
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 92814200,
+                "host.capture": 76578900,
+                "observation.surface_nearest": 15450900,
+                "scene.validate": 2622400,
+                "scene.hash": 708200,
+                "mcp.content_encode": 43100,
+                "mcp.wire_encode": 89100,
+                "mcp.stdio_write": 16200
+              },
+              "nearest_repeat": {
+                "service.observe": 17339100,
+                "host.capture": 16708200,
+                "observation.surface_nearest": 57300,
+                "mcp.content_encode": 47700,
+                "mcp.wire_encode": 89600,
+                "mcp.stdio_write": 19000
+              },
+              "scan_first": {
+                "service.observe": 384451000,
+                "host.capture": 46680500,
+                "surface_scan.validate_packet": 321000,
+                "observation.surface_scan": 335923200,
+                "scene.validate": 2733100,
+                "scene.hash": 699700,
+                "mcp.content_encode": 203800,
+                "mcp.wire_encode": 952200,
+                "mcp.stdio_write": 86900
+              },
+              "scan_repeat": {
+                "service.observe": 20152900,
+                "host.capture": 18754900,
+                "surface_scan.validate_packet": 279000,
+                "observation.surface_scan": 470800,
+                "mcp.content_encode": 210300,
+                "mcp.wire_encode": 949300,
+                "mcp.stdio_write": 67300
+              }
+            }
+          }
+        },
+        {
+          "window": 3,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 949234100,
+              "nearest_first": 109926400,
+              "nearest_repeat": 21406900,
+              "scan_first": 422049900,
+              "scan_repeat": 40335100,
+              "close": 115718300
+            },
+            "candidate": {
+              "initialize": 924838600,
+              "nearest_first": 91013700,
+              "nearest_repeat": 22302700,
+              "scan_first": 406658200,
+              "scan_repeat": 39627300,
+              "close": 350729700
+            }
+          },
+          "result_sha256": "4c68545aad2f4cafa65f9271ded458b3e87e6199e6ab701eba0cc552b6d3a231",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 109177900,
+                "host.capture": 89521600,
+                "observation.surface_nearest": 18794500,
+                "scene.validate": 3725400,
+                "scene.hash": 790100,
+                "mcp.content_encode": 50500,
+                "mcp.wire_encode": 89100,
+                "mcp.stdio_write": 17200
+              },
+              "nearest_repeat": {
+                "service.observe": 20370300,
+                "host.capture": 19665400,
+                "observation.surface_nearest": 56200,
+                "mcp.content_encode": 47900,
+                "mcp.wire_encode": 91200,
+                "mcp.stdio_write": 17000
+              },
+              "scan_first": {
+                "service.observe": 416319300,
+                "host.capture": 55446500,
+                "surface_scan.validate_packet": 312400,
+                "observation.surface_scan": 358958400,
+                "scene.validate": 2329000,
+                "scene.hash": 682500,
+                "mcp.content_encode": 224500,
+                "mcp.wire_encode": 947200,
+                "mcp.stdio_write": 83500
+              },
+              "scan_repeat": {
+                "service.observe": 38081500,
+                "host.capture": 36392200,
+                "surface_scan.validate_packet": 336600,
+                "observation.surface_scan": 531900,
+                "mcp.content_encode": 409200,
+                "mcp.wire_encode": 1026600,
+                "mcp.stdio_write": 76900
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 90263000,
+                "host.capture": 73484100,
+                "observation.surface_nearest": 15891500,
+                "scene.validate": 2471700,
+                "scene.hash": 696000,
+                "mcp.content_encode": 56300,
+                "mcp.wire_encode": 91000,
+                "mcp.stdio_write": 21500
+              },
+              "nearest_repeat": {
+                "service.observe": 21149700,
+                "host.capture": 20437800,
+                "observation.surface_nearest": 55300,
+                "mcp.content_encode": 48100,
+                "mcp.wire_encode": 92100,
+                "mcp.stdio_write": 20900
+              },
+              "scan_first": {
+                "service.observe": 401180300,
+                "host.capture": 45646900,
+                "surface_scan.validate_packet": 317700,
+                "observation.surface_scan": 353511100,
+                "scene.validate": 3344300,
+                "scene.hash": 700200,
+                "mcp.content_encode": 222500,
+                "mcp.wire_encode": 1033800,
+                "mcp.stdio_write": 112500
+              },
+              "scan_repeat": {
+                "service.observe": 37553800,
+                "host.capture": 35926100,
+                "surface_scan.validate_packet": 319400,
+                "observation.surface_scan": 534200,
+                "mcp.content_encode": 218500,
+                "mcp.wire_encode": 958100,
+                "mcp.stdio_write": 106400
+              }
+            }
+          }
+        },
+        {
+          "window": 4,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 921547100,
+              "nearest_first": 106638600,
+              "nearest_repeat": 18873000,
+              "scan_first": 391551000,
+              "scan_repeat": 39535500,
+              "close": 112410500
+            },
+            "base": {
+              "initialize": 880524700,
+              "nearest_first": 107564200,
+              "nearest_repeat": 25746100,
+              "scan_first": 404159300,
+              "scan_repeat": 24640700,
+              "close": 113222000
+            }
+          },
+          "result_sha256": "e8c7f1714f0be01d7298235ddca308789e9c2bd9f3747439969040f4c3221138",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 105932800,
+                "host.capture": 89901900,
+                "observation.surface_nearest": 15279100,
+                "scene.validate": 2645400,
+                "scene.hash": 717800,
+                "mcp.content_encode": 41000,
+                "mcp.wire_encode": 91700,
+                "mcp.stdio_write": 17800
+              },
+              "nearest_repeat": {
+                "service.observe": 17937600,
+                "host.capture": 17150100,
+                "observation.surface_nearest": 91600,
+                "mcp.content_encode": 45700,
+                "mcp.wire_encode": 90100,
+                "mcp.stdio_write": 17500
+              },
+              "scan_first": {
+                "service.observe": 385964500,
+                "host.capture": 42168100,
+                "surface_scan.validate_packet": 386100,
+                "observation.surface_scan": 341921800,
+                "scene.validate": 2631700,
+                "scene.hash": 747400,
+                "mcp.content_encode": 202200,
+                "mcp.wire_encode": 945800,
+                "mcp.stdio_write": 89500
+              },
+              "scan_repeat": {
+                "service.observe": 37714800,
+                "host.capture": 36122800,
+                "surface_scan.validate_packet": 316200,
+                "observation.surface_scan": 498200,
+                "mcp.content_encode": 217600,
+                "mcp.wire_encode": 946000,
+                "mcp.stdio_write": 77100
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 106761700,
+                "host.capture": 90309000,
+                "observation.surface_nearest": 15519200,
+                "scene.validate": 2605700,
+                "scene.hash": 703500,
+                "mcp.content_encode": 51700,
+                "mcp.wire_encode": 112100,
+                "mcp.stdio_write": 21900
+              },
+              "nearest_repeat": {
+                "service.observe": 24644500,
+                "host.capture": 23776600,
+                "observation.surface_nearest": 70200,
+                "mcp.content_encode": 48500,
+                "mcp.wire_encode": 113500,
+                "mcp.stdio_write": 17000
+              },
+              "scan_first": {
+                "service.observe": 398991100,
+                "host.capture": 48891600,
+                "surface_scan.validate_packet": 324400,
+                "observation.surface_scan": 348128200,
+                "scene.validate": 2414700,
+                "scene.hash": 688800,
+                "mcp.content_encode": 221500,
+                "mcp.wire_encode": 954600,
+                "mcp.stdio_write": 89500
+              },
+              "scan_repeat": {
+                "service.observe": 22685400,
+                "host.capture": 21232100,
+                "surface_scan.validate_packet": 297400,
+                "observation.surface_scan": 477800,
+                "mcp.content_encode": 208500,
+                "mcp.wire_encode": 952100,
+                "mcp.stdio_write": 77200
+              }
+            }
+          }
+        }
+      ],
+      "coverage": [
+        {
+          "nearest_first": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 2,
+            "strictly_excluded": 9,
+            "unresolved": 0
+          },
+          "nearest_repeat": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 2,
+            "strictly_excluded": 9,
+            "unresolved": 0
+          },
+          "scan_first": {
+            "objects": 12,
+            "total_pairs": 66,
+            "bound_excluded": 0,
+            "measured_match": 57,
+            "measured_nonmatch": 9,
+            "unknown": 0,
+            "deferred": 0,
+            "catalog_scope_confirmed": true
+          },
+          "scan_repeat": {
+            "objects": 12,
+            "total_pairs": 66,
+            "bound_excluded": 0,
+            "measured_match": 57,
+            "measured_nonmatch": 9,
+            "unknown": 0,
+            "deferred": 0,
+            "catalog_scope_confirmed": true
+          }
+        }
+      ],
+      "unused_attempts": []
+    },
+    "G508_cold": {
+      "statistics": {
+        "candidate": {
+          "initialize": {
+            "base_ms": 946.29515,
+            "arm_ms": 963.45355,
+            "saved_ms": -11.11285,
+            "saved_pct": -1.1541321418744421,
+            "faster": 1,
+            "windows": 6
+          },
+          "nearest_first": {
+            "base_ms": 2820.3559,
+            "arm_ms": 2251.94875,
+            "saved_ms": 542.1051,
+            "saved_pct": 19.425580305810442,
+            "faster": 6,
+            "windows": 6
+          },
+          "launch_to_receipt": {
+            "base_ms": 3774.5162,
+            "arm_ms": 3224.3372,
+            "saved_ms": 553.4177999999999,
+            "saved_pct": 14.626613821191542,
+            "faster": 6,
+            "windows": 6
+          },
+          "close": {
+            "base_ms": 151.578,
+            "arm_ms": 142.70265,
+            "saved_ms": 6.4912,
+            "saved_pct": 4.2457320963850576,
+            "faster": 4,
+            "windows": 6
+          },
+          "launch_to_close": {
+            "base_ms": 3921.08345,
+            "arm_ms": 3363.7226,
+            "saved_ms": 567.27225,
+            "saved_pct": 14.330492228778851,
+            "faster": 6,
+            "windows": 6
+          }
+        }
+      },
+      "rows": [
+        {
+          "window": 1,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 880485000,
+              "nearest_first": 2692795800,
+              "launch_to_receipt": 3580838700,
+              "close": 140101200,
+              "launch_to_close": 3721065600
+            },
+            "candidate": {
+              "initialize": 999866500,
+              "nearest_first": 2231606000,
+              "launch_to_receipt": 3239042800,
+              "close": 147068300,
+              "launch_to_close": 3386238800
+            }
+          },
+          "result_sha256": "0c69d7208fc69bdc81a2b791f734d448751f95d201360897a3dffe0b6c535a5c",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 2692051600,
+                "host.capture": 102330700,
+                "observation.surface_nearest": 2588855400,
+                "scene.validate": 4294800,
+                "scene.hash": 1382700,
+                "mcp.content_encode": 53800,
+                "mcp.wire_encode": 90100,
+                "mcp.stdio_write": 17500
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2230876500,
+                "host.capture": 96804300,
+                "observation.surface_nearest": 2133104800,
+                "scene.validate": 4731800,
+                "scene.hash": 1670200,
+                "mcp.content_encode": 57800,
+                "mcp.wire_encode": 90500,
+                "mcp.stdio_write": 18500
+              }
+            }
+          }
+        },
+        {
+          "window": 2,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 963199700,
+              "nearest_first": 2238005200,
+              "launch_to_receipt": 3209631600,
+              "close": 125651900,
+              "launch_to_close": 3335385400
+            },
+            "base": {
+              "initialize": 960603300,
+              "nearest_first": 2852622400,
+              "launch_to_receipt": 3823621900,
+              "close": 183545500,
+              "launch_to_close": 4007267700
+            }
+          },
+          "result_sha256": "79df27ad73739d1fc87db9608b0c46748040aba85676102f9f4999dddd92e99d",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2237260800,
+                "host.capture": 109963300,
+                "observation.surface_nearest": 2126413800,
+                "scene.validate": 4227200,
+                "scene.hash": 1401100,
+                "mcp.content_encode": 50100,
+                "mcp.wire_encode": 89400,
+                "mcp.stdio_write": 17700
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2851709100,
+                "host.capture": 94031200,
+                "observation.surface_nearest": 2756537600,
+                "scene.validate": 4940300,
+                "scene.hash": 2116100,
+                "mcp.content_encode": 79600,
+                "mcp.wire_encode": 165300,
+                "mcp.stdio_write": 27700
+              }
+            }
+          }
+        },
+        {
+          "window": 3,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 963176300,
+              "nearest_first": 2892421300,
+              "launch_to_receipt": 3863749400,
+              "close": 153768900,
+              "launch_to_close": 4017619400
+            },
+            "candidate": {
+              "initialize": 982805600,
+              "nearest_first": 2310438500,
+              "launch_to_receipt": 3304561500,
+              "close": 141822300,
+              "launch_to_close": 3446539200
+            }
+          },
+          "result_sha256": "8189230f7bdac30c2932ad5a7d72a00a41786b39ce6cb4500ae3fa8ad03be9b8",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 2891317000,
+                "host.capture": 115754700,
+                "observation.surface_nearest": 2774039400,
+                "scene.validate": 4519400,
+                "scene.hash": 1393100,
+                "mcp.content_encode": 111800,
+                "mcp.wire_encode": 148700,
+                "mcp.stdio_write": 73300
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2309652000,
+                "host.capture": 114151500,
+                "observation.surface_nearest": 2194545900,
+                "scene.validate": 4340500,
+                "scene.hash": 1431700,
+                "mcp.content_encode": 51200,
+                "mcp.wire_encode": 95400,
+                "mcp.stdio_write": 17600
+              }
+            }
+          }
+        },
+        {
+          "window": 4,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 963707400,
+              "nearest_first": 2346363000,
+              "launch_to_receipt": 3318414100,
+              "close": 160761700,
+              "launch_to_close": 3479306800
+            },
+            "base": {
+              "initialize": 940723500,
+              "nearest_first": 2838846900,
+              "launch_to_receipt": 3787138600,
+              "close": 149387100,
+              "launch_to_close": 3936762700
+            }
+          },
+          "result_sha256": "b35ba5d94c1bcc613a47c8582f2a4cbd71f33c0613bf6e95260b362d79bc29e9",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2345475600,
+                "host.capture": 105411800,
+                "observation.surface_nearest": 2238870200,
+                "scene.validate": 4299700,
+                "scene.hash": 1385900,
+                "mcp.content_encode": 70100,
+                "mcp.wire_encode": 154100,
+                "mcp.stdio_write": 24900
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2838150000,
+                "host.capture": 89370900,
+                "observation.surface_nearest": 2747823500,
+                "scene.validate": 4347100,
+                "scene.hash": 1401700,
+                "mcp.content_encode": 53000,
+                "mcp.wire_encode": 88700,
+                "mcp.stdio_write": 18500
+              }
+            }
+          }
+        },
+        {
+          "window": 5,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "initialize": 917280200,
+              "nearest_first": 2779824400,
+              "launch_to_receipt": 3705191000,
+              "close": 165740400,
+              "launch_to_close": 3871036000
+            },
+            "candidate": {
+              "initialize": 917307000,
+              "nearest_first": 2231586800,
+              "launch_to_receipt": 3157543300,
+              "close": 143032700,
+              "launch_to_close": 3300689300
+            }
+          },
+          "result_sha256": "12cf48b433c14245c5d3d70d213039d3f4b232351abd291ad72346ad40cd25cb",
+          "spans_ns": {
+            "base": {
+              "nearest_first": {
+                "service.observe": 2778964400,
+                "host.capture": 103249500,
+                "observation.surface_nearest": 2674519600,
+                "scene.validate": 5178700,
+                "scene.hash": 1415000,
+                "mcp.content_encode": 63200,
+                "mcp.wire_encode": 148700,
+                "mcp.stdio_write": 23900
+              }
+            },
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2230808300,
+                "host.capture": 101871800,
+                "observation.surface_nearest": 2127676300,
+                "scene.validate": 7229400,
+                "scene.hash": 2064100,
+                "mcp.content_encode": 57700,
+                "mcp.wire_encode": 94300,
+                "mcp.stdio_write": 26300
+              }
+            }
+          }
+        },
+        {
+          "window": 6,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "initialize": 925029400,
+              "nearest_first": 2265892300,
+              "launch_to_receipt": 3198730800,
+              "close": 142372600,
+              "launch_to_close": 3341206400
+            },
+            "base": {
+              "initialize": 951866800,
+              "nearest_first": 2801864900,
+              "launch_to_receipt": 3761893800,
+              "close": 143408400,
+              "launch_to_close": 3905404200
+            }
+          },
+          "result_sha256": "9f65d375db2cd3a842fa362da853db107b724c80e6b9f3483d0b764207a2af09",
+          "spans_ns": {
+            "candidate": {
+              "nearest_first": {
+                "service.observe": 2265164200,
+                "host.capture": 116157800,
+                "observation.surface_nearest": 2148063600,
+                "scene.validate": 4187300,
+                "scene.hash": 1364100,
+                "mcp.content_encode": 51500,
+                "mcp.wire_encode": 89500,
+                "mcp.stdio_write": 19000
+              }
+            },
+            "base": {
+              "nearest_first": {
+                "service.observe": 2801127700,
+                "host.capture": 97025000,
+                "observation.surface_nearest": 2703081600,
+                "scene.validate": 4543800,
+                "scene.hash": 1413000,
+                "mcp.content_encode": 56300,
+                "mcp.wire_encode": 94000,
+                "mcp.stdio_write": 17500
+              }
+            }
+          }
+        }
+      ],
+      "coverage": [
+        {
+          "nearest_first": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 11,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          }
+        }
+      ],
+      "unused_attempts": []
+    },
+    "G508_edited": {
+      "statistics": {
+        "candidate": {
+          "before": {
+            "base_ms": 2756.72445,
+            "arm_ms": 2298.68105,
+            "saved_ms": 467.05445000000003,
+            "saved_pct": 16.960262291780808,
+            "faster": 4,
+            "windows": 4
+          },
+          "after_first": {
+            "base_ms": 2924.7763,
+            "arm_ms": 2154.01495,
+            "saved_ms": 690.7695000000001,
+            "saved_pct": 24.290865160096555,
+            "faster": 4,
+            "windows": 4
+          },
+          "after_repeat": {
+            "base_ms": 28.3186,
+            "arm_ms": 27.9063,
+            "saved_ms": -2.4335,
+            "saved_pct": -9.676006503081858,
+            "faster": 1,
+            "windows": 4
+          }
+        }
+      },
+      "rows": [
+        {
+          "window": 1,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "before": 2779125300,
+              "after_first": 2942164600,
+              "after_repeat": 32817800
+            },
+            "candidate": {
+              "before": 2368972300,
+              "after_first": 2235139000,
+              "after_repeat": 26262300
+            }
+          },
+          "result_sha256": "68547922e3b056d62b6c841b200283f5d37c102d07d3b4dfa6710532ebf38d01",
+          "spans_ns": {
+            "base": {
+              "before": {
+                "service.observe": 2778157600,
+                "host.capture": 97598000,
+                "observation.surface_nearest": 2679402500,
+                "scene.validate": 4711000,
+                "scene.hash": 1376600,
+                "mcp.content_encode": 75600,
+                "mcp.wire_encode": 159300,
+                "mcp.stdio_write": 25400
+              },
+              "after_first": {
+                "service.observe": 2941438100,
+                "host.capture": 54391800,
+                "observation.surface_nearest": 2885690500,
+                "scene.validate": 6369400,
+                "scene.hash": 1888300,
+                "mcp.content_encode": 52400,
+                "mcp.wire_encode": 90600,
+                "mcp.stdio_write": 18000
+              },
+              "after_repeat": {
+                "service.observe": 31645800,
+                "host.capture": 30917700,
+                "observation.surface_nearest": 47400,
+                "mcp.content_encode": 56900,
+                "mcp.wire_encode": 158800,
+                "mcp.stdio_write": 34800
+              }
+            },
+            "candidate": {
+              "before": {
+                "service.observe": 2368046300,
+                "host.capture": 96627300,
+                "observation.surface_nearest": 2270437500,
+                "scene.validate": 4881800,
+                "scene.hash": 1518800,
+                "mcp.content_encode": 58600,
+                "mcp.wire_encode": 90900,
+                "mcp.stdio_write": 19700
+              },
+              "after_first": {
+                "service.observe": 2234210600,
+                "host.capture": 38113400,
+                "observation.surface_nearest": 2194552300,
+                "scene.validate": 6230300,
+                "scene.hash": 1821100,
+                "mcp.content_encode": 70900,
+                "mcp.wire_encode": 149700,
+                "mcp.stdio_write": 23500
+              },
+              "after_repeat": {
+                "service.observe": 25469300,
+                "host.capture": 24723600,
+                "observation.surface_nearest": 48800,
+                "mcp.content_encode": 40400,
+                "mcp.wire_encode": 88700,
+                "mcp.stdio_write": 17700
+              }
+            }
+          },
+          "audits": {
+            "base": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            },
+            "candidate": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            }
+          },
+          "display_hide_render": []
+        },
+        {
+          "window": 2,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "before": 2210367700,
+              "after_first": 2064739400,
+              "after_repeat": 27811600
+            },
+            "base": {
+              "before": 2734323600,
+              "after_first": 2907388000,
+              "after_repeat": 24576600
+            }
+          },
+          "result_sha256": "bb7134adb812e80647a4266d3bff41a70c639cae759b706e8d58a268b88f67a6",
+          "spans_ns": {
+            "candidate": {
+              "before": {
+                "service.observe": 2209558300,
+                "host.capture": 98439300,
+                "observation.surface_nearest": 2110315700,
+                "scene.validate": 4246900,
+                "scene.hash": 1391800,
+                "mcp.content_encode": 54500,
+                "mcp.wire_encode": 88200,
+                "mcp.stdio_write": 18100
+              },
+              "after_first": {
+                "service.observe": 2063869500,
+                "host.capture": 35036700,
+                "observation.surface_nearest": 2027359300,
+                "scene.validate": 4558700,
+                "scene.hash": 1392800,
+                "mcp.content_encode": 56300,
+                "mcp.wire_encode": 89900,
+                "mcp.stdio_write": 18300
+              },
+              "after_repeat": {
+                "service.observe": 26765700,
+                "host.capture": 26083700,
+                "observation.surface_nearest": 50700,
+                "mcp.content_encode": 41400,
+                "mcp.wire_encode": 90100,
+                "mcp.stdio_write": 17500
+              }
+            },
+            "base": {
+              "before": {
+                "service.observe": 2733133200,
+                "host.capture": 81621000,
+                "observation.surface_nearest": 2650473700,
+                "scene.validate": 4164500,
+                "scene.hash": 1348600,
+                "mcp.content_encode": 69500,
+                "mcp.wire_encode": 158200,
+                "mcp.stdio_write": 23600
+              },
+              "after_first": {
+                "service.observe": 2906623600,
+                "host.capture": 37213700,
+                "observation.surface_nearest": 2868122900,
+                "scene.validate": 4574500,
+                "scene.hash": 1536900,
+                "mcp.content_encode": 55200,
+                "mcp.wire_encode": 90900,
+                "mcp.stdio_write": 18400
+              },
+              "after_repeat": {
+                "service.observe": 23776700,
+                "host.capture": 23044800,
+                "observation.surface_nearest": 43700,
+                "mcp.content_encode": 42100,
+                "mcp.wire_encode": 88200,
+                "mcp.stdio_write": 17100
+              }
+            }
+          },
+          "audits": {
+            "candidate": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            },
+            "base": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            }
+          },
+          "display_hide_render": []
+        },
+        {
+          "window": 3,
+          "order": [
+            "base",
+            "candidate"
+          ],
+          "times_ns": {
+            "base": {
+              "before": 2602606900,
+              "after_first": 3125706100,
+              "after_repeat": 30268200
+            },
+            "candidate": {
+              "before": 2244475400,
+              "after_first": 2712046900,
+              "after_repeat": 47130400
+            }
+          },
+          "result_sha256": "9f58b94fc2f4685d2c76985aa73568fc20522fde9864ca210bb111de37b60006",
+          "spans_ns": {
+            "base": {
+              "before": {
+                "service.observe": 2601800500,
+                "host.capture": 88969300,
+                "observation.surface_nearest": 2511866300,
+                "scene.validate": 4150500,
+                "scene.hash": 1353300,
+                "mcp.content_encode": 59600,
+                "mcp.wire_encode": 90000,
+                "mcp.stdio_write": 19800
+              },
+              "after_first": {
+                "service.observe": 3124839000,
+                "host.capture": 53514100,
+                "observation.surface_nearest": 3070003400,
+                "scene.validate": 6845800,
+                "scene.hash": 1878900,
+                "mcp.content_encode": 51700,
+                "mcp.wire_encode": 100000,
+                "mcp.stdio_write": 17400
+              },
+              "after_repeat": {
+                "service.observe": 29238600,
+                "host.capture": 28480700,
+                "observation.surface_nearest": 45800,
+                "mcp.content_encode": 59600,
+                "mcp.wire_encode": 104100,
+                "mcp.stdio_write": 22100
+              }
+            },
+            "candidate": {
+              "before": {
+                "service.observe": 2243567000,
+                "host.capture": 85056100,
+                "observation.surface_nearest": 2157654600,
+                "scene.validate": 4230700,
+                "scene.hash": 1415600,
+                "mcp.content_encode": 53900,
+                "mcp.wire_encode": 104400,
+                "mcp.stdio_write": 18200
+              },
+              "after_first": {
+                "service.observe": 2711243500,
+                "host.capture": 35846500,
+                "observation.surface_nearest": 2674266400,
+                "scene.validate": 4372300,
+                "scene.hash": 1409400,
+                "mcp.content_encode": 54200,
+                "mcp.wire_encode": 98900,
+                "mcp.stdio_write": 18700
+              },
+              "after_repeat": {
+                "service.observe": 46302700,
+                "host.capture": 45556500,
+                "observation.surface_nearest": 47800,
+                "mcp.content_encode": 42600,
+                "mcp.wire_encode": 89000,
+                "mcp.stdio_write": 19600
+              }
+            }
+          },
+          "audits": {
+            "base": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            },
+            "candidate": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            }
+          },
+          "display_hide_render": []
+        },
+        {
+          "window": 4,
+          "order": [
+            "candidate",
+            "base"
+          ],
+          "times_ns": {
+            "candidate": {
+              "before": 2352886700,
+              "after_first": 2072890900,
+              "after_repeat": 28001000
+            },
+            "base": {
+              "before": 3080319600,
+              "after_first": 2747404300,
+              "after_repeat": 26369000
+            }
+          },
+          "result_sha256": "92dc5a7bb1b16af3a160447aa94146a4846c87d7ea307ed2b2e538274a4731db",
+          "spans_ns": {
+            "candidate": {
+              "before": {
+                "service.observe": 2351676800,
+                "host.capture": 95374100,
+                "observation.surface_nearest": 2254578100,
+                "scene.validate": 4674100,
+                "scene.hash": 1373200,
+                "mcp.content_encode": 127900,
+                "mcp.wire_encode": 167900,
+                "mcp.stdio_write": 23800
+              },
+              "after_first": {
+                "service.observe": 2072086400,
+                "host.capture": 37592400,
+                "observation.surface_nearest": 2033297100,
+                "scene.validate": 4189400,
+                "scene.hash": 1375200,
+                "mcp.content_encode": 60300,
+                "mcp.wire_encode": 89200,
+                "mcp.stdio_write": 34700
+              },
+              "after_repeat": {
+                "service.observe": 27069600,
+                "host.capture": 26359100,
+                "observation.surface_nearest": 46400,
+                "mcp.content_encode": 43000,
+                "mcp.wire_encode": 90000,
+                "mcp.stdio_write": 17300
+              }
+            },
+            "base": {
+              "before": {
+                "service.observe": 3079300800,
+                "host.capture": 104404600,
+                "observation.surface_nearest": 2974061600,
+                "scene.validate": 6214900,
+                "scene.hash": 1842500,
+                "mcp.content_encode": 64600,
+                "mcp.wire_encode": 93700,
+                "mcp.stdio_write": 20900
+              },
+              "after_first": {
+                "service.observe": 2746645200,
+                "host.capture": 35673200,
+                "observation.surface_nearest": 2709758300,
+                "scene.validate": 4175700,
+                "scene.hash": 1363900,
+                "mcp.content_encode": 51100,
+                "mcp.wire_encode": 90100,
+                "mcp.stdio_write": 21900
+              },
+              "after_repeat": {
+                "service.observe": 25467600,
+                "host.capture": 24481900,
+                "observation.surface_nearest": 55300,
+                "mcp.content_encode": 60700,
+                "mcp.wire_encode": 145300,
+                "mcp.stdio_write": 23800
+              }
+            }
+          },
+          "audits": {
+            "candidate": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            },
+            "base": {
+              "cache_hits": [
+                false,
+                false,
+                true
+              ],
+              "kernel_calls": [
+                11,
+                11,
+                0
+              ]
+            }
+          },
+          "display_hide_render": []
+        }
+      ],
+      "coverage": [
+        {
+          "before": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 11,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          },
+          "after_first": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 11,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          },
+          "after_repeat": {
+            "targets_excluding_focal": 11,
+            "distance_valid": 11,
+            "strictly_excluded": 0,
+            "unresolved": 0
+          }
+        }
+      ],
+      "unused_attempts": []
+    }
+  },
+  "receipts": 132,
+  "raw": {
+    "root": "D:\\HumanEye\\runs\\M3-BVH-CONTACT-054",
+    "files": 1188,
+    "index": "PLAN_FIELD_INDEX.json",
+    "field_index_sha256": "9d45b68187c8b8c9ca1e75b6a4b09a0f9eb959984f6b22c5017e59c34fd46a95",
+    "plan_sha256": "2a26b0640dd44310c0a88a598446eed69f695951b1d86d43b881870975ed3708",
+    "unit.log": "083896e5e640ab93bc575fe0381537598ec5466aa54bf84472504cb21ec2cfd6",
+    "base-parity.json": "953c2ecff9579e96bd63dd4f73e5f82a736f6c3e679631dd77e50a81882cd096",
+    "candidate-parity.json": "f9099a4ef6a348e0cfc7124b5345c03b86c2052357e6c5a387fd445ce6b2fa80"
+  },
+  "parity": {
+    "pairs": {
+      "original/G508/blender:062df577dcad016bc47d3e4751883d679b4e30e6cbf9b94d4cf53f8bc2e77d25": {
+        "result": "cf4576c5f5950e5bee35202d3b2f99e7beaf1d6c3c560e94209331f230fa0125",
+        "order": "74e622eb30aed3aafa06765cab37bbd9b5dd43a10e1fbb9b5f0b4530ef8fa3c7",
+        "count": 77178
+      },
+      "original/G508/blender:1a2fba0f7cfd069e18289480aa8896455a9284f848304672d73691ac82f689b2": {
+        "result": "e81c03092e9ae9df41ed0e1b1f04670bc5f5c6f87e00ad30c3ef552aa1124c04",
+        "order": "c44b174749d7d2f96f8b83be06f7159de27184f800e8f2c345f0c6c228dd5f7b",
+        "count": 91438
+      },
+      "original/G508/blender:1ac8b04172cc38be7d08fe6603d882484eb5c09a769d621f0b45cb6c168e5847": {
+        "result": "708e268ad55ee1eebb1dcdeb7b6e051a0f36f49bf79b7f0ba70288d538bc9f51",
+        "order": "624b95c8a58c2606d3e997587495e42319ca913d7766dbac089af16aaf421022",
+        "count": 114237
+      },
+      "original/G508/blender:1c2752f8185d38e88855c532967fc0309620ea0744c6d72a5dd1c462462dd116": {
+        "result": "dcc17ad89eb3fae2692d94d504b6ca6739609deccf27aac8a83cf8b845b055c6",
+        "order": "93c273b32418f4ab6e55701a5ba5ca463483cdcd3d6cd8546cee88e8d39597c8",
+        "count": 79968
+      },
+      "original/G508/blender:323b5565fcb5014a11333bca5ce3d9f10f7582ab3fe12ad54a3226cf8862f275": {
+        "result": "cb36a8c335c8f2cbff6440b16bf8bf5b3c5e6580734fa36c1afa40a256fd4039",
+        "order": "1c2cfb19788a23c3f2f9dd096e1e9ccf55a14c9e8620a86c9a3df3f9adef46c3",
+        "count": 446118
+      },
+      "original/G508/blender:39ba376bdb5b998aa9242517d6f483c15123406cf2b72ee6a450348b98ecbf64": {
+        "result": "66e1e0d3cfc8b491df23ae2734499ca0f497e594152b11e607fa6f5ed9b3e8ff",
+        "order": "a580b5a0538eb7abc483cbdb051e1e7facc893f448e5d03d06c35773b13a7ece",
+        "count": 234728
+      },
+      "original/G508/blender:3fe5ff4061be6fb0553a8890be6749d167e696bbdafd700dee8abeb66c1f259d": {
+        "result": "ba45d36eb6c5549e64633dd1eacc700d9976119b8881fe1d3acdf3609b1afcc1",
+        "order": "f0d8874e433a4bf31c82dfcabba6892bd0383c7dee6fb2677db600d8008c9346",
+        "count": 237125
+      },
+      "original/G508/blender:6638d582061c3b878dc89babd06501d2ef905b193947ae5c67c0bc6493abb81b": {
+        "result": "8b1b85410201e980e2fec5bb4425eba7853b38cde6cc20ab6125f487b3a51651",
+        "order": "c63c1a28aeb686ae0b83e1613b5b54b023441cf197e0353f3209826d81083b7f",
+        "count": 231138
+      },
+      "original/G508/blender:8ca1d4d1c6510ece99894edd44be6b0c0ebfca4d632b9deee9e1a40b563cc6f7": {
+        "result": "d199795f5c748a6f8ddd767dee7f77f1489814e14bb7962604e96fc675fdda78",
+        "order": "bdca0a02e7be7dc61c85110d036be157d564281f9642672cce08c79a5c67c19c",
+        "count": 82856
+      },
+      "original/G508/blender:8e297ca94c14f9abd84ccb805091f51eef51a1ab6543bc886c043f559d348c82": {
+        "result": "aa4cfd0f5502a20c0586ea3cc351ec9d930eaf6dba7cbd395d5fb34471c3411d",
+        "order": "a5f0427e580f3ef7f3d22be546796cb94a7c619625a99b7b845c2b9e6cd6fa5a",
+        "count": 80266
+      },
+      "original/G508/blender:ef093597d92c7b83c6664fde724743f66971b6b6e7461ff4ab5b596f357655fd": {
+        "result": "a1b28f116d20a6e8fe893a1e0b9c55eb06443c08e365c2cbb9dd5ba34974a494",
+        "order": "ee7830ac9c238683c440487026c0ca045c792b72dfbcb7f7ad236317fbdc6fc8",
+        "count": 192671
+      },
+      "original/Assembly/blender:cd740e814ca9f7f969c5b9107715eb8f14ba081554815808917b700824a4f056": {
+        "result": "54fbbe1295fa972b7e1e567b8fd313ca5613265ae067167eb61d9029b99405fe",
+        "order": "839b5ec71e7d35fe9a140d45a660a7c81cffd137f34f77b5f55b0dc92e317413",
+        "count": 5306
+      },
+      "edited/G508/blender:062df577dcad016bc47d3e4751883d679b4e30e6cbf9b94d4cf53f8bc2e77d25": {
+        "result": "ea97536c17f10777beb53bfcc8d465ea8f708190bc9ea58de1a1305e14da8f46",
+        "order": "ddadf59cbb2a5899c278e115e14249f1ff44db66032e84cdc0d5845b2c3cabc0",
+        "count": 77482
+      },
+      "edited/G508/blender:1a2fba0f7cfd069e18289480aa8896455a9284f848304672d73691ac82f689b2": {
+        "result": "f401b84a81f4c32878d55bed97d895d9ba550760e9432924d97f17549ad7c55d",
+        "order": "f73dfe04c4f5bc8b21e8c10058acc881d905ca52e5b35cf37d82afe3294a2c0d",
+        "count": 91394
+      },
+      "edited/G508/blender:1ac8b04172cc38be7d08fe6603d882484eb5c09a769d621f0b45cb6c168e5847": {
+        "result": "44d0f1956fc351404c82876a28124d39162cdfcbb5dfbbb8e2dc5e6017d69d69",
+        "order": "50ea2d83e7f8c5b5a53f80bb2f25245749eb0511fb3784dadbf930643942503e",
+        "count": 113917
+      },
+      "edited/G508/blender:1c2752f8185d38e88855c532967fc0309620ea0744c6d72a5dd1c462462dd116": {
+        "result": "40bd964910b0a4e9417d0f79c99d75e6b2cbbbf199df37d83eca4db56bebfcd8",
+        "order": "ef199ef9a00769304aad1f0202af22fd1b1cb49aa621746a4a200909458570c6",
+        "count": 79354
+      },
+      "edited/G508/blender:323b5565fcb5014a11333bca5ce3d9f10f7582ab3fe12ad54a3226cf8862f275": {
+        "result": "10065afe86ab63834c7a29df24e96db344e2adfbafb533b3eaeff8658ea17487",
+        "order": "fad57053dfaafe5ef6ee18d033ce977ff0afe7610949a9edde01c73a309e19c5",
+        "count": 448186
+      },
+      "edited/G508/blender:39ba376bdb5b998aa9242517d6f483c15123406cf2b72ee6a450348b98ecbf64": {
+        "result": "7d1af4af9da43749b2f9c4593bd8f64417980a8b2fd260c502a0f2946e6aa557",
+        "order": "0009ae164961d403c52dd553fa7c87520e1606f42ae33b3a1d1eae40fef4bb29",
+        "count": 233235
+      },
+      "edited/G508/blender:3fe5ff4061be6fb0553a8890be6749d167e696bbdafd700dee8abeb66c1f259d": {
+        "result": "12f7886a32a0e054e73afca56f3b93a32ce46ee0b3b812aae29a182a24c4335f",
+        "order": "7754c95c2deca0423b44e8e6d1150470c99a290a2b371c7c3e1fdbd16c56f295",
+        "count": 235750
+      },
+      "edited/G508/blender:6638d582061c3b878dc89babd06501d2ef905b193947ae5c67c0bc6493abb81b": {
+        "result": "018d2b21fc63c15e6554ace9b16806673e83545b3716bcbe461469d3c180dd32",
+        "order": "2ce75aed741d0255db060c8fc9cd1d841e901f47f6cc2f54381047788022c031",
+        "count": 230383
+      },
+      "edited/G508/blender:8ca1d4d1c6510ece99894edd44be6b0c0ebfca4d632b9deee9e1a40b563cc6f7": {
+        "result": "b0eb45dec534f3559b88b5b9690a9d879b0d0633d2e79d99bacb963609c5a393",
+        "order": "46a83d0d482c3c6efa342069c969936697defd91dbf96a7afd07ca8b8b8519f0",
+        "count": 82523
+      },
+      "edited/G508/blender:8e297ca94c14f9abd84ccb805091f51eef51a1ab6543bc886c043f559d348c82": {
+        "result": "286a302e9bed6be5dc4babf08d6824618dbc95021dd3a64e51c5b4b32b3b2e00",
+        "order": "b1277487eae4142e898dc2c54c496dd97ca6664791c37a6907dc8643bb35e251",
+        "count": 79810
+      },
+      "edited/G508/blender:ef093597d92c7b83c6664fde724743f66971b6b6e7461ff4ab5b596f357655fd": {
+        "result": "d0a5fc5b8a4609253c02c9a633777a32a1ba00abdd9b215f1601407d861e11e2",
+        "order": "4cce7d4d5d728445ca67955f78b472dd20f7b38cd5caf89e69911609507df8e0",
+        "count": 191997
+      },
+      "edited/Assembly/blender:48658f6bbf94a66cf41e9339f71188e136437a30616b051687c896fd6a25c853": {
+        "result": "0fe590b676adbbb5f0f3c7ca8a8224e6286b11d7391b8f31ee2236557f1e9555",
+        "order": "9ac2ee55a5fc69c74352e263831da1ce790106138ca4ddae6281b3fda4dd90c6",
+        "count": 19260
+      },
+      "edited/Assembly/blender:7f990ea54e2e932c3088e195733a91bc63567b42595a22fad034a39c0a4e5b22": {
+        "result": "f5389a353dd452728bf6779c46622a7553d5836f012735e5cb533294c3afdae4",
+        "order": "e80d7cf5f6f128e1b163743714dea4a5ef6b71d1881925edcc6b96d4a9639220",
+        "count": 18397
+      },
+      "edited/Assembly/blender:cd740e814ca9f7f969c5b9107715eb8f14ba081554815808917b700824a4f056": {
+        "result": "d1663835adae6d68b3b424b040f50c319c082fd700160b5226ca6cced1d181eb",
+        "order": "31c47956f8ef9ead43b11b806fd20a2e86e112acef3f3a02882cc4f60239cc15",
+        "count": 5053
+      }
+    },
+    "historical": {
+      "zero489": {
+        "result": "4bcca1837024ddfa3f21ba33d46e86273c08a25c38887432c5fede3c7476389e",
+        "order": "c71c7290578fb60bf60cf410af21934991a3610dea64d02b56ed064664a28dbf",
+        "count": 988298
+      },
+      "first_yield": {
+        "result": "25ac4454a6647c48e750e44588cdbdf5c536086343f9bb96cad27cdf0e635d96",
+        "order": "3a79da908a3b95bdb042a3862ae545e39a32950e2922b40e542a9788bc34c81e",
+        "count": 978303
+      },
+      "pair129": {
+        "result": "16344cc4a782df29e542a31580ded371e6c5b988921a575dd4d0deb55c0f24d1",
+        "order": "e75323cfbad7ac53bd3b9b742dfa2f44684a94a43fc6ed293f797d76ee28d7cd",
+        "count": 682159
+      }
+    },
+    "cancelled": {
+      "zero489": [
+        {
+          "count": 401,
+          "stage": "surface_proximity_validated_faces",
+          "order": "517d8164c173d52e9cdc3742d8a3bbb7a62845b7a3d78b7577969a3cf9964050"
+        },
+        {
+          "count": 40000,
+          "stage": "surface_proximity_point_edge_tests",
+          "order": "64ad0cea095990d08157a128cb733630207d1c9f2ebb4d0799c3b0f3aed81d2a"
+        }
+      ],
+      "first_yield": [
+        {
+          "count": 401,
+          "stage": "surface_proximity_validated_faces",
+          "order": "517d8164c173d52e9cdc3742d8a3bbb7a62845b7a3d78b7577969a3cf9964050"
+        },
+        {
+          "count": 40000,
+          "stage": "surface_proximity_point_face_tests",
+          "order": "a4ae5653bdbbc88578cdac2fb8e28acaa9131110ed1b22e6026c7324187a34b3"
+        }
+      ],
+      "pair129": [
+        {
+          "count": 401,
+          "stage": "surface_proximity_referenced_vertices",
+          "order": "f3d9a32a0e8348d3b0bb875bc552e4baf4c12d3379161e2ec463e1a3537b64f8"
+        },
+        {
+          "count": 40000,
+          "stage": "surface_proximity_point_edge_tests",
+          "order": "15779611d901f4d60bb86ca580aab197d00a8c8b2dfb237d145caeaf3bdc2938"
+        }
+      ]
+    },
+    "wide": {
+      "result": "d002e32f308be8a087f4f3317b5d512177aea288d12ca9478f9a78bf12960a10",
+      "order": "4192531b9ed0aaa52c0725aba81e22168a6d13474a3c4d573db49320965ada78",
+      "count": 680285
+    }
+  }
+}

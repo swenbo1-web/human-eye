@@ -129,7 +129,23 @@ def _plane_distances(points, origin, normal, budget):
     return tuple(_dot(normal, _sub(point, origin)) for point in points)
 
 
-def _intersection(a, b, normal_a, normal_b, budget, *, plane_distances=None):
+def _crossing_axis_interval(triangle, distances, axis):
+    """Ordered rational endpoints for a strict crossing with three nonzero signs."""
+    if (distances[0] > 0) == (distances[1] > 0):
+        single, first, second = 2, 0, 1
+    elif (distances[0] > 0) == (distances[2] > 0):
+        single, first, second = 1, 0, 2
+    else:
+        single, first, second = 0, 1, 2
+    origin = triangle[single][axis]
+    weight = abs(distances[single])
+    w1, w2 = abs(distances[first]), abs(distances[second])
+    a = (w1 * origin + weight * triangle[first][axis], w1 + weight)
+    b = (w2 * origin + weight * triangle[second][axis], w2 + weight)
+    return (a, b) if a[0] * b[1] <= b[0] * a[1] else (b, a)
+
+
+def _intersection(a, b, normal_a, normal_b, budget, *, plane_distances=None, bounded_slices=False):
     # Same bidirectional slices and common-line interval as the existing kernel.
     da, db = (None, None) if plane_distances is None else plane_distances
     if da is None:
@@ -142,10 +158,17 @@ def _intersection(a, b, normal_a, normal_b, budget, *, plane_distances=None):
     axis = _cross(normal_a, normal_b)
     if not any(axis):
         return _clip_coplanar(a, b, normal_a, budget) if all(value == 0 for value in da) else []
+    k = max(range(3), key=lambda index: abs(axis[index]))
+    if bounded_slices and 0 not in da and 0 not in db:
+        # The root coordinate bound keeps both positive-denominator cross
+        # products below 2**3514. Equality must retain the canonical 3-D witness.
+        alo, ahi = _crossing_axis_interval(a, db, k)
+        blo, bhi = _crossing_axis_interval(b, da, k)
+        if ahi[0] * blo[1] < blo[0] * ahi[1] or bhi[0] * alo[1] < alo[0] * bhi[1]:
+            return []
     pa, pb = _plane_slice(a, db), _plane_slice(b, da)
     if not pa or not pb:
         return []
-    k = max(range(3), key=lambda index: abs(axis[index]))
     pa.sort(key=lambda point: point[k])
     pb.sort(key=lambda point: point[k])
     left = max(pa[0], pb[0], key=lambda point: point[k])
@@ -387,12 +410,12 @@ def _triangle_plane_bounds(left, right, best, budget):
     return _plane_exceeds_best(db, right[2], best), (da, db)
 
 
-def _nearest_pair(left, right, best, budget, plane_distances=None, *, feature_tests=None):
+def _nearest_pair(left, right, best, budget, plane_distances=None, *, feature_tests=None, bounded_slices=False):
     budget.narrow_pair()
     budget.tick('intersection_tests')
     if left[2] and right[2]:
         contact = _intersection(left[0], right[0], left[1], right[1], budget,
-                                plane_distances=plane_distances)
+                                plane_distances=plane_distances, bounded_slices=bounded_slices)
         if contact:
             return 0, 1, ('contact', contact[0])
     elif left[2] or right[2]:
@@ -770,11 +793,13 @@ class _ProjectionCredit:
 def _nearest_tree(prepared, roots, budget, witness_pair=None, *, feature_tests=None):
     box_bound = _aabb_exceeds_best
     plane_bound = _triangle_plane_bounds
+    bounded_slices = False
     if feature_tests is not None:
         from . import surface_proximity as kernels
         # The root bounds cover all referenced coordinates in this common
         # integer frame. Keep a checked path even for custom leaf callables.
         if kernels._roots_fit_fast(roots):
+            bounded_slices = True
             box_bound = partial(kernels._aabb_exceeds_best, fast_ints=True)
             plane_bound = partial(kernels._triangle_plane_bounds, fast_ints=True)
     largest_span = max(max(a, b)-min(c, d) for a,b,c,d in
@@ -834,7 +859,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, feature_tests=N
                             continue
                     pair = (i,j)
                     candidate = _nearest_pair(a,b,None if best_pair is None or pair < best_pair else best,
-                                              budget,planes,feature_tests=feature_tests)
+                                              budget,planes,feature_tests=feature_tests,bounded_slices=bounded_slices)
                     completed_exact += 1
                     budget.counts['witness_projection_completed_exact'] = completed_exact
                     if best is None:
