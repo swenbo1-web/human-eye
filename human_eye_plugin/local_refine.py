@@ -1144,7 +1144,7 @@ class LocalRefinement:
             region = args["region_ref"]
             if type(region) is not dict or args["evidence_ref"] != region.get("region_id"):
                 error = "local_refine_evidence_must_match_current_source_region_id"
-                if self.guided_actions:
+                if self.guided_actions or self.ordinary_guidance:
                     key = "region_ref" if type(region) is not dict else "evidence_ref"
                     raise self._bind_error(args, error, conflicting=(key,))
                 raise ValueError(error)
