@@ -247,6 +247,23 @@ def kernel_pins(plans):
     return sources
 
 
+def repriced(root):
+    folder = root/'reprice'
+    raw = load(folder/'RESULTS.json')
+    check(raw['plan'] == load(folder/'PLAN.json') and raw['plan']['rule_057'] == digest(load(HERE/'057_RESULTS.json')['model'])
+          and raw['oracles'] == load(root/'pool_01.json')['oracles'], 'repriced costs and rule identity')
+    hashes = []
+    for i,row in enumerate(raw['windows'],1):
+        path = folder/f'window_{i}.json'
+        slot = folder/row['slot']
+        occupancy = load(slot/'occupancy.json')
+        check(row == load(path) == load(slot/'result.json') and occupancy['samples'] and not occupancy['errors']
+              and not any(s['external'] for s in occupancy['samples']), 'repriced occupancy and values')
+        hashes.append(dict(window=sha(path),occupancy=sha(slot/'occupancy.json')))
+    return dict(plan=raw['plan'], decisions=raw['decisions'], costs=raw['costs'], clean_exits=raw['clean_exits'],
+                capacity=raw['capacity'], windows=hashes)
+
+
 def report(root):
     evidence = {}
     initial = field_series(root)
@@ -281,7 +298,7 @@ def report(root):
     installations = kernel_pins(dict(base=load(root/'PLAN.json')['arms']['base'], **screen['plan']['arms']))
     for f in ('PLAN.json','POOL_PLAN.json','HOLDOUT_INDEX.json','EDGE_PLAN.json','EDGE_RESULTS.json','FRONTIER.json',
               'PROFILE.json','BUILDS.json','FIELD_RESULTS.json','confirm/PLAN.json','heavy_cold/PLAN.json',
-              'clean/PLAN.json','clean/FIELD_RESULTS.json',
+              'clean/PLAN.json','clean/FIELD_RESULTS.json','reprice/PLAN.json','reprice/RESULTS.json',
               'edge/install/build/BUILD.json','install/build/BUILD.json','unit.log','base-scan.json','candidate-scan.json',
               'base-parity.json','candidate-parity.json',*(f'pool_{i:02d}.json' for i in range(1,9))):
         evidence[f] = sha(root/f)
@@ -290,7 +307,7 @@ def report(root):
                     pair_count=sum(v['pairs'] for v in a_scan.values()), historical_budgets=list(old['historical']),
                     ordered_pairs=len(old['pairs']), cancellations=sum(map(len,old['cancelled'].values())), wide=old['wide'],
                     installed_tests=195), edge_screen=screen,
-                original=initial, confirmation=confirmed,
+                original=initial, confirmation=confirmed, reprice=repriced(root),
                 shared_host_diagnostic=dict(field=same_host_diagnostic(root/'confirm'),
                                             public=contracts(root/'confirm'), heavy_cold=same_host_diagnostic(root/'heavy_cold')),
                 decision=dict(selected=screen['selected'], original_primary_pass=gate(a,6),
