@@ -91,7 +91,7 @@ def _sample_index(value):
 def _validate_closeup(closeup, original_scale):
     keys = {"center_triangle", "target", "scale", "markers", "outward"}
     if (type(closeup) is not dict or not keys <= closeup.keys() or closeup.keys()-keys-{"position"}
-            or ("position" in closeup and not _sample_point(closeup["position"])):
+            or ("position" in closeup and not _sample_point(closeup["position"]))):
         raise ValueError("local_refine_closeup_registration_invalid")
 
     scale = closeup["scale"]
