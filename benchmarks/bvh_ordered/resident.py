@@ -69,7 +69,7 @@ def client(release, native, folder, *, observe_gc=False, validate_answer=None, r
                 init, _ = call('initialize', dict(protocolVersion='2025-03-26', capabilities={},
                                                   clientInfo=dict(name='bvh-ordered', version='1')))
                 meta = init['_meta']['human_eye']
-                check(all(meta.get(k) == v for k, v in identity.items()) and meta['source_file_count'] == 147
+                check(all(meta.get(k) == v for k, v in identity.items()) and meta['source_file_count'] == len(binding['source_files'])
                       and meta['production_mode'], 'installed identity')
                 notice = b'{"jsonrpc":"2.0","method":"notifications/initialized"}\n'
                 proc.stdin.write(notice)

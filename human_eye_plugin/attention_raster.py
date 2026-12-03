@@ -300,6 +300,8 @@ def rasterize_attention(meshes, view, projection, size, *, return_owner=False,
     owners = np.full((size, size), -1, dtype=np.int32) if return_owner else None
     patch_owners = np.full((size, size), -1, dtype=np.int32) if return_patch_owner else None
     sample_count = 0
+    from ._native_kernels import backend
+    native = backend()
     light = np.array([.4, -.5, 1.])
     light /= np.linalg.norm(light)
     try:
@@ -344,8 +346,16 @@ def rasterize_attention(meshes, view, projection, size, *, return_owner=False,
                     rgb = np.clip(np.asarray(mesh.color_rgb, dtype=np.float64) * shade, 0, 255).astype(np.uint8)
                     patch_index = face_patch_ids[object_index][face_index] if return_patch_owner else None
                     for index in range(1, len(polygon) - 1):
-                        sample_count = _raster_triangle(polygon[[0, index, index + 1]], rgb, color, depth, sample_count,
-                                                        owners, object_index, patch_owners, patch_index)
+                        triangle = polygon[[0, index, index + 1]]
+                        if native is not None:
+                            drawn = native.raster_triangle(triangle, rgb, color, depth, sample_count, owners,
+                                object_index, patch_owners, int(patch_index) if patch_index is not None else None,
+                                size, MAX_PIXEL_SAMPLES)
+                            if drawn is not NotImplemented:
+                                sample_count = drawn
+                                continue
+                        sample_count = _raster_triangle(triangle, rgb, color, depth, sample_count,
+                                                       owners, object_index, patch_owners, patch_index)
     except FloatingPointError as exc:
         raise ValueError('Attention raster geometry exceeds numeric range') from exc
     if return_patch_owner:

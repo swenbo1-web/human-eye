@@ -428,6 +428,11 @@ def _nearest_pair(left, right, best, budget, plane_distances=None, *, feature_te
         distance = _closer(_dot(delta, delta), 1, best)
         if distance:
             best = (*distance, ('points', left[0][0], right[0][0]))
+    sweep = getattr(feature_tests, 'sweep', None)
+    if sweep is not None and left[2] and right[2]:
+        candidate = sweep(left, right, best, budget)
+        if candidate is not NotImplemented:
+            return candidate
     point_face, point_edge, edge_edge = feature_tests or (_point_faces, _point_edges, _edge_edges)
     for point in left[0]:
         if right[2]:

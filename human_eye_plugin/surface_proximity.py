@@ -2959,8 +2959,12 @@ def _bounded_032_features(roots):
     # distance ratios fit MAX_BITS. Contact and publication remain checked.
     if not _roots_fit_fast(roots):
         return None
-    return (partial(_point_faces, fast_ints=True), partial(_point_edges, fast_ints=True),
-            partial(_edge_edges, fast_ints=True))
+    features = (partial(_point_faces, fast_ints=True), partial(_point_edges, fast_ints=True),
+                partial(_edge_edges, fast_ints=True))
+    from ._native_kernels import Native032Features, backend
+    if backend() is not None and all(abs(c) < 1 << 60 for root in roots for bound in root[:2] for c in bound):
+        return Native032Features(features)
+    return features
 
 
 def _use_032_surface(left, right):
