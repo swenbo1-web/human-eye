@@ -36,6 +36,8 @@ def dispatch(spec):
     before = _identity(bpy.context.scene, obj, native)
     if case["kind"] == "face":
         from .regional_face065 import diagnose
+    elif case["kind"] == "face_observation":
+        from .regional_face_observation import diagnose
     elif case["kind"] == "sock":
         from .regional_sock065 import diagnose
     elif case["kind"] == "fold":
