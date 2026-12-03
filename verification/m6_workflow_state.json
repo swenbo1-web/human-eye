@@ -30,14 +30,15 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在普通插件启用当前皮肤部位时，能否只读验证一次真实用户所选方向，并在同部位合法换档时复用？",
+    "next_research_question": "待本人方便时，验证一次真实方向选择能否到达普通插件，并在同部位许可换档时复用。",
     "plan_revision": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
-    "transition_guide_status": "单一受控 Face 的工程收益已封存。出现独立角色的合法造型导引、可靠对应与足量未标误差后，才复议跨角色。"
+    "transition_guide_status": "单一受控 Face 的工程收益已封存。出现独立角色的合法造型导引、可靠对应与足量未标误差后，才复议跨角色。",
+    "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-USER-DIRECTION-READBACK-047",
-    "status": "dispatched_readonly_user_direction_readback",
+    "status": "sealed_readonly_engineering_reviewed_human_choice_unmeasured",
     "contract": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_TASK.md",
     "contract_commit": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
     "contract_blob": "65590a57e2dabc0973537605e2779907da8f400c",
@@ -48,9 +49,27 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "已封存并复核。等用户明确表示当下可操作，才用原候选重新呈现一次只读面板并核同会话真实回执。当前无自动重弹或轮询。",
+    "awaiting_user_window_availability": true,
+    "implementation_commit": "a29f2d9c2cb6c1a040600a76862b71f3e77c9f71",
+    "product": "ddad16a285f65f2af081fd311d04ee3e56d3ffa4",
+    "review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
+    "audit": "verification/m6_direction_readback_047_review/RESULTS.json",
+    "raw_count": 1377,
+    "raw_inventory_sha256": "bfc808aaf912163a9c3d1cd19c02a1c6b0f67c12b85ad493f0e5200b477792dd",
+    "human_window": {
+      "generation": "human_003",
+      "closed": true,
+      "human_choice": null,
+      "waiting_reads": 192,
+      "returned_before_deadline": 191,
+      "final_read_after_deadline_s": 1.8706154,
+      "trial_strokes": 0,
+      "saved_files": 0,
+      "reopen_dispatched": false
+    }
   },
   "prior_plugin_refine_transition_guide_046": {
     "id": "M6-PLUGIN-REFINE-TRANSITION-GUIDE-046",
@@ -1744,7 +1763,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "046 已独立复核，047 已送达原实施对话。等待封存、真实可操作的选择入口或外部阻塞回报。",
+  "last_observed_status": "047 已封存并独立复核。风持只读面板已关闭，未捕获本人选择。等用户明确可操作后再恢复。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
