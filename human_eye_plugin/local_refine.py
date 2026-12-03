@@ -162,7 +162,7 @@ class LocalRefinement:
                                                                 "regional_permission", "center_permission", "regional_visual",
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
-                                                                "review_originals_root", "eye_surface"}):
+                                                                "review_originals_root", "eye_surface", "eye_surface_visible_only"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -369,6 +369,9 @@ class LocalRefinement:
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
         self.eye_surface_enabled = "eye_surface" in settings
+        visible_only = settings.get("eye_surface_visible_only", False)
+        if type(visible_only) is not bool or (visible_only and not self.eye_surface_enabled):
+            raise ValueError("local_refine_eye_surface_visible_only_requires_owned_reconstruction")
         if self.eye_surface_enabled:
             from .local_refine_eye_surface import validate_eye_surface
 
@@ -378,6 +381,8 @@ class LocalRefinement:
                 raise ValueError("local_refine_eye_surface_requires_separate_editable_comparison")
             validate_eye_surface(settings["eye_surface"])
             self.spec["eye_surface"] = deepcopy(settings["eye_surface"])
+            if visible_only:
+                self.spec["eye_surface_visible_only"] = True
             service.host.enable_local_refine(eye_surface=True)
         elif self.center_nose_balance:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=True, center_nose_balance=True)

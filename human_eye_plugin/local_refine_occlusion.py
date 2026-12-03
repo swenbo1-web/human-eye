@@ -467,14 +467,14 @@ def _forecast_snapshot(snapshot, subject, points):
 
 
 def visible_plan(snapshot, subject, forecast_points, *, writable, hard, registered_row,
-                 origin, direction, reach, tolerance, metres, guard):
+                 origin, direction, reach, tolerance, metres, guard, allowance=None, prefilter=False):
     """Hold complete conflicting faces only at an already registered hard edge.
 
     This is a geometric proposal, not authorization. The caller binds and
     validates the proposal against its owning edit scope and later verifies the
     actual Blender endpoint. All optional checks share the existing work caps.
     """
-    allowance = _Allowance()
+    allowance = _Allowance() if allowance is None else allowance
     began = perf_counter_ns()
     mesh = snapshot.get("meshes", {}).get(subject) if snapshot is not None else None
 
@@ -501,7 +501,8 @@ def visible_plan(snapshot, subject, forecast_points, *, writable, hard, register
     if not np.any(moved) or np.any(moved & ~writable):
         return make("unavailable", "visible_support_motion_outside_original_permission_or_empty")
     options = dict(origin=origin, direction=direction, reach=reach, tolerance=tolerance,
-                   metres=metres, guard=guard, allowance=allowance, _registered_row=registered_row)
+                   metres=metres, guard=guard, allowance=allowance, _registered_row=registered_row,
+                   prefilter=prefilter)
     initial = check(snapshot, subject, moved, _collect=True, **options)
     pairs = initial.pop("_relations")
     if initial["status"] == "clear":

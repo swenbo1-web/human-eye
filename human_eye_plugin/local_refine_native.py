@@ -691,15 +691,11 @@ def preview(spec, scope, obj):
     estimate = None
     transition = None
     eye_surface = spec["edit"] == "reconstruct_eye"
+    eye_work, eye_before = {}, None
     if eye_surface:
-        from .local_refine_eye_dose import dose
-        from .local_refine_eye_surface import reconstruct_delta
+        from .local_refine_eye_dose import dose, propose
 
-        require(scope["active"] is None and "eye_surface" in spec,
-                "local_refine_eye_surface_requires_original_live_scope")
-        delta, estimate = reconstruct_delta(spec, scope, obj, amount)
-        if delta is not None:
-            dose(scope, delta, np.linalg.norm(delta, axis=1) * metres, amount)
+        delta, estimate, eye_work, eye_before = propose(spec, scope, obj, live, amount)
     elif spec["edit"] == "repair_dent":
         delta, estimate = solve_dent(original.world, scope["anchor"], scope["direction"], scope["eligible"],
                                     weights, scope["edges"], scope["lengths"], radius, metres,
@@ -756,7 +752,6 @@ def preview(spec, scope, obj):
     require(maximum <= MAX_SLOPE, "local_refine_slope_limit_reduce_strength")
     guard_deadline(spec)
     strict_deformation = needs_deformation_proof(spec, scope)
-    eye_work = {"allowance": occlusion._Allowance(), "prefilter": True} if eye_surface else {}
     old_key = scope["key"]
     old_co = coordinates(old_key.data, "co", 3, np.float32) if old_key is not None else None
     if strict_deformation:
@@ -773,8 +768,8 @@ def preview(spec, scope, obj):
         before_scene = (scope["before_contact"] if scope["active"] is None else
                         scope.get("deformation_contact_snapshot"))
         visibility_mask = planned | guide_visibility if transition is not None else planned
-        before_visibility = (deformation_endpoint(spec, scope, obj, live, before_scene, visibility_mask, **eye_work)
-                             if offered is None else visible_trial.endpoint(offered))
+        before_visibility = eye_before or (deformation_endpoint(spec, scope, obj, live, before_scene,
+                             visibility_mask, **eye_work) if offered is None else visible_trial.endpoint(offered))
         if before_visibility["status"] != "clear":
             return deformation_refusal(scope, deformation_receipt(spec, scope, "before_write",
                                                                   planned.sum(), before_visibility))
