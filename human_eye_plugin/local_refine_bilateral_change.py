@@ -7,10 +7,10 @@ import numpy as np
 
 from .local_refine_opposite_eye import (_COVERAGE_MIN, _NUMERIC_MM, _PATCH_HEIGHT_MM, _SECTION_WIDTH_MM, _SIDES,
                                        _STEP_MM, _Budget, _Frame, _SceneRays, _Unknown, _block, _confirmed,
-                                       _masks, _need, _source)
+                                       _masks, _need, _section_result, _source)
 
 
-def _scene(endpoint, frame, registration, reference, allowed, hard, scale_mm, budget):
+def _scene(endpoint, frame, registration, reference, allowed, hard, scale_mm, budget, *, keep_blocks=False):
     subject = endpoint["subject"]
     blocks = [(None, _block(subject, material=True)),
               *((owner, _block(surface)) for owner, surface in endpoint["occluders"].items())]
@@ -23,7 +23,8 @@ def _scene(endpoint, frame, registration, reference, allowed, hard, scale_mm, bu
     budget.guard()
     return {"world": world, "triangles": triangles, "polygons": polygons, "materials": materials,
             "masks": masks, "adjacent": adjacent, "front": _SceneRays(blocks, frame.basis, adjacent, budget, scale_mm),
-            "angles": {side: _SceneRays(blocks, frame.angle[side], adjacent, budget, scale_mm) for side in _SIDES}}
+            "angles": {side: _SceneRays(blocks, frame.angle[side], adjacent, budget, scale_mm) for side in _SIDES},
+            **({"blocks": blocks} if keep_blocks else {})}
 
 
 def _visits(scene, side, points, scale_mm):
@@ -187,8 +188,50 @@ def _sample_perturbations(previous, current, frame, positions, u, v, row, column
     return {**evidence, "reason": "sampled_change_not_separated_from_numeric_error"}
 
 
+def _draft_section(scene, frame, seeds, scale_mm, budget):
+    sections = {}
+    keep = ("status", "center_sag_mm", "center_source", "nasal_half_maximum", "nasal_crest")
+    for side in _SIDES:
+        try:
+            section = _section_result(scene["blocks"], scene["masks"][side], frame, side, seeds[side], scene["front"],
+                                      scene["angles"][side], scene["adjacent"], scale_mm, scene["polygons"],
+                                      scene["materials"], budget)
+            sections[side] = {key: section[key] for key in keep}
+        except _Unknown as error:
+            sections[side] = {"status": "unknown", "reason": str(error), **error.details}
+    target, reference = (sections[side] for side in ("target", "reference"))
+    if all(side["status"] == "measured" for side in (target, reference)):
+        sections["target_excess_sag_mm"] = target["center_sag_mm"] - reference["center_sag_mm"]
+        high, opposite_high = target["nasal_half_maximum"], reference["nasal_half_maximum"]
+        if high["status"] == opposite_high["status"] == "measured":
+            sections["nasal_maximum_absolute_gap_mm"] = abs(high["outward_above_own_chord_mm"]
+                                                           - opposite_high["outward_above_own_chord_mm"])
+    return sections
+
+
+def _paired_sections(old, new, frame, registration, reference, scale_mm, budget):
+    start = perf_counter_ns()
+    box_rows, face_rows = budget.box_rows, budget.face_rows
+    seeds = {"target": registration["source_triangle"], "reference": reference["reference_registered_triangle"]}
+    before, current = (_draft_section(scene, frame, seeds, scale_mm, budget) for scene in (old, new))
+    change = {key: current[key] - before[key] for key in ("target_excess_sag_mm", "nasal_maximum_absolute_gap_mm")
+              if key in before and key in current}
+    high_before = before["target"].get("nasal_half_maximum", {})
+    high_current = current["target"].get("nasal_half_maximum", {})
+    if high_before.get("status") == high_current.get("status") == "measured":
+        change["target_nasal_maximum_height_mm"] = (high_current["outward_above_own_chord_mm"]
+                                                 - high_before["outward_above_own_chord_mm"])
+    return {"status": "measured" if len(change) == 3 else "unknown", "before": before, "current": current,
+            "current_minus_before": change, "width_mm": _SECTION_WIDTH_MM, "numeric_resolution_mm": _NUMERIC_MM,
+            "meaning": ("Before is the configured comparison draft. Each eye uses its own full 7 mm endpoint chord. "
+                        "Maxima include both nasal-half boundaries. Center sag is positive inward. "
+                        "The height differences use this registered alignment and only the measured line."),
+            "work": {"wall_ns": perf_counter_ns() - start, "ray_box_rows": budget.box_rows - box_rows,
+                     "ray_candidate_faces": budget.face_rows - face_rows}}
+
+
 def compare(before, current, registration, reference, *, allowed_vertices, protected_vertices, deadline_ns, binding=None,
-            include_points=False):
+            include_points=False, include_sections=False):
     """Return two sourced local comparisons, without authorizing observations as edits."""
     started = perf_counter_ns()
     budget = _Budget(deadline_ns)
@@ -212,7 +255,8 @@ def compare(before, current, registration, reference, *, allowed_vertices, prote
         frame = _Frame(registration, reference)
         u = np.linspace(-_SECTION_WIDTH_MM / 2, _SECTION_WIDTH_MM / 2, round(_SECTION_WIDTH_MM / _STEP_MM) + 1)
         v = np.linspace(-_PATCH_HEIGHT_MM / 2, _PATCH_HEIGHT_MM / 2, round(_PATCH_HEIGHT_MM / _STEP_MM) + 1)
-        old, new = (_scene(endpoint, frame, registration, reference, allowed, hard, scale_mm, budget)
+        old, new = (_scene(endpoint, frame, registration, reference, allowed, hard, scale_mm, budget,
+                           keep_blocks=include_sections)
                     for endpoint in (before, current))
         orig, curr = (_grid(scene, frame, u, v, scale_mm) for scene in (old, new))
         old_ref, new_ref = (grid["traces"]["reference"] for grid in (orig, curr))
@@ -264,6 +308,10 @@ def compare(before, current, registration, reference, *, allowed_vertices, prote
             format_wall = perf_counter_ns() - format_start
             budget.check_deadline()
             output.update(point_detail=detail, point_detail_format_wall_ns=format_wall)
+        if include_sections:
+            sections = _paired_sections(old, new, frame, registration, reference, scale_mm, budget)
+            budget.check_deadline()
+            output["section_comparison"] = sections
         output["status"] = "sampled" if report["valid"] else "unknown"
     except (ArithmeticError, IndexError, KeyError, TypeError, ValueError) as error:
         output["reason"] = str(error)[:160]

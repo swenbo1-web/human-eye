@@ -57,7 +57,8 @@ def saved_change_review(spec):
                        frame=proof["frame"], current_evaluated_geometry_sha256=geometry)
         result = compare(old, current, proof, reference, allowed_vertices=allowed,
                          protected_vertices=protected, deadline_ns=spec["deadline_ns"], binding=binding,
-                         include_points=spec.get("measurement_detail") == "points")
+                         include_points=spec.get("measurement_detail") == "points",
+                         include_sections=spec.get("measurement_detail") == "sections")
         native.guard_deadline(spec)
         _require(native.mesh_read(obj).geometry() == geometry
                  and _digest_file(source) == spec["expected_input_sha256"] and _digest_file(before) == before_pin["sha256"],
