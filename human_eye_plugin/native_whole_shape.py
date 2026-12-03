@@ -274,6 +274,12 @@ def _continue(host, deadline_ns, continue_from):
                      'reread_scene_rays': 0, 'new_render_count': 0}}
 
 
+def _sign_regions(candidates, source_sha):
+    publication = uuid.uuid4().hex
+    return [{**region, 'evidence_ref': 'whole-shape:' + sha256(
+        f'{publication}:{source_sha}:{index}'.encode()).hexdigest()} for index, region in enumerate(candidates)]
+
+
 def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
     from mathutils import Vector
     from mathutils.bvhtree import BVHTree
@@ -330,11 +336,7 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
                             continuation_depths=depth if expected_source is not None else None)
     coverage = _coverage(host, graph, subject, visible_uids, depth, cameras, accuracy, Vector, checkpoint)
     retained = dict(Counter(row['kind'] for row in selection['details']))
-    publication = uuid.uuid4().hex
-    regions = []
-    for index, region in enumerate(selection['candidates']):
-        token = sha256(f'{publication}:{source_sha}:{index}'.encode()).hexdigest()
-        regions.append({**region, 'evidence_ref': 'whole-shape:' + token})
+    regions = _sign_regions(selection['candidates'], source_sha)
     camera_rows = {str(yaw): view.public() for yaw, view in cameras.items()}
     source = {'source_object': str(subject.name_full), 'source_object_id': source_identity[0],
               'source_uid': source_identity[1], 'source_sha256': source_sha,

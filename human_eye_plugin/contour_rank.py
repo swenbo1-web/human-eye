@@ -1568,6 +1568,74 @@ def prepare_continuation(details, public, cameras, height, world, triangles, pol
                               "Material correspondence between views requires close-up evidence."}, audit
 
 
+def exchange_first_look_outline(summaries, details, public, additional, audit, check=lambda: None):
+    """Use the existing unique supplemental proof to exchange two same-scan regions."""
+    if additional is None or audit.get("selected_pool") != "supplemental" or len(public) != 4:
+        return public, additional
+    proof = audit["opposing_contour"]
+    ordinal = audit["selected_merged_ordinal"]
+    if (proof["decision"] != "adopted" or proof["selected_pool"] != "supplemental"
+            or proof["selected_merged_ordinal"] != ordinal
+            or proof["qualified_merged_ordinals"] != [ordinal] or proof["qualified_detail_ordinals"]
+            or proof["retained_decision"] not in ("no_proven_opposite_contour", "no_height_blocked_outline")
+            or proof["path_attempts"] >= _MAX_OPPOSING_ROWS
+            or len(set(proof["selected_rows"])) < 3):
+        return public, additional
+    first, second = public[:2]
+    if {first["kind"], second["kind"]} != set(_KINDS):
+        return public, additional
+    position = 0 if first["kind"] == _KINDS[0] else 1
+    recess = public[1 - position]
+    directions = set(recess["_independent_detection_yaws"])
+    support = recess["_surface_support"] or {}
+    if (recess["status"] != "suggested_review" or len(directions) < 2
+            or not any(row["supported"] and row["yaw"] in directions for row in support.get("comparisons", ()))):
+        return public, additional
+    displaced = public[position]
+    promoted = summaries[ordinal - 1]
+    if (any(promoted is row for row in details) or any(promoted is row for row in public)
+            or additional["kind"] != displaced["kind"] or not displaced["witnesses"]):
+        return public, additional
+    check()
+    defer = {key: value for key, value in displaced.items() if not key.startswith("_")}
+    issued = public.copy()
+    issued[position] = additional
+    merged = {id(row): number for number, row in enumerate(summaries, 1)}
+    retained = {id(row): number for number, row in enumerate(details, 1)}
+    before = [merged[id(row)] for row in public]
+    after = before.copy()
+    after[position] = ordinal
+
+    def anchor(region):
+        witness = region["witnesses"][0]
+        return {key: witness[key] for key in ("yaw", "pixel_rc", "triangle", "polygon",
+                                             "source_object_id", "source_uid")}
+
+    promoted_anchor, displaced_anchor = anchor(additional), anchor(defer)
+    if any(promoted_anchor[key] != displaced_anchor[key] for key in ("source_object_id", "source_uid")):
+        return public, additional
+    displaced_detail = retained[id(displaced)]
+    audit["first_look_exchange"] = {
+        "original_first_four_merged_ordinals": before,
+        "issued_first_four_merged_ordinals": after,
+        "first_reply_ordinal": position + 1,
+        "promoted_merged_ordinal": ordinal,
+        "promoted_detail_ordinal": None,
+        "promoted_drop_reason": audit.pop("selected_drop_reason"),
+        "displaced_merged_ordinal": before[position],
+        "displaced_detail_ordinal": displaced_detail,
+        "recess_merged_ordinal": merged[id(recess)],
+        "recess_detail_ordinal": retained[id(recess)],
+        "promoted_anchor": promoted_anchor,
+        "displaced_anchor": displaced_anchor,
+    }
+    del audit["selected_merged_ordinal"], audit["nearest_issued_row_gap"]
+    audit.update(selected_pool="displaced_first_look", selected_detail_ordinal=displaced_detail,
+                 retained_addresses=[[hit["yaw"], *hit["pixel_rc"], hit["triangle"]] for hit in
+                                     defer["witnesses"] + defer["same_surface_other_views"]])
+    return issued, defer
+
+
 def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, triangles=None,
            source_identity=None, continuation_polygons=None, continuation_depths=None):
     """Validate fixed-grid nominations and order at most four retained regions.
@@ -1665,6 +1733,12 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
                                                  opposing_depths=continuation_depths,
                                                  outline_receipts=receipts, surface=surface,
                                                  merged_summaries=summaries)
+        public, additional = exchange_first_look_outline(summaries, details, public, additional, audit, check)
+        exchange = audit.get("first_look_exchange")
+        if exchange is not None:
+            position = exchange["first_reply_ordinal"]
+            priority_order[exchange["displaced_merged_ordinal"] - 1]["first_reply_ordinal"] = None
+            priority_order[exchange["promoted_merged_ordinal"] - 1]["first_reply_ordinal"] = position
         continuation = {"_pending_continuation": additional,
                         "_continuation_work": {**audit, "prepare_ns": perf_counter_ns() - started}}
     for row in details:
