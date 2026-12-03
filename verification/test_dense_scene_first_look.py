@@ -115,6 +115,41 @@ class DenseSceneFirstLookTests(unittest.TestCase):
             self.assertEqual(point['region_ref'] is not None, status == 'observed')
         self.assertEqual((self.rendered, self.picked, self.host.calls), (1, 2, count))
 
+    def test_whole_shape_scan_uses_the_verified_post_render_capture(self):
+        self.host.data['capture_state']['selection_key'] = hashlib.sha256(b'["scene"]').hexdigest()
+        scans = []
+
+        def scan(*, deadline_ns, expected_source):
+            scans.append(expected_source)
+            current = self.host.data
+            if expected_source['capture_state'] != current['capture_state']:
+                raise ValueError('whole_shape_first_look_scene_changed')
+            return dict(
+                status='unknown', reason='principal_whole_subject_ambiguous', candidates=[],
+                binding=dict(capture_state={**current['capture_state'], 'selection_key': 'whole_shape'},
+                             scope='whole_shape_visible_meshes',
+                             document_epoch=current['host_identity']['document_epoch'],
+                             display_sha256=current['display_snapshot']['sha256']),
+                _first_look_source=expected_source,
+                _first_look_regions_sha256=hashlib.sha256(b'[]').hexdigest())
+
+        self.host.whole_shape_observe = scan
+        self.server = LiveSpatialMCPServer(self.service, default_session_id='first-look',
+                                           whole_shape_first_look=True)
+        with patch('human_eye_plugin.scene_rendering.MAX_MESH_SCAN_ROWS', 1):
+            reply, body = self.request()
+        card = self.assert_original(reply, body, 'overview_render_work_limit')
+        anchor, = scans
+        self.assertEqual(anchor['capture_state'], self.header['capture_state'])
+        self.assertEqual(anchor['capture_state']['revision'], 2)
+        self.assertEqual(body['whole_shape_first_look']['reason'], 'principal_whole_subject_ambiguous')
+        self.assertEqual(self.host.calls, 2)
+
+        pick, point = self.request(query=dict(mode='registered_frame_pick', frame=card['frame'],
+            pixel=dict(row=4, column=8, width=80, height=60)))
+        self.assertFalse(pick['isError'], point)
+        self.assertEqual(point['status'], 'observed')
+
     def test_implicit_pair_block_preserves_analysis_and_action_refusal(self):
         self.pair()
         with patch('human_eye_plugin.geometry_safety.MAX_DENSE_ELEMENTS', 1):
@@ -204,17 +239,24 @@ class DenseSceneFirstLookTests(unittest.TestCase):
             self.assertNotIn('registered_frame_pick', body)
         self.assertEqual(self.rendered, 1)
 
-    def test_stale_display_and_incompatible_epoch_never_issue_token(self):
+    def test_changed_source_during_native_first_look_never_issues_token(self):
         original = copy.deepcopy(self.host.data)
-        for change in ('display', 'epoch'):
+        for change in ('display', 'epoch', 'geometry', 'document', 'same_name_instance'):
             with self.subTest(change=change):
                 self.host.data = copy.deepcopy(original)
 
                 def moved(deadline):
                     if change == 'display':
                         set_display(self.host.data, visible=False)
-                    else:
+                    elif change == 'epoch':
                         self.host.data['capture_state']['epoch'] += 1
+                    elif change == 'geometry':
+                        self.host.data['meshes'][0]['vertices'][0][0] += .25
+                    elif change == 'document':
+                        self.host.data['host_identity']['document_epoch'] = 'b' * 64
+                    else:
+                        self.host.data['host_identity']['object_instances']['host-panel'] = '108'
+                        set_display(self.host.data)
                     return self.render(deadline)
 
                 self.host.render_native_appearance = moved

@@ -1217,7 +1217,8 @@ class LiveSpatialService:
             if (not include_image or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None or task_context is not None):
                 raise ValueError('native_appearance requires only the current scene camera and image output')
-            return self._observe_native_appearance(session_id)
+            observation, _ = self._observe_native_appearance(session_id)
+            return observation
         if query['mode'] == 'registered_frame_pick':
             intent = query.get('view_intent')
             if (include_image != (intent is not None) or task_instruction or focal_id is not None
@@ -1474,7 +1475,9 @@ class LiveSpatialService:
             if reason is not None:
                 native = self._try_native_first_look(session_id, captured)
                 if native is not None:
-                    result['_native_first_look'] = {**native, 'reason': reason}
+                    # The verified render restore can advance the host capture revision.
+                    appearance, captured = native
+                    result['_native_first_look'] = {**appearance, 'reason': reason}
         if whole_shape_first_look and ordinary_first_look:
             result['whole_shape_first_look'] = self._try_whole_shape_first_look(session_id, captured)
         return result
@@ -1904,7 +1907,7 @@ class LiveSpatialService:
                 or not callable(getattr(self.host, 'pick_native_appearance', None))):
             return None
         try:
-            native = self._observe_native_appearance(session_id, expected_capture=expected_capture)
+            native, capture = self._observe_native_appearance(session_id, expected_capture=expected_capture)
         except (ValueError, HostRemoteError) as exc:
             reason = str(exc)
             if isinstance(exc, HostRemoteError):
@@ -1915,7 +1918,7 @@ class LiveSpatialService:
                 raise
             self.record_event('native_first_look_refused', session_id=session_id, reason=reason)
             return None
-        return native if native.get('status') == 'complete' else None
+        return (native, capture) if native.get('status') == 'complete' else None
 
     def _try_whole_shape_first_look(self, session_id, captured):
         from .blender_process import HostRemoteError
@@ -2016,11 +2019,12 @@ class LiveSpatialService:
         return value
 
     def _observe_native_appearance(self, session_id, *, expected_capture=None):
+        """Return the native observation and its verified restored capture."""
         from .active_observation_host import source_binding
         from .registered_frame_pick import prepare_native_appearance
 
         if not self.config.get('enabled', True):
-            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}, None
         render = getattr(self.host, 'render_native_appearance', None)
         if not callable(render):
             raise ValueError('native_appearance_unsupported_by_current_host')
@@ -2028,7 +2032,7 @@ class LiveSpatialService:
         with context.lock, self._observation_scope():
             rejected, source_check = self._read_source_identity()
             if rejected is not None:
-                return copy.deepcopy(rejected)
+                return copy.deepcopy(rejected), None
             deadline = self._native_appearance_deadline('before_native_appearance_render')
             self.record_event('native_appearance_render_request', session_id=session_id)
             with span('host.native_appearance_render', kind='host'):
@@ -2053,7 +2057,7 @@ class LiveSpatialService:
                       'PNG_bytes': card.png_bytes, 'NPZ_bytes': 0},
                 stages={'host_render_ns': reply['render_elapsed_ns']})
             self._bind_read_result(value, source_check)
-        return value
+        return value, capture
 
     def _observe_registered_frame_pick(self, session_id, query):
         from .active_observation_host import source_binding
