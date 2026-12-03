@@ -28,6 +28,9 @@ MIN_LOCAL_DEPTH_MIRROR = .004
 MIN_LOCAL_DEPTH_BOWL = .0025
 PATCH_SEPARATION = .055
 THRESHOLD_BORDER_PX = 2
+_RECESS_SURROUND_RADIUS = 8
+_MAX_PRECAP_RECESSES = 256
+_PRECAP_TRIAL = "_precap_recess_trial"
 
 
 @dataclass(frozen=True)
@@ -225,7 +228,7 @@ def raw_depth(depth, peer, normal_alignment, view, h, *, peak_work=None):
     valid=own & paired
     mirror=np.subtract(depth,peer[:,::-1],out=np.zeros(depth.shape),where=valid)
     # Actual concavity against a wider neighborhood on the subject-facing side.
-    outer,outer_size=box_average(depth,own,8)
+    outer,outer_size=box_average(depth,own,_RECESS_SURROUND_RADIUS)
     inner,_=box_average(depth,own,2)
     mm_wide,mirror_size=box_average(mirror,valid,10)
     mm_inner,_=box_average(mirror,valid,2)
@@ -318,11 +321,122 @@ def _multiscale_outline(depth, peer, view, height):
     return proposals
 
 
+def _precap_key(item):
+    return [item["yaw"], item["kind"], item["row"], item["column"], _nomination_source(item)]
+
+
+def _ordinary_recess(item):
+    return item["kind"] == _KINDS[1] and _nomination_source(item) == _ORDINARY
+
+
+def _grid_points(view, pixels, distances):
+    rows, cols = pixels.T
+    return (view.center + (cols + .5 - .5 * view.width)[:, None] * view.step * view.right
+            + (.5 * view.height - rows - .5)[:, None] * view.step * view.up
+            - distances[:, None] * view.back)
+
+
+def _reprojected_first_depth(view, points, depth, alignment):
+    relative = points - view.center
+    rows = view.height * .5 - relative[:, 2] / view.step - .5
+    columns = relative @ view.right / view.step + .5 * view.width - .5
+    expected = -(relative @ view.back)
+    r = np.rint(rows).astype(np.intp)
+    c = np.floor(columns).astype(np.intp)
+    valid = (0 <= r) & (r < view.height) & (0 <= c) & (c + 1 < view.width)
+    r, c, rows, cols, expected = r[valid], c[valid], rows[valid], columns[valid], expected[valid]
+    left, right = depth[r, c], depth[r, c + 1]
+    facing = np.minimum(alignment[r, c], alignment[r, c + 1])
+    finite = np.isfinite(left) & np.isfinite(right) & (expected > 0) & (facing > .32)
+    r, c, rows, cols, expected = r[finite], c[finite], rows[finite], cols[finite], expected[finite]
+    left, right, facing = left[finite], right[finite], facing[finite]
+    # Interpolate between two real adjacent first depths on the same row.  Use a
+    # roundoff allowance for the binary32 rays, not a world-distance band that can
+    # make another nearby layer look like the projected point.  This is a
+    # scheduling hint; select() still proves full-scene visibility and ownership.
+    fraction = cols - c
+    depth_on_row = left + fraction * (right - left)
+    magnitude = np.maximum(np.maximum(left, right), np.abs(view.center).max())
+    roundoff = 64 * np.finfo(np.float32).eps * magnitude
+    # A jump larger than the steepest slope supported by the two sampled
+    # normals is an unresolved boundary rather than an interpolating surface.
+    slope = np.sqrt(np.maximum(0., 1. / facing ** 2 - 1.))
+    consistent = ((abs(rows - r) * view.step <= roundoff)
+                  & (abs(depth_on_row - expected) <= roundoff)
+                  & (abs(right - left) <= slope * view.step + roundoff)
+                  & (roundoff <= view.step / 64))
+    return sorted({(int(row), int(col)) for row, col in zip(r[consistent], np.rint(cols[consistent]), strict=True)})
+
+
+def _scheduled_recess_heights(schedule, camera):
+    heights = []
+    for row in schedule:
+        if row["kind"] == _KINDS[1]:
+            view = camera[row["yaw"]]
+            heights.extend(view.pivot[2] + (.5 * view.height - y - .5) * view.step
+                           for y, _ in row["grid_samples"])
+    return np.asarray(heights)
+
+
+def _precap_recess_trial(candidates, omitted, depths, alignments, camera, checkpoint, audit):
+    if not omitted:
+        return candidates
+    scheduled = _quota(candidates, MAX_VERIFICATION_TRIALS, LOCAL_PEAK_VERIFICATION_RESERVE)
+    heights = _scheduled_recess_heights(scheduled, camera)
+    victim = next((row for row in reversed(scheduled) if _ordinary_recess(row)), None)
+    if victim is None:
+        return candidates
+    scheduled_ids = {id(row) for row in scheduled}
+    # The raw view roster may only exchange an ordinary row that was already
+    # outside the verification schedule. The 48 actual trials exchange one other
+    # ordinary recess, protecting outlines and the existing compact-peak reserve.
+    available = {row["yaw"]: row for row in candidates
+                 if id(row) not in scheduled_ids and _nomination_source(row) == _ORDINARY}
+    proposals = []
+    for row in omitted:
+        view = camera[row["yaw"]]
+        if row["yaw"] in available:
+            pixels = np.asarray(row["grid_samples"], dtype=np.intp)
+            z = view.pivot[2] + (.5 * view.height - pixels[:, 0] - .5) * view.step
+            gap = float(np.min(abs(z[:, None] - heights))) / view.step
+            # The two wider response neighborhoods must leave a genuinely
+            # uncovered band. All eight cameras use the same registered up axis.
+            if gap > 2 * _RECESS_SURROUND_RADIUS:
+                proposals.append((gap, row, pixels))
+    audit["uncovered_recesses"] = len(proposals)
+    for gap, row, pixels in sorted(proposals, key=lambda item: (-item[0], _proposal_order(item[1]))):
+        if checkpoint is not None:
+            checkpoint()
+        view = camera[row["yaw"]]
+        values = depths[view.yaw][pixels[:, 0], pixels[:, 1]]
+        if not np.isfinite(values).all():
+            continue
+        points = _grid_points(view, pixels, values)
+        for alternate, alternate_view in camera.items():
+            separation = abs((alternate - view.yaw + 180) % 360 - 180)
+            if not 20 <= separation <= _DETECTION_ARC_DEGREES:
+                continue
+            audit["independent_view_checks"] += 1
+            audit["projected_addresses"] += len(points)
+            hits = _reprojected_first_depth(alternate_view, points, depths[alternate], alignments[alternate])
+            if len(hits) <= len(points) // 2:
+                continue
+            evict = available[view.yaw]
+            audit.update({"admitted": _precap_key(row), "displaced_per_view": _precap_key(evict),
+                          "displaced_verification": _precap_key(victim), "gap_px": gap,
+                          "independent_yaw": alternate, "projected_agreeing_addresses": hits})
+            return [{**row, _PRECAP_TRIAL: True} if item is evict else item for item in candidates]
+    return candidates
+
+
 def scan(depths, alignments, camera, h, *, profile="ranked", diagnostics=None, checkpoint=None):
     """Nominate from the current subject only. Validate visibility separately."""
     if profile not in {"legacy", "wide", "ranked"}:
         raise ValueError("unknown_contour_nomination_profile")
     candidates, by_view = [], {}
+    omitted_recesses = []
+    precap = {"ordinary_recesses_below_view_cap": 0, "uncovered_recesses": 0, "independent_view_checks": 0,
+              "projected_addresses": 0, "precap_limit": _MAX_PRECAP_RECESSES, "admitted": None}
     for angle in ANGLES:
         if checkpoint is not None:
             checkpoint()
@@ -352,6 +466,10 @@ def scan(depths, alignments, camera, h, *, profile="ranked", diagnostics=None, c
             dropped = {}
             for hit in rows:
                 if id(hit) not in admitted_ids:
+                    if _ordinary_recess(hit):
+                        precap["ordinary_recesses_below_view_cap"] += 1
+                        if len(omitted_recesses) < _MAX_PRECAP_RECESSES:
+                            omitted_recesses.append(hit)
                     examples = dropped.setdefault(_nomination_source(hit), [])
                     if len(examples) < 2:
                         examples.append([hit["kind"], hit["row"], hit["column"]])
@@ -362,8 +480,16 @@ def scan(depths, alignments, camera, h, *, profile="ranked", diagnostics=None, c
                                    "ordinary_dropped": ordinary - ordinary_kept, "peak_dropped": proposed - admitted,
                                    "top_view_cap_discards": dropped}
         candidates.extend(selected)
+    start = perf_counter_ns()
+    if precap["ordinary_recesses_below_view_cap"] <= _MAX_PRECAP_RECESSES:
+        candidates = _precap_recess_trial(candidates, omitted_recesses, depths, alignments, camera, checkpoint, precap)
+    else:
+        precap["unavailable"] = "too_many_pre_cap_recesses"
+    precap["matching_ns"] = perf_counter_ns() - start
     if diagnostics is not None:
         diagnostics["by_view"] = by_view
+        if profile == "ranked":
+            diagnostics["precap_recess_support"] = precap
     return sorted(candidates, key=_proposal_order)
 
 
@@ -1663,7 +1789,15 @@ def select(candidates, cameras, height, verify, checkpoint=None, *, world=None, 
         source = _nomination_source(item)
         peak_work[f"{'peak' if source == _LOCAL_PEAK else source}_nominated"] += 1
         orders[id(item)] = [item["yaw"], item["kind"], item["row"], item["column"], source, None, "over_budget"]
-    scheduled = _quota(candidates, MAX_VERIFICATION_TRIALS, LOCAL_PEAK_VERIFICATION_RESERVE)
+    added = [row for row in candidates if row.get(_PRECAP_TRIAL)]
+    ordinary = [row for row in candidates if not row.get(_PRECAP_TRIAL)]
+    scheduled = _quota(ordinary, MAX_VERIFICATION_TRIALS, LOCAL_PEAK_VERIFICATION_RESERVE)
+    if added:
+        last_recess = next((index for index in range(len(scheduled) - 1, -1, -1)
+                            if _ordinary_recess(scheduled[index])), None)
+        if len(added) != 1 or last_recess is None or not _ordinary_recess(added[0]):
+            raise ValueError("contour_pre_cap_recess_schedule_invalid")
+        scheduled[last_recess] = added[0]
     for examined, item in enumerate(scheduled, start=1):
         check()
         yaw = item["yaw"]
