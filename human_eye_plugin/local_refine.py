@@ -294,12 +294,13 @@ class LocalRefinement:
                 raise ValueError("local_refine_saved_review_reference_mismatch")
             self.spec["review_file"] = {"path": str(before), "sha256": actual}
         self.opposite_eye_ref = None
+        self.opposite_eye_live = False
         if "opposite_eye" in settings:
-            from .local_refine_opposite_eye_registration import settings as opposite_eye_settings
+            from . import local_refine_opposite_eye_registration as eye_registration
 
-            if self.review_file is None:
-                raise ValueError("local_refine_opposite_eye_requires_saved_read_only_review")
-            self.spec["opposite_eye"] = opposite_eye_settings(
+            self.opposite_eye_live = self.review_file is None
+            register = eye_registration.live_settings if self.opposite_eye_live else eye_registration.settings
+            self.spec["opposite_eye"] = register(
                 settings["opposite_eye"], workspace, source, output, registration, digest)
             identity = [settings["opposite_eye"]["dossier_sha256"], self.session_id, str(source), digest]
             self.opposite_eye_ref = "opposite-eye:" + sha256(json.dumps(identity).encode("utf8")).hexdigest()
@@ -343,7 +344,7 @@ class LocalRefinement:
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
         if self.opposite_eye_ref:
-            service.host.enable_local_refine(opposite_eye=True)
+            service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=self.opposite_eye_live)
         else:
             service.host.enable_local_refine()
 
@@ -539,13 +540,21 @@ class LocalRefinement:
             }
             schema["properties"]["reference_ref"] = {
                 "const": self.opposite_eye_ref,
-                "description": "Use this current saved scene reference only with review and profile_detail=opposite_eye.",
+                "description": "Use this registered reference only with review and profile_detail=opposite_eye.",
             }
-            tool["description"] += (
-                " To measure the two registered eye areas on this saved scene, use review with preview_ref=current, "
-                "profile_detail=opposite_eye and the current reference_ref from this schema. Returns the measured "
-                "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
-            )
+            if self.opposite_eye_live:
+                tool["description"] += (
+                    " For a read-only opposite-eye comparison, send review with profile_detail=opposite_eye, this "
+                    "reference_ref and the scope_ref returned by bind. Use preview_ref=base only before any active "
+                    "draft. Otherwise use the exact current preview_ref from preview or restored_selected_preview_ref "
+                    "from revert. This reports numerical evidence without approval to edit or save."
+                )
+            else:
+                tool["description"] += (
+                    " To measure the two registered eye areas on this saved scene, use review with preview_ref=current, "
+                    "profile_detail=opposite_eye and the current reference_ref from this schema. Returns the measured "
+                    "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
+                )
         return tool
 
     def _action(self, op, **args):
@@ -1386,24 +1395,38 @@ class LocalRefinement:
     def _review_opposite_eye(self, args, default_session):
         from .local_refine_opposite_eye_registration import unknown_result
 
-        if set(args) - {"op", "session_id", "preview_ref", "profile_detail", "reference_ref"}:
+        def unavailable(reason):
+            result = unknown_result(reason)
+            if self.opposite_eye_live:
+                result.update(preview_ref=None, trial_attempt_consumed=False)
+            return result
+
+        fields = {"op", "session_id", "preview_ref", "profile_detail", "reference_ref"}
+        if self.opposite_eye_live:
+            fields.add("scope_ref")
+        if set(args) - fields:
             raise ValueError("local_refine_operation_arguments_invalid")
         if self.opposite_eye_ref is None:
-            return unknown_result("opposite_eye_reference_not_registered")
+            return unavailable("opposite_eye_reference_not_registered")
         if args.get("session_id", default_session) != self.session_id:
-            return unknown_result("opposite_eye_session_mismatch")
-        if args.get("preview_ref") != "current":
-            return unknown_result("opposite_eye_current_scene_reference_required")
+            return unavailable("opposite_eye_session_mismatch")
+        if self.opposite_eye_live:
+            scope_ref = args.get("scope_ref")
+            preview_ref = args.get("preview_ref")
+            if not all(type(ref) is str and 0 < len(ref) <= 256 for ref in (scope_ref, preview_ref)):
+                return unavailable("opposite_eye_live_scope_and_endpoint_required")
+        elif args.get("preview_ref") != "current":
+            return unavailable("opposite_eye_current_scene_reference_required")
         if not args.get("reference_ref"):
-            return unknown_result("opposite_eye_reference_required")
+            return unavailable("opposite_eye_reference_required")
         if args["reference_ref"] != self.opposite_eye_ref:
-            return unknown_result("opposite_eye_reference_mismatch_or_expired")
+            return unavailable("opposite_eye_reference_mismatch_or_expired")
         service = self.service
         if not service.config.get("enabled", True):
             raise ValueError("local_refine_service_disabled")
         rejected, _ = service._read_source_identity()
         if rejected is not None:
-            return unknown_result("local_refine_source_identity_unverified")
+            return unavailable("local_refine_source_identity_unverified")
         with service.host.transaction():
             service._check_request_budget("before_local_refine_opposite_eye")
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})

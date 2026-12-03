@@ -2165,6 +2165,9 @@ def dispatch(spec, host=None):
     guard_deadline(spec)
     op = spec["op"]
     if op == "review" and spec.get("profile_detail") == "opposite_eye":
+        if spec.get("review_file") is None:
+            from .local_refine_live_opposite_eye import live_review
+            return live_review(spec, bpy.app.driver_namespace.get(STORE, {"scope": None}))
         from .local_refine_profile_context import opposite_eye_review
         return opposite_eye_review(spec)
     original, root = isolated_file(spec)

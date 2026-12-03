@@ -16,6 +16,9 @@ _FIELDS = {"schema", "reference_id", "object_name", "mesh_name", "scene", "view_
            "reference_coarse_pixel", "reference_material_slot", "target_material_slot", "material_binding",
            "native_skin_path", "camera", "angle_world", "anchors", "holdout_lower_rim", "stages"}
 _STAGE_FIELDS = {"input_sha256", "geometry_sha256", "shape_keys_sha256"}
+_SAVED_SCHEMA = 1
+_LIVE_SCHEMA = 2
+_SCHEMA_STAGES = {_SAVED_SCHEMA: {"base", "subtle", "light"}, _LIVE_SCHEMA: {"base"}}
 _SIDES = ("reference", "target")
 
 
@@ -117,8 +120,8 @@ def _validate_camera(dossier, registration):
     _validate_landmarks(dossier, resolution)
 
 
-def _validate_dossier(dossier, registration, input_sha):
-    _require(_keys(dossier, _FIELDS) and type(dossier["schema"]) is int and dossier["schema"] == 1,
+def _validate_dossier(dossier, registration, input_sha, schema):
+    _require(_keys(dossier, _FIELDS) and type(dossier["schema"]) is int and dossier["schema"] == schema,
              "registration_schema_invalid")
     _require(type(dossier["reference_id"]) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}", dossier["reference_id"])
              and all(_name(dossier[key]) for key in ("object_name", "mesh_name", "scene", "view_layer")),
@@ -143,7 +146,7 @@ def _validate_dossier(dossier, registration, input_sha):
                      for key in ("reference_material_slot", "target_material_slot")), "registration_materials_invalid")
     _validate_camera(dossier, registration)
     stages = dossier["stages"]
-    _require(_keys(stages, {"base", "subtle", "light"}) and all(_keys(stage, _STAGE_FIELDS)
+    _require(_keys(stages, _SCHEMA_STAGES[schema]) and all(_keys(stage, _STAGE_FIELDS)
              and all(_digest(value) for value in stage.values()) for stage in stages.values()), "registration_stage_identity_invalid")
     _require(len({stage["input_sha256"] for stage in stages.values()}) == len(stages), "registration_stage_identity_invalid")
     matches = [name for name, stage in stages.items() if stage["input_sha256"] == input_sha]
@@ -151,8 +154,7 @@ def _validate_dossier(dossier, registration, input_sha):
     return matches[0]
 
 
-def settings(config, workspace, source, output, registration, input_sha):
-    """Load an explicit SHA-pinned dossier from this owned read-only session."""
+def _settings(config, workspace, source, output, registration, input_sha, schema):
     _require(_keys(config, _PIN) and _digest(config["dossier_sha256"])
              and type(config["dossier_path"]) is str and Path(config["dossier_path"]).is_absolute(),
              "registration_pin_required")
@@ -161,8 +163,18 @@ def settings(config, workspace, source, output, registration, input_sha):
              "registration_outside_owned_input_scope")
     digest = config["dossier_sha256"]
     dossier = _read(path, digest)
-    stage = _validate_dossier(dossier, registration, input_sha)
+    stage = _validate_dossier(dossier, registration, input_sha, schema)
     return {**dossier, "dossier_path": str(path), "dossier_sha256": digest, "stage": stage}
+
+
+def settings(config, workspace, source, output, registration, input_sha):
+    """Load an explicit SHA-pinned dossier for an owned saved-stage review."""
+    return _settings(config, workspace, source, output, registration, input_sha, _SAVED_SCHEMA)
+
+
+def live_settings(config, workspace, source, output, registration, input_sha):
+    """Register only the original file used to start a live comparison scope."""
+    return _settings(config, workspace, source, output, registration, input_sha, _LIVE_SCHEMA)
 
 
 def unknown_result(reason):
@@ -188,8 +200,7 @@ def shape_key_digest(shape_keys, active_shape_key_index, shape_keys_relative):
     return _json_digest([shape_keys, active_shape_key_index, shape_keys_relative])
 
 
-def validate_live(reference, spec, scene, obj, mesh):
-    """Check the current saved stage before using any of its native evidence."""
+def _validate_native(reference, spec, scene, obj, mesh, schema, *, scope=None):
     import bpy
 
     from .local_refine_native import guard_deadline
@@ -199,7 +210,7 @@ def validate_live(reference, spec, scene, obj, mesh):
     path = Path(reference["dossier_path"])
     _require(path.resolve(strict=True) == path, "registration_pin_changed")
     pinned = _read(path, reference["dossier_sha256"])
-    stage = _validate_dossier(pinned, spec["registration"], spec["expected_input_sha256"])
+    stage = _validate_dossier(pinned, spec["registration"], spec["expected_input_sha256"], schema)
     _require(stage == reference["stage"] and all(reference[key] == value for key, value in pinned.items()),
              "registration_context_changed")
     expected = pinned["stages"][stage]
@@ -213,8 +224,36 @@ def validate_live(reference, spec, scene, obj, mesh):
     actual = material_receipt(obj, mesh)
     geometry = geometry_digest(mesh.points, mesh.base, mesh.faces, mesh.loops, mesh.polygons, actual["slots"], mesh.matrix)
     keys = obj.data.shape_keys
-    shape = shape_key_digest(_shape_state(obj), obj.active_shape_key_index, keys.use_relative if keys else None)
+    records = _shape_state(obj)
+    index = obj.active_shape_key_index
+    relative = keys.use_relative if keys else None
+    if scope is not None:
+        own_names = {scope["key"].name} if scope["key"] is not None else set()
+        if scope["basis_owned"]:
+            own_names.add(scope["basis_name"])
+        records = [row for row in records if row["name"] not in own_names]
+        _require(index == scope["active_index_before"], "stage_native_geometry_or_keys_changed")
+        if not records and scope["basis_owned"]:
+            relative = None
+    shape = shape_key_digest(records, index, relative)
     _require(actual["binding"] == pinned["material_binding"] and geometry == expected["geometry_sha256"]
              and shape == expected["shape_keys_sha256"], "stage_native_geometry_or_keys_changed")
     guard_deadline(spec)
     return stage
+
+
+def validate_live(reference, spec, scene, obj, mesh):
+    """Check the current saved stage before using any of its native evidence."""
+    return _validate_native(reference, spec, scene, obj, mesh, _SAVED_SCHEMA)
+
+
+def validate_live_base(reference, spec, scene, obj, mesh):
+    """Verify the unchanged original, before any owned trial exists."""
+    return _validate_native(reference, spec, scene, obj, mesh, _LIVE_SCHEMA)
+
+
+def validate_live_scope(reference, spec, scene, obj, scope):
+    """Bind the original of an already verified live scope back to the reference dossier."""
+    _require(scope["session"] == spec["session_id"] and scope["object_uid"] == str(obj.session_uid)
+             and scope["goal"] == "lift_dent", "live_scope_mismatch")
+    return _validate_native(reference, spec, scene, obj, scope["original"], _LIVE_SCHEMA, scope=scope)
