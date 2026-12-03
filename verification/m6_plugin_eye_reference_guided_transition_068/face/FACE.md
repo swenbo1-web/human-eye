@@ -1,0 +1,15 @@
+# 068 · 受控 Face 的有限造型参照
+
+067 小损伤、健康原形复用 066 独占源；两者同一个对象、姿态、拓扑、批准在修范围及正前方深度。操作者只发布一条经过原登记中心的水平截线，位置为中心、鼻侧与外侧各距 1.25 毫米的一点、两端各距 4 毫米的一点，共五个绝对高度。两侧内点到端点各提供一个离散的方向约束。五个点均可在健康及受损文件逐一认回同一原生三角面、角和重心。正面第一层回投最大误差约 0.0000170 毫米，15° 斜侧各点仍首次命中原多边形，最大误差约 0.0000866 毫米。制作约 3.64 秒，含两次独立后台 Blender 启动、核验与关闭。向两个条件交同一份五点数据，完整健康顶点阵列及未标损伤范围只供独立评分。[预登记](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/frozen_001/FROZEN_DESIGN.json) · [实际五点](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/frozen_001/GUIDE_SHARED.json) · [原生读回](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/frozen_001/PUBLIC_RECEIPT.json)
+
+独立评分在看到新候选前冻结，排除五个源三角的所有角点所关联的原生面。保持原许可与物理尺度，受损侧仍有 18 个读数超过 0.006 毫米的原生点，覆盖 45 个完全未标且在许可中的损伤邻接三角面，总面积 19.2450 平方毫米。另冻结 134.1033 平方毫米的原正常未标面用于误伤检查。面积按三角面线性分区积分，深度超过 0.15 毫米分记仍凹或过凸。面积加权深度 RMS 和点度量复量界 0.003 毫米。[冻结私有评分](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/FROZEN_PRIVATE.json)
+
+066 旧笔只用自动几何。它在同一原始受损输入的实存稿中，未标损伤面的 RMS 从 0.09144 升至 0.47021 毫米，仍凹面积从 2.09741 降至 0.75302 平方毫米、过凸面积增加 8.87673 平方毫米。全部实际位移中 59 个原本健康的点超过复量界、32 个超过 0.15 毫米，未标正常面过凸 21.04259 平方毫米。此处按本批独立评分域重算，数值与先前全损域口径不同。[066 真实旧稿的同域重算](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/BASELINE_066_TIGHT.json)
+
+健康原形和用同一网格改灯的两格均实际经过普通插件。两格在五处高度均已落在参照误差内时拒绝新笔。独立读回的 29,299 个原生点摘要、普通入口操作前后基础网格和求值坐标、形态键逐项相同，实际误动 0 点。保留的 328 片未标面面积 156.5415 平方毫米。额外放置在首层的前景使真实普通绑定拒绝，没有扩大皮肤范围。[原健康读回](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/candidate_normal_001/SCORED.json) · [同网格只换灯](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/candidate_light_001/SCORED.json)
+
+## 实际另存及独立重开
+
+小损伤候选经普通入口实际预览、撤回、同坐标再预览、核验并保存。独立开件证明本笔形态键关闭逐点还原输入，再打开逐点恢复被选稿。45 个未标损伤邻接面的 RMS 从 0.091436 降至 0.089616 毫米，0.00182 毫米的差值小于原复量界。最差处从 0.453904 降至 0.144083 毫米，仍凹超差面积 2.097410→0 平方毫米，无超过 0.15 毫米的新凸。放宽到全部合格未标面，RMS 0.032061→0.042035 毫米。单独的未标正常区 RMS 0.000043→0.026733 毫米。相同的 0.15 毫米面积界限下，原正常区没有新超差，但受损副本中共有 119 个原正常点被挪动、115 个超过 0.003 毫米、最大 0.126142 毫米。睑缘、对侧及圈外逐点保持。实际 147 点动，剂量总和 9.434 毫米、峰 0.6304 毫米，旧稿实际总和 25.033 毫米。最大新增接缝二面角为 1.2775°，相对独立健康后缘的二面角 RMS 0.4488°。切线跨边跳变 RMS 0.11377→0.11332。这支持减少最差凹陷及大过冲，整片误差改善未超过复量边界，不能判为无正常皮肤误动。[实际独立几何](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/candidate_tight_001/SCORED.json)
+
+修前和实际另存文件在两个独立 Blender 进程同机位重渲，正面裁图、斜侧、整脸和原尺寸近景共八张逐像素对应普通入口的真实回包。斜侧最大变化 4/255、整脸 3/255、近景 6/255，近景有 178 个像素达到 4/255。将照片作为同稿和可见改变量的证据，表面合理性仍按原生证据和独立评分判断。独立开件评分 2.123 秒，独立渲染和逐像素核对另外 8.893 秒。[修前 1440 局部](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/candidate_tight_images_001/before/closeup.png) · [重开件 1440 局部](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/candidate_tight_images_001/after/closeup.png) · [独立像素核验](D:/HumanEye/runs/M6-PLUGIN-EYE-REFERENCE-GUIDED-TRANSITION-068/face/private_score_001/candidate_tight_images_001/RENDER_REPORT.json)
