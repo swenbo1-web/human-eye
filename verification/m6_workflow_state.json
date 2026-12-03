@@ -30,13 +30,31 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在真实可见的同层皮肤上，给出应接回原走势的线，按相当的实际位移能否改善整块未标皮肤，同时保住睑缘和自然过渡？",
-    "plan_revision": "914c849262ef1982af905c0d403315fe51fee979",
-    "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。"
+    "next_research_question": "在普通插件启用当前皮肤部位时，能否只读验证一次真实用户所选方向，并在同部位合法换档时复用？",
+    "plan_revision": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
+    "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
+    "transition_guide_status": "单一受控 Face 的工程收益已封存。出现独立角色的合法造型导引、可靠对应与足量未标误差后，才复议跨角色。"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-USER-DIRECTION-READBACK-047",
+    "status": "dispatched_readonly_user_direction_readback",
+    "contract": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_TASK.md",
+    "contract_commit": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
+    "contract_blob": "65590a57e2dabc0973537605e2779907da8f400c",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "d4feaf988b92b6427614dc9b98fdc28a9b8ace81",
+    "implementation_start_product": "cd05c01ebf05628861e4f1c78097bf121c51d232",
+    "scope": "只读验证用户本人在当前编辑范围选择的方向能否到达普通插件，同一部位合法换档复用及失效控制，零模型、零试笔。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+  },
+  "prior_plugin_refine_transition_guide_046": {
     "id": "M6-PLUGIN-REFINE-TRANSITION-GUIDE-046",
-    "status": "dispatched_whole_patch_transition_comparison",
+    "status": "reviewed_single_controlled_face_only_no_natural_transfer",
     "contract": "docs/M6_PLUGIN_REFINE_TRANSITION_GUIDE_046_TASK.md",
     "contract_commit": "914c849262ef1982af905c0d403315fe51fee979",
     "contract_blob": "407b9093efb5319e3417041e028090e2cd6161f0",
@@ -47,9 +65,21 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。"
+    "continuation": "实施封存回报或实际外部阻塞唤醒本对话，按用户要求不轮询。",
+    "implementation_commit": "d4feaf988b92b6427614dc9b98fdc28a9b8ace81",
+    "product": "3522e7331f75543e0914b8f1ea847a48b3ecbb5a",
+    "review": "docs/M6_PLUGIN_REFINE_TRANSITION_GUIDE_046_REVIEW.md",
+    "audit": "verification/m6_transition_guide_046_review/RESULTS.json",
+    "planning_commit": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
+    "raw_count": 1613,
+    "raw_inventory_sha256": "9c81a2cb696775a1fb3568d265c3234db93eceabdcbe38fe4fd8d2f2ddc94b86",
+    "findings": [
+      "Face 相当实际位移下，未标皮肤整体误差 0.039272→0.034053 毫米，超差面积 1.593773→0.307647 平方毫米。",
+      "155 面更近，43 面变差。保护与可编辑重开成立。两张普通照片在过渡线两侧一毫米内最大差 1/255。",
+      "旧计量界下超差面积仍至少少 0.807552 平方毫米，整区误差差值低于旧 0.006 毫米界。无独立家族资格或风持外观结论。"
+    ]
   },
   "prior_plugin_refine_direction_source_045": {
     "id": "M6-PLUGIN-REFINE-DIRECTION-SOURCE-045",
@@ -1714,7 +1744,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "045 已独立复核，046 已送达原实施对话。等待封存或实际外部阻塞回报。",
+  "last_observed_status": "046 已独立复核，047 已送达原实施对话。等待封存、真实可操作的选择入口或外部阻塞回报。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -2462,8 +2492,8 @@
     "contract_commit": "9f0d2cc3dcd9d7c0213c4fe62ad24af7b85ac077"
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-REFINE-TRANSITION-GUIDE-046",
-    "contract_commit": "914c849262ef1982af905c0d403315fe51fee979",
+    "cycle_id": "M6-PLUGIN-REFINE-USER-DIRECTION-READBACK-047",
+    "contract_commit": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
