@@ -53,6 +53,10 @@ def balance_offer(spec, scope, obj, live, light_delta, root, light_forecast, pro
     n.require(not (movable & (~allowed | hard)).any() and not movable[fixed].any()
               and same_points(live.points[~movable], root[~movable]),
               "local_refine_center_nose_balance_support_not_verified")
+    original = scope["original"]
+    light_delta = np.where(movable[:, None], light_delta, 0.)
+    n.require(same_points(n.shape_key_write_coordinates(root, light_delta, original.matrix), light_forecast),
+              "local_refine_center_nose_balance_rounded_light_support_changed")
     scaled, diagnostics = solve(
         before, subtle, light, spec["registration"], reference, light_delta=light_delta,
         allowed_vertices=allowed, protected_vertices=hard, edges=scope["edges"],
@@ -65,7 +69,6 @@ def balance_offer(spec, scope, obj, live, light_delta, root, light_forecast, pro
     n.require(np.all(fractions >= -1e-12) and np.all(fractions <= 1 + 1e-12)
               and np.allclose(scaled[movable], old * fractions[:, None], rtol=0, atol=1e-12),
               "local_refine_center_nose_balance_solver_exceeds_light_displacement")
-    original = scope["original"]
     forecast = n.shape_key_write_coordinates(root, scaled, original.matrix)
     changed = np.any(forecast != root, axis=1) | np.any(forecast != live.points, axis=1)
     n.require(np.any(changed) and not (changed & ~movable).any(),
