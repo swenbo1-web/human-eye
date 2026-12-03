@@ -1,6 +1,5 @@
 """Read-only coarse eye-band rays from the actual evaluated Blender scene."""
 from collections import Counter, defaultdict
-from pathlib import Path
 from time import perf_counter_ns
 from uuid import uuid4
 
@@ -298,6 +297,17 @@ def _frames(spec, obj, config, chosen, key):
             for role,value in frames.items()], {"render_wall_ns":perf_counter_ns()-start,"worker":worker}
 
 
+def _appearance(scene, obj, geometry):
+    """Bind the photo request to the observed material, light and display state."""
+    _, surface, _ = visual.context(scene,obj,geometry)
+    lights = [(lamp.name_full, visual._properties(lamp.data), visual._node_tree(lamp.data.node_tree))
+              for lamp in sorted(scene.objects,key=lambda item:item.name_full)
+              if lamp.type == "LIGHT" and not lamp.hide_render]
+    world = scene.world
+    world_inputs = None if world is None else [visual._properties(world),visual._node_tree(world.node_tree)]
+    return visual._stamp([surface,lights,world_inputs,visual._properties(scene.view_settings)])
+
+
 def dispatch(spec, host=None):
     from .local_refine_coarse_eye_rank import prepare_eye, rank_prepared
 
@@ -315,9 +325,12 @@ def dispatch(spec, host=None):
     result = rank_prepared(prepared,config.get("weights") if config["arm"] == "learned" else None)
     selected = result["candidates"]
     geometry = acquired["source_state_sha256"]
-    lights = [(lamp.name, tuple(tuple(r) for r in lamp.matrix_world), lamp.hide_render, lamp.data.type,
-               lamp.data.energy, tuple(lamp.data.color)) for lamp in scene.objects if lamp.type == "LIGHT"]
-    signature = native.fingerprint([source_hash,geometry,config,acquired["coverage"],selected,lights,native.scene_manifest(scene)])
+    try:
+        appearance = _appearance(scene,obj,geometry)
+    except ValueError:
+        appearance = None
+    signature = native.fingerprint([source_hash,geometry,config,acquired["coverage"],selected,appearance,
+                                    native.frame_identity(scene),native.scene_manifest(scene)])
     ref = "coarse-eye:" + signature
     native.require(spec.get("observation_ref",ref) == ref,"coarse_eye_observation_expired_rescan")
     for index, patch in enumerate(selected,1):
@@ -329,11 +342,15 @@ def dispatch(spec, host=None):
     public = {"status":"examined","observation_ref":ref,"armed_source_file_sha256":source_hash,"writes":0,
               "arm": config["arm"],"source_object":obj.name,"frame":config["frame"],"source_geometry_sha256":acquired["source_geometry_sha256"],
               "coverage":acquired["coverage"],"candidates":selected,"area_budget":result["area_budget"],
+              "coverage_measure":"projected front sample cells; oblique evidence verifies a representative point per native triangle",
               "boundary_shape_evidence":evaluated,"capture_ns":acquired["capture_ns"],
-              "overview": {"op":"diagnose_coarse_eye","session_id":spec["session_id"],"pictures":"overview"},
+              "overview": ({"op":"diagnose_coarse_eye","session_id":spec["session_id"],"pictures":"overview"}
+                           if appearance is not None else None),
+              "current_photo_state": "bound" if appearance is not None else "unverified_render_inputs",
               "current_cause_limitation":"Static geometry and resolved normal differences prioritize a closer look, with lighting/material and multiple causes still possible.",
               "work_ns":perf_counter_ns()-started}
     if spec.get("pictures","none") != "none":
+        native.require(appearance is not None,"coarse_eye_current_photo_inputs_unverified")
         index = spec.get("candidate_index")
         native.require(index is None or index <= len(selected),"coarse_eye_current_candidate_not_available")
         public["_coarse_eye_images"],public["image_work"] = _frames(spec,obj,config,selected[index-1] if index else None,signature)
