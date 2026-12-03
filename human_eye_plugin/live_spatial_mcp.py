@@ -2792,7 +2792,7 @@ class LiveSpatialMCPServer:
                     or arguments.keys() - {'session_id', 'case_id', 'response_detail'}):
                 raise ValueError('regional_modeling_requires_session_and_case')
             return _tool_result(self.service.regional_modeling(
-                arguments['session_id'], arguments['case_id'], arguments.get('response_detail', 'brief')))
+                arguments['session_id'], arguments['case_id'], arguments.get('response_detail', 'brief')), is_error=False)
         if name == 'human_eye_local_refine':
             if self.spatial_task_only or editor is None:
                 raise ValueError('local_refine_not_enabled')
