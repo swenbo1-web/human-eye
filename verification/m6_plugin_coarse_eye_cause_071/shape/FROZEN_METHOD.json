@@ -1,0 +1,33 @@
+{
+  "contract": "5e85315f0fc2e8dd3e106b892c6e843cd355f9c8:docs/M6_PLUGIN_COARSE_EYE_CAUSE_071_TASK.md",
+  "source": "First frozen ordinary A nomination with two-view native foreground-verified depth, chosen without opening new Face truth. If the list has no such nomination, an explicitly separate manufactured-location recovery control may be reported and never substituted for the A-selected experiment.",
+  "distance_mm": {
+    "nomination_rebind_error": 0.003,
+    "first_layer_error": 0.003,
+    "aperture_radius": 4.75,
+    "ring_inner_radius": 5.5,
+    "ring_outer_radius": 8.5,
+    "lower_lid_keepout_below_corner_line": 8.0,
+    "corner_line_scoped_edit_limit": 21.0,
+    "corner_line_read_only_limit": 29.0,
+    "eye_halfwidth_inset": 0.5,
+    "response_cap": 0.65,
+    "evaluation_threshold": 0.15,
+    "evaluation_repeat": 0.003,
+    "huber_residual": 0.20,
+    "ring_holdout_error_p90_limit": 0.45,
+    "center_prediction_range_limit": 0.8,
+    "unseen_center_offset_demo": 0.35
+  },
+  "same_skin": "Native edge-connected triangles of one material, front-facing normals, first layer at centroid in frontal and at least one of the fixed obliques. An allowed vertex requires every incident face to be a verified component and all incident 2%-inset corner material points to meet the same depth tests. Ray matches include polygon, object, and distance.",
+  "ray_face_normal_min_dot": 0.20,
+  "edge_face_normal_min_dot": 0.58,
+  "aperture_response_taper": "(1-r_squared)^2, exact zero at nominal rim; for every allowed vertex use only nonnegative movement along the fixed front direction. Neighbour smoothing and quadratic fitting use the same response cap and taper.",
+  "plain_smoothing": "One unweighted mean of immediate current neighbours, projected along the stated outward direction; no iteration, no reference.",
+  "annulus_fit": {"basis": ["1", "x", "y", "x*x", "x*y", "y*y"], "xy_scale_mm": 8.5,
+    "reweight_passes": 4, "sector_count": 8, "minimum_unique_vertices": 24,
+    "minimum_per_sector": 2, "maximum_condition_number": 100,
+    "interval": "Envelope of leave-one-angular-sector-out estimates expanded by the maximum of the held-out absolute error P90 and 0.003 mm. Empirical support width only. Predicted low endpoint used for conservative outward response.",
+    "counterexample": "Add +/- 0.35 mm times (1-r_squared)^2 over the aperture. Both agree exactly in position and first derivative against the zero-extension at the aperture rim. This is a continuum ambiguity witness, not a measured outcome."},
+  "candidate_writes": "None. Calculation uses arrays in an independently opened private copy, the nomination and material support carry no write permission. Retain the existing file. Read-only pressure testing is separate from the model or product state."
+}
