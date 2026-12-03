@@ -30,15 +30,32 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "以风持正常左眼下为只读参照，核实右眼下修前和已有试稿还差多少。",
-    "plan_revision": "d4b812ca64e5d8aeb1ef80b446931f5ba54d952f",
+    "next_research_question": "普通插件能否一次只读返回有依据的双侧 7 毫米截面和整片覆盖不足。",
+    "plan_revision": "732aab0f1a7c7c695bbeefa0a6cd5febb317d860",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "单一受控 Face 的工程收益已封存。出现独立角色的合法造型导引、可靠对应与足量未标误差后，才复议跨角色。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-OPPOSITE-EYE-ENTRY-049",
+    "status": "dispatched_ordinary_read_only_bilateral_measure",
+    "contract": "docs/M6_PLUGIN_REFINE_OPPOSITE_EYE_ENTRY_049_TASK.md",
+    "contract_commit": "732aab0f1a7c7c695bbeefa0a6cd5febb317d860",
+    "contract_blob": "a5ac8ed187ab8151e164711249147ba2361ee14f",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "bac8e9e88e91b179b5b32244908bfd4a958aacf3",
+    "implementation_start_product": "3522e7331f75543e0914b8f1ea847a48b3ecbb5a",
+    "scope": "把已登记风持双眼的可证横线及覆盖不足结论接入普通只读回包，保留对侧写入保护。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "等待实施对话主动回报，按真实普通回执独立复核。"
+  },
+  "prior_plugin_refine_opposite_eye_048": {
     "id": "M6-PLUGIN-REFINE-OPPOSITE-EYE-048",
-    "status": "dispatched_readonly_opposite_eye_comparison",
+    "status": "reviewed_cross_section_measured_patch_unknown_ordinary_bilateral_missing",
     "contract": "docs/M6_PLUGIN_REFINE_OPPOSITE_EYE_048_TASK.md",
     "contract_commit": "d4b812ca64e5d8aeb1ef80b446931f5ba54d952f",
     "contract_blob": "bb34998aaa3bef04a13801766bd284480b052208",
@@ -48,9 +65,14 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "按实施回报复核两侧配准、有效区域和三稿余差。"
+    "continuation": "三稿和有效横线经独立网格复算；049 验证普通只读入口。",
+    "implementation_commit": "bac8e9e88e91b179b5b32244908bfd4a958aacf3",
+    "review": "docs/M6_PLUGIN_REFINE_OPPOSITE_EYE_048_REVIEW.md",
+    "audit": "verification/m6_opposite_eye_048_review/RESULTS.json",
+    "raw_count": 393,
+    "raw_inventory_sha256": "80b2f2647219e495f61c71f1dac20fe3df9ae88cbc3a71b68a83cd798f77846d"
   },
   "prior_plugin_refine_user_direction_readback_047": {
     "id": "M6-PLUGIN-REFINE-USER-DIRECTION-READBACK-047",
@@ -1789,7 +1811,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "047 恢复已核，真人方向未定。048 对侧几何量测已下发，等待实施回报。",
+  "last_observed_status": "048 已独立复核；049 普通只读接入已下发。当前无需真人点选。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
