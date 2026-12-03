@@ -30,15 +30,31 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "待本人方便时，验证一次真实方向选择能否到达普通插件，并在同部位许可换档时复用。",
-    "plan_revision": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
+    "next_research_question": "以风持正常左眼下为只读参照，核实右眼下修前和已有试稿还差多少。",
+    "plan_revision": "d4b812ca64e5d8aeb1ef80b446931f5ba54d952f",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "单一受控 Face 的工程收益已封存。出现独立角色的合法造型导引、可靠对应与足量未标误差后，才复议跨角色。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-OPPOSITE-EYE-048",
+    "status": "dispatched_readonly_opposite_eye_comparison",
+    "contract": "docs/M6_PLUGIN_REFINE_OPPOSITE_EYE_048_TASK.md",
+    "contract_commit": "d4b812ca64e5d8aeb1ef80b446931f5ba54d952f",
+    "contract_blob": "bb34998aaa3bef04a13801766bd284480b052208",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "4825f7d98c9ba23775fbfe903c5763a3d554edb1",
+    "scope": "风持 V21 以用户指定的正常对侧作参照，只读量修前及已有两档试稿的几何、误差和覆盖。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "按实施回报复核两侧配准、有效区域和三稿余差。"
+  },
+  "prior_plugin_refine_user_direction_readback_047": {
     "id": "M6-PLUGIN-REFINE-USER-DIRECTION-READBACK-047",
-    "status": "sealed_readonly_engineering_reviewed_human_choice_unmeasured",
+    "status": "closed_recovery_verified_no_human_choice",
     "contract": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_TASK.md",
     "contract_commit": "0aab78f0b80d1e3d9a49bd8e2308c1aff95520a9",
     "contract_blob": "65590a57e2dabc0973537605e2779907da8f400c",
@@ -51,8 +67,8 @@
     "dispatch_attempts": 1,
     "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "已封存并复核。等用户明确表示当下可操作，才用原候选重新呈现一次只读面板并核同会话真实回执。当前无自动重弹或轮询。",
-    "awaiting_user_window_availability": true,
+    "continuation": "窗口已关闭，未取得真人选择。用户希望通过两眼对比验证局部修形。",
+    "awaiting_user_window_availability": false,
     "implementation_commit": "a29f2d9c2cb6c1a040600a76862b71f3e77c9f71",
     "product": "ddad16a285f65f2af081fd311d04ee3e56d3ffa4",
     "review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
@@ -69,6 +85,16 @@
       "trial_strokes": 0,
       "saved_files": 0,
       "reopen_dispatched": false
+    },
+    "recovery_implementation_commit": "4825f7d98c9ba23775fbfe903c5763a3d554edb1",
+    "recovery_inventory_sha256": "004c1651fbf99e6f5ccf2851f08df062d64d6373e8db04ba821745bd9b5e4f73",
+    "recovery_raw_count": 1884,
+    "recovery_outcome": {
+      "window": "human_008",
+      "ordinary_direction_reads": 337,
+      "human_choice": null,
+      "trial_strokes": 0,
+      "saved_files": 0
     }
   },
   "prior_plugin_refine_transition_guide_046": {
@@ -1763,7 +1789,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "047 已封存并独立复核。风持只读面板已关闭，未捕获本人选择。等用户明确可操作后再恢复。",
+  "last_observed_status": "047 恢复已核，真人方向未定。048 对侧几何量测已下发，等待实施回报。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
