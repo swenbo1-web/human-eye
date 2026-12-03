@@ -159,7 +159,8 @@ class LocalRefinement:
                 or not expected <= settings.keys() or settings.keys() - expected - {"visual", "reopen", "review_file", "measurement", "trial_limits",
                                                                 "sparse_targets", "guided_actions", "partial_light",
                                                                 "regional_permission", "center_permission", "regional_visual",
-                                                                "require_regional_visual_review", "historical_transition", "local_profile"}):
+                                                                "require_regional_visual_review", "historical_transition", "local_profile",
+                                                                "transition_guide"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -259,6 +260,12 @@ class LocalRefinement:
                 raise ValueError("local_refine_sparse_requires_separate_registered_edit_scope")
             validate_sparse_targets(self.sparse_targets)
             self.spec["sparse_targets"] = deepcopy(self.sparse_targets)
+        if "transition_guide" in settings:
+            from .local_refine_transition_guide import validate_guide
+            if self.sparse_targets is None or self.selected_permission is not None:
+                raise ValueError("local_refine_transition_guide_requires_registered_sparse_scope")
+            validate_guide(settings["transition_guide"])
+            self.spec["transition_guide"] = deepcopy(settings["transition_guide"])
         self.guided_actions = settings.get("guided_actions", False)
         if type(self.guided_actions) is not bool or self.guided_actions and self.sparse_targets is None:
             raise ValueError("local_refine_guided_actions_requires_sparse_edit_session")
