@@ -244,6 +244,33 @@ def _read_grid(spec, ray, side, direction, units, xy, expected=None):
                              "missing_oblique_same_point": obsolete, "total_sample_sites": len(depth)}
 
 
+def _damage_sensor_depths(spec, ray, frame, direction, units, sample_mm, component=None):
+    scale = .5 * np.array([frame["width_mm"], frame["height_mm"]])
+    # Continue to require the original first material and an independent
+    # oblique hit. Wider *read* support does not enter the writable brush.
+    observation = {**frame, "support_top_mm": min(-6., frame["support_top_mm"])}
+    return _read_grid(spec, ray, observation, direction, units, sample_mm/scale, component)
+
+
+def _damage_request(spec, scope, settings, ray, reference_ray, candidates, unit_mm, component):
+    from .local_refine_eye_damage import detect_basin
+
+    position = np.linspace(-9., 9., 37)
+    sample_mm = np.column_stack([axis.ravel() for axis in np.meshgrid(position, position)])
+    direction = scope["direction"]
+    depth, _, coverage = _damage_sensor_depths(spec, ray, settings["target"], direction, unit_mm,
+                                               sample_mm, component)
+    opposite, _, ref_coverage = _damage_sensor_depths(spec, reference_ray, settings["reference"],
+                                                      direction, unit_mm, sample_mm)
+    center, axis, _ = _read_frame(settings["target"], direction, unit_mm)
+    query_mm = (scope["original"].world[candidates]-center) @ axis.T * unit_mm
+    request, assessment = detect_basin(sample_mm, depth, opposite, query_mm)
+    return request, {"damage_discrimination": {**assessment, "grid_step_mm": .5, "read_only": True},
+                     "coverage": {"target": coverage, "reference": ref_coverage},
+                     "source_material_registration": [settings["material"],
+                         settings.get("reference_material", settings["material"])]}
+
+
 def limited_field(distance_mm, weights, edges, lengths_mm, amount_mm, gradient_cap):
     """Use the original per-point, total and adjacent vertex bounds for either target."""
     distance_mm = np.asarray(distance_mm, dtype=np.float64).copy()
@@ -277,6 +304,7 @@ def reconstruct_delta(spec, scope, obj, amount):
     if len(candidates) < 4:
         return None, {**diagnostic, "status": "insufficient_evidence",
                       "reason": "insufficient_vertices_in_protected_eye_brush"}
+    discriminate = spec.get("eye_damage_discrimination") is True
     xy = _grid()
     ray, writable, reference_slot = _ray_access(spec, obj, original, settings["material"],
                                                 settings.get("support_materials", ()),
@@ -286,25 +314,36 @@ def reconstruct_delta(spec, scope, obj, amount):
     anchor_hit = ray(scope["anchor"], direction, 250./unit_mm, 500./unit_mm)
     if anchor_hit is None or anchor_hit[3] != writable:
         return None, {**diagnostic, "status": "insufficient_evidence", "reason": "registered_eye_anchor_layer_unknown"}
-    depth, key, target_coverage = _read_grid(spec, ray, target, direction, unit_mm, xy, anchor_hit[2])
     def reference_ray(position, ray_direction, offset, length):
         first = ray(position, ray_direction, offset, length)
         return first if first is not None and first[3] == reference_slot else None
-    opposite, _, opposite_coverage = _read_grid(spec, reference_ray, settings["reference"], direction, unit_mm, xy)
-    diagnostic.update(coverage={"target": target_coverage, "reference": opposite_coverage})
-    target_depth, fit = fit_eye_surface(xy, depth, opposite, local[candidates], target["canthal_width_mm"],
-                                        learned=settings.get("learned"))
-    diagnostic.update(fit=fit)
-    if target_depth is None:
-        return None, {**diagnostic, "status": "insufficient_evidence", "reason": fit["reason"]}
-    actual_depth = (world[candidates]-origin) @ direction * unit_mm
-    demand = target_depth-actual_depth
-    if not np.isfinite(demand).all():
-        return None, {**diagnostic, "status": "insufficient_evidence", "reason": "target_depth_not_finite"}
-    # Only positive motion has been authorized. Zero-order and first-order fade
-    # are both zero at the ellipse rim before the original mesh limits are applied.
-    taper = np.square(np.maximum(0., 1.-radial[candidates]**2))
-    request = np.maximum(0., demand-.015)*taper
+    key = anchor_hit[2]
+    if discriminate:
+        request, receipt = _damage_request(spec, scope, settings, ray, reference_ray, candidates, unit_mm, key)
+        diagnostic.update(receipt)
+        if request is None:
+            return None, {**diagnostic, "status": "insufficient_evidence",
+                          "reason": receipt["damage_discrimination"].get("reason", "damage_basin_not_verified")}
+        demand = np.asarray(request, dtype=np.float64)
+        if demand.shape != (len(candidates),) or not np.isfinite(demand).all() or np.any(demand < 0):
+            raise ValueError("local_refine_eye_damage_nonfinite_or_outside_query")
+        request = demand
+    else:
+        depth, _, target_coverage = _read_grid(spec, ray, target, direction, unit_mm, xy, key)
+        opposite, _, opposite_coverage = _read_grid(spec, reference_ray, settings["reference"], direction, unit_mm, xy)
+        diagnostic.update(coverage={"target": target_coverage, "reference": opposite_coverage})
+        target_depth, fit = fit_eye_surface(xy, depth, opposite, local[candidates], target["canthal_width_mm"],
+                                            learned=settings.get("learned"))
+        diagnostic.update(fit=fit)
+        if target_depth is None:
+            return None, {**diagnostic, "status": "insufficient_evidence", "reason": fit["reason"]}
+        actual_depth = (world[candidates]-origin) @ direction * unit_mm
+        demand = target_depth-actual_depth
+        if not np.isfinite(demand).all():
+            return None, {**diagnostic, "status": "insufficient_evidence", "reason": "target_depth_not_finite"}
+        # Zero-order and first-order fade at the ellipse rim.
+        taper = np.square(np.maximum(0., 1.-radial[candidates]**2))
+        request = np.maximum(0., demand-.015)*taper
     oblique = .965925826*direction+.258819045*axes[0]
     proposals = np.zeros(len(world), dtype=np.float64)
     point_unknown = 0
@@ -328,6 +367,10 @@ def reconstruct_delta(spec, scope, obj, amount):
     limited, bounds = limited_field(proposals, scope["weights"], scope["edges"], scope["lengths"]*1000.,
                                     amount*1000., .55)
     diagnostic.update(bounds)
+    if discriminate:
+        diagnostic.update(considered_native_vertices=candidates.tolist(),
+                          proposed_native_vertices=np.flatnonzero(limited).tolist(),
+                          preserved_native_edges="unproved_or_outside_support_and_registered_hard_regions")
     if np.count_nonzero(limited > MOTION_FLOOR_MM) < 4:
         return None, {**diagnostic, "status": "unchanged",
                       "reason": "visible_same_layer_shape_gain_below_safe_motion_floor"}

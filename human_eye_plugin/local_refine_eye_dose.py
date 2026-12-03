@@ -64,3 +64,28 @@ def propose(spec, scope, obj, live, amount):
     if slope > native.MAX_SLOPE:
         return unavailable("local_refine_eye_surface_retained_support_over_slope_limit")
     return delta, estimate, work, proof["before"]
+
+
+def assess(spec):
+    """Return the bound proposal and non-writing reasons before an explicit trial."""
+    import bpy
+    from . import local_refine_native as native
+
+    native.isolated_file(spec)
+    state = bpy.app.driver_namespace.get(native.STORE, {"scope": None})
+    scope, obj = native.bound_scope(state, spec)
+    native.require(spec.get("eye_damage_discrimination") is True and scope["goal"] == "reconstruct_eye"
+                   and scope["ref"] == spec["scope_ref"] and scope["active"] is None,
+                   "local_refine_eye_damage_requires_current_original_scope")
+    strength = spec["strength"]
+    limits = spec.get("trial_limits", {"strengths": native.STRENGTH_FRACTIONS})
+    native.require(strength in limits["strengths"] and strength in native.STRENGTH_FRACTIONS,
+                   "local_refine_eye_damage_requested_strength_not_authorized")
+    live = native.verify_unchanged_context(scope, obj, spec)
+    delta, evidence, _, proof = propose(spec, scope, obj, live, native.STRENGTH_FRACTIONS[strength]*scope["radius"])
+    native.verify_unchanged_context(scope, obj, spec)
+    return {"status": "assessed", "reads": "registered_current_skin", "writes": 0, "read_only": True,
+            "strength": strength, "scope_ref": scope["ref"], "object": obj.name,
+            "native_source_triangle": spec["registration"]["source_triangle"],
+            "evaluated_geometry_sha256": live.geometry(), "surface_estimate": evidence,
+            "visible_support": proof, "draft_eligibility": "proposal_only" if delta is not None else "keep_original"}

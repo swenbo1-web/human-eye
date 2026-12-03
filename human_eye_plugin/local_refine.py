@@ -24,6 +24,7 @@ _FIELDS = {
     "bind": {"region_ref", "evidence_ref", "layer", "goal", "protect"},
     "preview": {"scope_ref", "edit", "strength"},
     "plan_visible_lift": {"scope_ref", "strength"},
+    "assess_eye_damage": {"scope_ref", "strength"},
     "review": {"preview_ref"},
     "revert": {"preview_ref"},
     "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
@@ -162,7 +163,8 @@ class LocalRefinement:
                                                                 "regional_permission", "center_permission", "regional_visual",
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
-                                                                "review_originals_root", "eye_surface", "eye_surface_visible_only"}):
+                                                                "review_originals_root", "eye_surface", "eye_surface_visible_only",
+                                                                "eye_damage_discrimination"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -372,6 +374,10 @@ class LocalRefinement:
         visible_only = settings.get("eye_surface_visible_only", False)
         if type(visible_only) is not bool or (visible_only and not self.eye_surface_enabled):
             raise ValueError("local_refine_eye_surface_visible_only_requires_owned_reconstruction")
+        self.eye_damage_discrimination = settings.get("eye_damage_discrimination", False)
+        if (type(self.eye_damage_discrimination) is not bool or
+                self.eye_damage_discrimination and not self.eye_surface_enabled):
+            raise ValueError("local_refine_eye_damage_requires_owned_reconstruction")
         if self.eye_surface_enabled:
             from .local_refine_eye_surface import validate_eye_surface
 
@@ -381,6 +387,8 @@ class LocalRefinement:
                 raise ValueError("local_refine_eye_surface_requires_separate_editable_comparison")
             validate_eye_surface(settings["eye_surface"])
             self.spec["eye_surface"] = deepcopy(settings["eye_surface"])
+            if self.eye_damage_discrimination:
+                self.spec["eye_damage_discrimination"] = True
             if visible_only:
                 self.spec["eye_surface_visible_only"] = True
             service.host.enable_local_refine(eye_surface=True)
@@ -413,6 +421,8 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if not getattr(self, "eye_damage_discrimination", False):
+            schema["properties"]["op"]["enum"].remove("assess_eye_damage")
         if not self.ordinary_guidance:
             schema["properties"]["op"]["enum"].remove("plan_visible_lift")
         else:
@@ -679,6 +689,9 @@ class LocalRefinement:
                 "around the patch and the registered opposite eye. Unknown, protected and outside areas stay fixed. "
                 "Compare complete matched views and read the native protection checks before selecting or reverting. "
                 "Only an explicitly selected, reviewed draft can be saved and verified by independent reopening.")
+            if getattr(self, "eye_damage_discrimination", False):
+                tool["description"] += (" Run assess_eye_damage first with the current scope_ref and authorized strength. "
+                    "It is read-only and reports continuous support, known and unknown positions and estimated error.")
         return tool
 
     def _action(self, op, **args):
@@ -1201,6 +1214,9 @@ class LocalRefinement:
             if intent == "lift_dent":
                 actions.update({f"plan_visible_lift_{strength}": self._action("plan_visible_lift",
                                 scope_ref=scope, strength=strength) for strength in strengths if strength in permitted})
+            if intent == _EYE_SURFACE_INTENT and getattr(self, "eye_damage_discrimination", False):
+                actions.update({f"assess_{strength}": self._action("assess_eye_damage", scope_ref=scope,
+                                strength=strength) for strength in strengths if strength in permitted})
             return {**value, "guided_refine": {
                         "confirmed": "current_shape_key_scope",
                         "decision": "Binding moved no points. Only send an explicitly authorized trial."},
@@ -1410,6 +1426,8 @@ class LocalRefinement:
             raise ValueError("local_refine_sparse_targets_not_configured")
         if op == "plan_visible_lift" and (not self.ordinary_guidance or getattr(self, "eye_surface_enabled", False)):
             raise ValueError("local_refine_visible_lift_requires_ordinary_armed_session")
+        if op == "assess_eye_damage" and not getattr(self, "eye_damage_discrimination", False):
+            raise ValueError("local_refine_eye_damage_requires_owned_reconstruction")
         fields = set(args) - {"op", "session_id"}
         if op == "measure_sparse" and args.get("preview_ref") == "current":
             if fields != {"preview_ref", "measurement_detail"} or args["measurement_detail"] != "points":
