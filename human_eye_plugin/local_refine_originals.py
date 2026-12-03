@@ -3,6 +3,7 @@
 from hashlib import file_digest
 import os
 from time import perf_counter_ns
+from urllib.parse import quote
 
 
 _VIEWS = {"target_angle": "Current oblique detail", "portrait": "Current full face"}
@@ -40,7 +41,7 @@ def _publish(root, draft, frame, source):
             target.unlink(missing_ok=True)
         raise
     return {"role": frame["role"], "state": "current", "path": target.as_posix(),
-            "markdown_link": f"[{_VIEWS[role]}](<{target.as_posix()}>)",
+            "markdown_link": f"[{_VIEWS[role]}]({quote(target.as_posix(), safe='/:')})",
             "width": frame["width"], "height": frame["height"], "bytes": frame["bytes"],
             "sha256": frame["sha256"], "publication": "written" if linked else "reused"}
 
