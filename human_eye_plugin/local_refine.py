@@ -160,7 +160,8 @@ class LocalRefinement:
                                                                 "sparse_targets", "guided_actions", "partial_light",
                                                                 "regional_permission", "center_permission", "regional_visual",
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
-                                                                "transition_guide", "opposite_eye", "center_nose_balance"}):
+                                                                "transition_guide", "opposite_eye", "center_nose_balance",
+                                                                "review_originals_root"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -293,6 +294,16 @@ class LocalRefinement:
             if actual != self.review_file["sha256"]:
                 raise ValueError("local_refine_saved_review_reference_mismatch")
             self.spec["review_file"] = {"path": str(before), "sha256": actual}
+        self.review_originals_root = None
+        if "review_originals_root" in settings:
+            directory = settings["review_originals_root"]
+            if self.review_file is None or type(directory) is not str or not Path(directory).is_absolute():
+                raise ValueError("local_refine_originals_require_owned_saved_review_directory")
+            root = _inside(directory, workspace)
+            if (not root.is_dir() or root.is_relative_to(self.visual_root)
+                    or source.is_relative_to(root) or before.is_relative_to(root)):
+                raise ValueError("local_refine_originals_require_separate_delivery_directory")
+            self.review_originals_root = root
         self.opposite_eye_ref = None
         self.opposite_eye_live = False
         self.opposite_eye_change = False
@@ -581,24 +592,21 @@ class LocalRefinement:
                     "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
                 )
                 if self.opposite_eye_change:
-                    schema["properties"]["profile_detail"]["description"] = (
-                        "On review, opposite_eye_change measures change from the registered comparison draft to the "
-                        "current saved draft using the opposite eye as reference. opposite_eye measures only the current "
-                        "draft. summary reports the registered local shape against its endpoint chord.")
-                    schema["properties"]["reference_ref"]["description"] = (
-                        "Use this registered value on review with profile_detail=opposite_eye_change or opposite_eye. "
-                        "Both queries use preview_ref=current and this saved session's session_id.")
-                    tool["description"] = (
-                        "Read-only review of registered saved drafts. For changes between the two drafts relative to "
-                        "the opposite eye, start with op=review, profile_detail=opposite_eye_change, preview_ref=current "
-                        "and the session_id and reference_ref given in this schema. This compares the registered comparison "
-                        "draft to the current saved draft and reports measurements, alignment sensitivity, coverage and "
-                        "unknowns without requiring pictures. If pictures are also requested, use op=view_preview in the "
-                        "same session with preview_ref=current. For a pictures-only request, go directly to view_preview. "
-                        "Choose view_set=detail for front and oblique detail, portrait for the full face, or complete for "
-                        "these views together. Use the image roles in the reply to distinguish the comparison and current "
-                        "drafts. To measure the current draft's two sides only, use the same review fields with "
-                        "profile_detail=opposite_eye. Local chord review and target-depth measurement remain separate reads.")
+                    schema["properties"]["reference_ref"]["description"] += (
+                        " Use the same registered reference with profile_detail=opposite_eye_change.")
+                    tool["description"] += (
+                        " Optionally use review with profile_detail=opposite_eye_change to compare the two configured saved "
+                        "drafts and identify where nearer-to-reference readings are stable or depend on alignment. Read only.")
+        if self.review_originals_root is not None:
+            schema["properties"]["deliver_originals"] = {"const": "current", "description": (
+                "Only on view_preview for a request to give the user the current saved draft's original images. "
+                "Use view_set=complete for the oblique detail and full-face originals. Use the returned Markdown links.")}
+            tool["description"] = (
+                "To give the user openable originals of the current saved draft, use op=view_preview, "
+                "preview_ref=current, view_set=complete, deliver_originals=current and this session_id. "
+                "Include the markdown_link values in originals_delivery.files in the final reply. Report any missing "
+                "views. The original-image files come from the current draft. The comparison images in the normal "
+                "image blocks include both the before and current drafts. " + tool["description"])
         return tool
 
     def _action(self, op, **args):
@@ -1243,7 +1251,8 @@ class LocalRefinement:
             root = self.visual_root.resolve(strict=True)
             if root != self.visual_root or not root.is_dir():
                 raise ValueError("local_refine_visual_root_identity_changed")
-        blocks, metadata = [], []
+        blocks, metadata, originals = [], [], []
+        deliver_originals = args.get("deliver_originals") == "current"
         total_bytes = omitted_bytes = 0
         for row in rows:
             source = _inside(row["path"], root)
@@ -1255,6 +1264,8 @@ class LocalRefinement:
                     or len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
                     or unpack(">II", data[16:24]) != (row["width"], row["height"])):
                 raise ValueError("local_refine_visual_artifact_bytes_unverified")
+            if deliver_originals and row["state"] == "preview" and row["view"] in {"target_angle", "portrait"}:
+                originals.append((row, source))
             source_image = row["source_image"]
             public = {k: v for k, v in row.items() if k not in {"path", "source_image"}}
             public["native_full_render"] = {key: source_image[key] for key in ("sha256", "bytes", "width", "height")}
@@ -1281,6 +1292,15 @@ class LocalRefinement:
                 "delivered_png_bytes": total_bytes, "omitted_duplicate_png_bytes": omitted_bytes,
                 "delivered_blocks": len(blocks), "rendered_or_reused_view_roles": ["front", "target_angle", "portrait"],
             }}
+        if deliver_originals:
+            from .local_refine_originals import deliver
+
+            saved = value["saved_state"]
+            if (saved["review_only"] is not True or saved["preview_sha256"] != self.spec["expected_input_sha256"]
+                    or saved["before_sha256"] != self.spec["review_file"]["sha256"]):
+                raise ValueError("local_refine_originals_saved_draft_identity_unverified")
+            self.service._check_request_budget("before_local_refine_original_delivery")
+            value = {**value, "originals_delivery": deliver(self.review_originals_root, saved, originals)}
         return {**value, "images": metadata, "next_requests": hints}, blocks
 
     def _request(self, args, default_session):
@@ -1307,6 +1327,8 @@ class LocalRefinement:
             optional = optional | {"detection_detail"}
         if op == "review" and self.profile_enabled:
             optional = optional | {"profile_detail"}
+        if op == "view_preview" and self.review_originals_root is not None:
+            optional = optional | {"deliver_originals"}
         if self.ordinary_guidance and op in {"plan_visible_lift", "review"}:
             optional = optional | {"support_detail"}
         if self.center_nose_balance and op == "plan_visible_lift":
@@ -1426,6 +1448,9 @@ class LocalRefinement:
             raise ValueError("local_refine_detection_detail_invalid")
         elif op == "view_preview":
             view_set = args.get("view_set", "detail")
+            if "deliver_originals" in args and (args["deliver_originals"] != "current"
+                    or args.get("view_set") not in {"detail", "portrait", "complete"}):
+                raise ValueError("local_refine_originals_require_current_saved_photographs")
             if (self.visual is None or view_set not in _VIEW_SETS
                     or view_set == "closeup" and (self.review_file is not None or all(
                         config.get("closeup") is None for config in (self.visual, self.regional_visual)))):
@@ -1433,6 +1458,7 @@ class LocalRefinement:
         elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
             raise ValueError("local_refine_independent_verification_or_operation_unavailable")
         spec = {**args, **self.spec}
+        spec.pop("deliver_originals", None)
         if self.ordinary_guidance and op in {"plan_visible_lift", "preview", "review", "view_preview", "revert"}:
             spec["_ordinary_lift_strength"] = True
         return spec
