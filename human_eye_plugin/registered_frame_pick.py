@@ -37,12 +37,15 @@ def validate_frame_token(frame):
 
 def validate_query(query):
     fields = {'mode', 'frame', 'pixel'}
-    oblique = set(query) == fields | {'view_intent'} and query['view_intent'] == 'alternate_oblique'
-    if set(query) != fields and not oblique:
+    intent = query.get('view_intent')
+    with_intent = set(query) == fields | {'view_intent'} and intent in ('alternate_oblique', 'local_native_context')
+    if set(query) != fields and not with_intent:
         raise ValueError('registered_frame_pick requires the issued original frame token')
     frame = validate_frame_token(query['frame'])
-    if oblique and not frame['image_ref'].startswith('native-appearance-image:'):
-        raise ValueError('native_point_oblique_requires_registered_native_frame')
+    if with_intent and not frame['image_ref'].startswith('native-appearance-image:'):
+        reason = ('native_point_oblique_requires_registered_native_frame' if intent == 'alternate_oblique'
+                  else 'local_native_context_requires_registered_native_frame')
+        raise ValueError(reason)
     pixel = query['pixel']
     if (type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
             or any(type(value) is not int for value in pixel.values())
@@ -50,7 +53,7 @@ def validate_query(query):
             or not (0 <= pixel['row'] < pixel['height'] and 0 <= pixel['column'] < pixel['width'])):
         raise ValueError('registered_frame_pick requires in-bounds integer row and column in the original image size')
     return {'mode': _MODE, 'frame': frame, 'pixel': dict(pixel),
-            **({'view_intent': 'alternate_oblique'} if oblique else {})}
+            **({'view_intent': intent} if with_intent else {})}
 
 
 class FrameSource(NamedTuple):
@@ -113,8 +116,9 @@ class NativeAppearanceFrame:
                 'view_name': 'SCENE', 'native_content_block_index': native_index}
 
 
-def prepare_native_appearance(reply, capture, binding, directory):
-    source = frame_source(capture, binding)
+def prepare_native_appearance(reply, capture, binding, directory, *, source=None):
+    if source is None:
+        source = frame_source(capture, binding)
     header = reply['binding']
     pose = header['camera']
     frame_id = reply['native_frame_id']

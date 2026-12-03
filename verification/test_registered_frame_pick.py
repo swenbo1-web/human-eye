@@ -327,5 +327,91 @@ class RegisteredFramePickTests(unittest.TestCase):
         self.assertEqual(len(rays), 2)
 
 
+    def test_local_native_context_registers_child_and_rechecks_restored_parent(self):
+        from human_eye_plugin.native_appearance import native_context_window
+
+        stream = BytesIO()
+        Image.new('RGB', (80, 60), 'gray').save(stream, format='PNG')
+        png = stream.getvalue()
+        capture = self.host.data
+        parent_id, child_id = 'a' * 32, 'b' * 32
+        camera = dict(projection='orthographic', size_px=[80, 60], clip_start_m=0.1, clip_end_m=10.,
+                      view_matrix=np.eye(4).tolist(), projection_matrix=np.eye(4).tolist())
+        parent = dict(capture_state=copy.deepcopy(capture['capture_state']), camera=camera,
+                      source_revision=capture['revision'], host_identity=copy.deepcopy(capture['host_identity']),
+                      display_sha256=capture['display_snapshot']['sha256'],
+                      visible_host_ids=[capture['meshes'][0]['object_id']], opacity='opaque_only')
+        images = dict(image_base64=base64.b64encode(png).decode(), image_sha256=hashlib.sha256(png).hexdigest())
+        frames = {parent_id: parent}
+        local_requests = []
+
+        def render(deadline):
+            return dict(images, binding=parent, native_frame_id=parent_id, render_restored=True,
+                        capture_state_before=parent['capture_state'], render_elapsed_ns=1)
+
+        def render_context(frame_id, pixel, deadline):
+            self.assertEqual(frame_id, parent_id)
+            local_requests.append(pixel)
+            before = copy.deepcopy(capture['capture_state'])
+            capture['capture_state']['revision'] += 1
+            after = copy.deepcopy(capture['capture_state'])
+            frames[parent_id] = {**parent, 'capture_state': after}
+            receipt = dict(parent_native_frame_id=parent_id, parent_binding=frames[parent_id],
+                           capture_state_before=before, render_restored=True, render_elapsed_ns=1)
+            if len(local_requests) > 1:
+                return dict(receipt, context_error='native_appearance_deadline')
+            projection = np.diag([10 / 3, 10 / 3, 1., 1.]).tolist()
+            frames[child_id] = {**frames[parent_id], 'camera': {**camera, 'projection_matrix': projection}}
+            return dict(receipt, **images, native_frame_id=child_id, binding=frames[child_id],
+                        parent_window=native_context_window(pixel))
+
+        rays = []
+
+        def pick(frame_id, pixel, deadline):
+            rays.append((frame_id, pixel))
+            return dict(native_frame_id=frame_id, binding=frames[frame_id], hit=None,
+                        bvh_builds=0, ray_elapsed_ns=1)
+
+        self.host.render_native_appearance = render
+        self.host.render_native_context = render_context
+        self.host.pick_native_appearance = pick
+        initial, body = self.call(dict(mode='native_appearance'))
+        self.assertFalse(initial['isError'], body)
+        parent_entry, = body['registered_frame_pick']
+        request = self.pick(parent_entry, 4, 79)
+        query = dict(request, view_intent='local_native_context')
+        self.assertTrue(self.call(query)[0]['isError'])
+        self.assertTrue(self.call(query, include_image=True, task_instruction='not a pixel')[0]['isError'])
+        self.assertEqual(local_requests, [])
+        response, issued = self.call(query, include_image=True, response_detail='brief')
+        self.assertFalse(response['isError'], issued)
+        child_entry, = issued['registered_frame_pick']
+        child_frame, = issued['frames']
+        self.assertEqual(len(response['content']), 2)
+        self.assertEqual(base64.b64decode(response['content'][child_entry['native_content_block_index']]['data']), png)
+        self.assertEqual(Path(child_frame['image_path']).read_bytes(), png)
+        self.assertEqual(child_entry['frame']['image_sha256'], parent_entry['frame']['image_sha256'])
+        self.assertNotEqual(child_entry['frame']['image_ref'], parent_entry['frame']['image_ref'])
+        self.assertEqual(issued['local_native_context']['parent_frame'], parent_entry['frame'])
+        self.assertEqual(issued['local_native_context']['parent_pixel'], request['pixel'])
+        self.assertEqual(issued['local_native_context']['parent_window'], dict(top=0, left=56, width=24, height=18))
+        self.assertEqual(issued['local_native_context']['child_camera'], frames[child_id]['camera'])
+        self.assertNotIn('hit', issued)
+        self.assertNotIn('region_ref', issued)
+        self.assertEqual(rays, [])
+
+        fine = self.pick(child_entry, 17, 29)
+        response, result = self.call(fine)
+        self.assertFalse(response['isError'], result)
+        self.assertEqual(rays, [(child_id, fine['pixel'])])
+        self.assertEqual(result['camera'], frames[child_id]['camera'])
+        self.assertFalse(self.call(request)[0]['isError'])
+
+        failed, reason = self.call(query, include_image=True)
+        self.assertTrue(failed['isError'])
+        self.assertIn('native_appearance_deadline', json.dumps(reason))
+        self.assertFalse(self.call(request)[0]['isError'])
+        self.assertTrue(self.call(fine)[0]['isError'])
+
 if __name__ == '__main__':
     unittest.main()

@@ -3199,7 +3199,7 @@ class BlenderSceneHost:
             raise BlenderHostError('native_appearance_source_path_changed')
         with source.open('rb') as stream:
             raw = stream.read(64 * 1024 + 1)
-        if hashlib.sha256(raw).hexdigest() != '7c8df209e7ba4386cb560a4edd9a69cad7876d12676ec2243d59b284043d4daa':
+        if hashlib.sha256(raw).hexdigest() != 'd6214ba9f17216f6c7812791f05c768df2f277f39ae02c61f7b897e55addc3e6':
             raise BlenderHostError('native_appearance_source_mismatch')
         module = getattr(self, '_native_appearance_module_cache', None)
         if module is None:
@@ -3259,6 +3259,9 @@ class BlenderSceneHost:
 
     def render_native_appearance(self, deadline_ns):
         return self._native_appearance_module().render(self, deadline_ns)
+
+    def render_native_context(self, native_frame_id, pixel, deadline_ns):
+        return self._native_appearance_module().render_context(self, native_frame_id, pixel, deadline_ns)
 
     def pick_native_appearance(self, native_frame_id, pixel, deadline_ns):
         return self._native_appearance_module().pick(self, native_frame_id, pixel, deadline_ns)

@@ -1,6 +1,7 @@
-"""Fixed stock scene-camera appearance and ray operations inside Blender."""
+"""Stock scene-camera appearance, local context, and ray operations inside Blender."""
 import base64
 from bisect import bisect_right
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -81,7 +82,8 @@ def _sequencer_preserves_camera(scene, render):
 
 
 def _header(host, capture, deadline):
-    checkpoint(deadline)
+    if deadline is not None:
+        checkpoint(deadline)
     scene, layer = host.scene, host.view_layer
     render = scene.render
     require(render.engine in ('BLENDER_EEVEE', 'CYCLES') and
@@ -111,24 +113,7 @@ def _header(host, capture, deadline):
     require(2 <= w <= 2048 and 2 <= h <= 2048 and w * h <= 1_048_576,
             'native_appearance_canvas_budget')
     graph = host._depsgraph()
-    evaluated = camera.evaluated_get(graph)
-    scale = host._scale()
-    view = evaluated.matrix_world.normalized().inverted()
-    projection = evaluated.calc_matrix_camera(graph, x=w, y=h,
-        scale_x=render.pixel_aspect_x, scale_y=render.pixel_aspect_y)
-    # Blender's camera transforms are in Blender units. Make the public matrices
-    # use the same metres as the evaluated source.
-    view, projection = [list(row) for row in view], [list(row) for row in projection]
-    for index in range(3):
-        view[index][3] *= scale
-        projection[index][:3] = [n / scale for n in projection[index][:3]]
-    pose = dict(projection='orthographic', size_px=[w,h], view_matrix=view,
-        projection_matrix=projection, clip_start_m=evaluated.data.clip_start * scale,
-        clip_end_m=evaluated.data.clip_end * scale, camera_name=camera.name,
-        pixel_center='zero_based_top_left_row_column_pixel_center')
-    require(all(math.isfinite(n) for matrix in (view, projection) for row in matrix for n in row)
-            and 0 < pose['clip_start_m'] < pose['clip_end_m'], 'native_appearance_camera_invalid')
-
+    pose = _camera_pose(host, graph, camera, w, h)
     display = capture['display_snapshot']
     require(display['status'] == 'captured' and display['view_layer']['name'] == layer.name,
             'native_appearance_display_unproved')
@@ -172,12 +157,33 @@ def _header(host, capture, deadline):
                 'native_appearance_evaluated_visibility_unsupported')
         visible.append(oid)
         materials[oid] = [_opaque_material(slot.material) for slot in obj.material_slots]
-    checkpoint(deadline)
+    if deadline is not None:
+        checkpoint(deadline)
     return dict(capture_state=capture['capture_state'], source_revision=capture['revision'],
         host_identity=capture['host_identity'], display_sha256=display['sha256'],
         camera=pose, visible_host_ids=visible, engine=render.engine,
         appearance_domain_sha256=digest(materials), frame_number=scene.frame_current,
         opacity='opaque_only')
+
+
+def _camera_pose(host, graph, camera, w, h):
+    render = host.scene.render
+    evaluated = camera.evaluated_get(graph)
+    scale = host._scale()
+    view = [list(row) for row in evaluated.matrix_world.normalized().inverted()]
+    projection = [list(row) for row in evaluated.calc_matrix_camera(
+        graph, x=w, y=h, scale_x=render.pixel_aspect_x, scale_y=render.pixel_aspect_y)]
+    # Work in the same metres as the evaluated source.
+    for index in range(3):
+        view[index][3] *= scale
+        projection[index][:3] = [n / scale for n in projection[index][:3]]
+    pose = dict(projection='orthographic', size_px=[w,h], view_matrix=view,
+        projection_matrix=projection, clip_start_m=evaluated.data.clip_start * scale,
+        clip_end_m=evaluated.data.clip_end * scale, camera_name=camera.name,
+        pixel_center='zero_based_top_left_row_column_pixel_center')
+    require(all(math.isfinite(n) for matrix in (view, projection) for row in matrix for n in row)
+            and 0 < pose['clip_start_m'] < pose['clip_end_m'], 'native_appearance_camera_invalid')
+    return pose
 
 
 def _capture(host):
@@ -203,46 +209,191 @@ def _store(host):
     return host.bpy.app.driver_namespace.setdefault('_human_eye_native_appearance_v1', {})
 
 
+@contextmanager
+def _render_file(host, deadline_ns):
+    scene = host.scene
+    settings = scene.render
+    filepath = settings.filepath
+    fd, temporary = tempfile.mkstemp(prefix='human-eye-appearance-', suffix='.png')
+    os.close(fd)
+    try:
+        try:
+            settings.filepath = temporary
+            checkpoint(deadline_ns)
+            started = time.perf_counter_ns()
+            result = host.bpy.ops.render.render(write_still=True, scene=scene.name)
+            elapsed = time.perf_counter_ns() - started
+        finally:
+            settings.filepath = filepath
+        yield temporary, result, elapsed
+    finally:
+        os.unlink(temporary)
+
+
+def _read_png(path, size):
+    with open(path, 'rb') as stream:
+        png = stream.read(8 * 1024 * 1024 + 1)
+    require(24 <= len(png) <= 8 * 1024 * 1024 and png[:8] == b'\x89PNG\r\n\x1a\n'
+            and png[12:16] == b'IHDR'
+            and list(struct.unpack('>II', png[16:24])) == size,
+            'native_appearance_original_png_unavailable')
+    return png
+
+
+def _issue(host, binding, before, png, elapsed, *, parent_id=None, parent_binding=None):
+    identity = uuid.uuid4().hex
+    store = _store(host)
+    card = {'binding':binding, 'tree':None, 'offsets':None}
+    if parent_id is not None:
+        # Keep the proven parent alongside its latest child in the existing
+        # two-frame store, with each frame retaining its own optics.
+        store[parent_id] = store.pop(parent_id)
+        card['parent_binding'] = parent_binding
+    store[identity] = card
+    if len(store) > 2:
+        del store[next(iter(store))]
+    return dict(native_frame_id=identity, binding=binding, capture_state_before=before['capture_state'],
+        image_base64=base64.b64encode(png).decode('ascii'),
+        image_sha256=hashlib.sha256(png).hexdigest(), render_elapsed_ns=elapsed, render_restored=True)
+
+
 def render(host, deadline_ns):
     host._main_thread()
     with host._lock:
         before = _header(host, _capture(host), deadline_ns)
-        scene = host.scene
-        settings = scene.render
+        settings = host.scene.render
         filepath = settings.filepath
-        fd, temporary = tempfile.mkstemp(prefix='human-eye-appearance-', suffix='.png')
-        os.close(fd)
-        try:
-            try:
-                settings.filepath = temporary
-                checkpoint(deadline_ns)
-                started = time.perf_counter_ns()
-                result = host.bpy.ops.render.render(write_still=True, scene=scene.name)
-                elapsed = time.perf_counter_ns() - started
-                require('FINISHED' in result, 'native_appearance_render_failed')
-            finally:
-                settings.filepath = filepath
+        with _render_file(host, deadline_ns) as (temporary, result, elapsed):
+            require('FINISHED' in result, 'native_appearance_render_failed')
             checkpoint(deadline_ns)
             after = _header(host, _capture(host), deadline_ns)
             require(_stable_after_render(before, after) and settings.filepath == filepath,
                     'native_appearance_scene_changed_during_render')
-            with open(temporary, 'rb') as stream:
-                png = stream.read(8 * 1024 * 1024 + 1)
-            require(24 <= len(png) <= 8 * 1024 * 1024 and png[:8] == b'\x89PNG\r\n\x1a\n'
-                    and png[12:16] == b'IHDR'
-                    and list(struct.unpack('>II', png[16:24])) == after['camera']['size_px'],
-                    'native_appearance_original_png_unavailable')
-        finally:
-            os.unlink(temporary)
-        identity = uuid.uuid4().hex
-        store = _store(host)
-        # At most two issued host frames and one BVH per retained frame.
-        store[identity] = {'binding':after, 'tree':None, 'offsets':None}
-        if len(store) > 2:
-            del store[next(iter(store))]
-        return dict(native_frame_id=identity, binding=after, capture_state_before=before['capture_state'],
-            image_base64=base64.b64encode(png).decode('ascii'),
-            image_sha256=hashlib.sha256(png).hexdigest(), render_elapsed_ns=elapsed, render_restored=True)
+            png = _read_png(temporary, after['camera']['size_px'])
+        return _issue(host, after, before, png, elapsed)
+
+
+def _checked_pixel(pose, pixel):
+    w, h = pose['size_px']
+    require(type(pixel) is dict and set(pixel) == {'row','column','width','height'}
+            and all(type(n) is int for n in pixel.values())
+            and (pixel['width'], pixel['height']) == (w,h)
+            and 0 <= pixel['row'] < h and 0 <= pixel['column'] < w,
+            'native_appearance_pixel_invalid')
+    return w, h
+
+
+def native_context_window(pixel):
+    """Choose an integer, aspect-preserving crop around a checked pixel."""
+    w, h = pixel['width'], pixel['height']
+    divisor = math.gcd(w, h)
+    numerator = divisor // 3
+    require(numerator > 0, 'native_appearance_context_canvas_unsupported')
+    width, height = (w // divisor) * numerator, (h // divisor) * numerator
+    require(min(width, height) >= 2, 'native_appearance_context_canvas_unsupported')
+    left = min(max(pixel['column'] - width // 2, 0), w - width)
+    top = min(max(pixel['row'] - height // 2, 0), h - height)
+    return dict(top=top, left=left, width=width, height=height)
+
+
+def _context_projection(pose, pixel, window):
+    w, h = pixel['width'], pixel['height']
+    left, top, width, height = (window[key] for key in ('left', 'top', 'width', 'height'))
+    projection = [list(row) for row in pose['projection_matrix']]
+    center_x = (2 * left + width) / w - 1
+    center_y = 1 - (2 * top + height) / h
+    ratio = width / w
+    for index, center in enumerate((center_x, center_y)):
+        projection[index][3] -= center
+        projection[index] = [value / ratio for value in projection[index]]
+    return ratio, projection
+
+
+def _matches_context_pose(parent, actual, projection):
+    return ({k:v for k,v in parent.items() if k != 'projection_matrix'} ==
+            {k:v for k,v in actual.items() if k != 'projection_matrix'} and
+            all(math.isclose(actual_value, expected_value, rel_tol=2e-6, abs_tol=2e-6)
+                for actual_row, expected_row in zip(actual['projection_matrix'], projection)
+                for actual_value, expected_value in zip(actual_row, expected_row)))
+
+
+def _frame_card(host, native_frame_id):
+    require(type(native_frame_id) is str and len(native_frame_id) == 32, 'native_appearance_frame_invalid')
+    card = _store(host).get(native_frame_id)
+    require(card is not None, 'native_appearance_frame_expired')
+    return card
+
+
+def render_context(host, native_frame_id, pixel, deadline_ns):
+    host._main_thread()
+    with host._lock:
+        checkpoint(deadline_ns)
+        card = _frame_card(host, native_frame_id)
+        require('parent_binding' not in card, 'native_appearance_context_requires_parent_frame')
+        before = _header(host, _capture(host), deadline_ns)
+        require(before == card['binding'], 'native_appearance_current_source_mismatch')
+        parent_pose = before['camera']
+        _checked_pixel(parent_pose, pixel)
+        window = native_context_window(pixel)
+        ratio, projection = _context_projection(parent_pose, pixel, window)
+        scene = host.scene
+        camera = scene.camera
+        data = camera.data
+        original = data.ortho_scale, data.shift_x, data.shift_y
+        ortho_scale = original[0] * ratio
+        # Blender's orthographic view plane moves by shift * ortho_scale in
+        # Blender units on each axis. Camera pose and near/far remain fixed.
+        scale = host._scale()
+        denom_x = projection[0][0] * scale * ortho_scale
+        denom_y = projection[1][1] * scale * ortho_scale
+        require(denom_x > 0 and denom_y > 0, 'native_appearance_context_camera_unsupported')
+        shift = -projection[0][3] / denom_x, -projection[1][3] / denom_y
+        require(all(math.isfinite(value) for value in (ortho_scale, *shift))
+                and data.animation_data is None, 'native_appearance_context_camera_unsupported')
+        filepath = scene.render.filepath
+        elapsed, failure = 0, None
+        try:
+            try:
+                checkpoint(deadline_ns)
+                data.ortho_scale, data.shift_x, data.shift_y = ortho_scale, *shift
+                active = _header(host, _capture(host), deadline_ns)
+                child_pose = active['camera']
+                require(scene.camera == camera and camera.data == data and
+                        _matches_context_pose(parent_pose, child_pose, projection),
+                        'native_appearance_context_projection_mismatch')
+                require(_stable_after_render(before, {**active, 'camera':parent_pose}),
+                        'native_appearance_context_source_changed')
+                with _render_file(host, deadline_ns) as (temporary, result, elapsed):
+                    require('FINISHED' in result, 'native_appearance_render_failed')
+                    rendered = _header(host, _capture(host), deadline_ns)
+                    require(_stable_after_render(active, rendered),
+                            'native_appearance_context_source_changed')
+                    png = _read_png(temporary, child_pose['size_px'])
+                checkpoint(deadline_ns)
+            finally:
+                data.ortho_scale, data.shift_x, data.shift_y = original
+        except Exception as exc:
+            known = ('native_appearance_deadline', 'native_appearance_context_projection_mismatch',
+                     'native_appearance_context_source_changed', 'native_appearance_render_failed',
+                     'native_appearance_original_png_unavailable')
+            failure = str(exc) if type(exc) is ValueError and str(exc) in known else 'native_appearance_context_failed'
+        # Cleanup and the restoration proof run under the lock even when the
+        # requested render has been cancelled or has exceeded its deadline.
+        after = _header(host, _capture(host), None)
+        require(scene.camera == camera and camera.data == data and
+                (data.ortho_scale, data.shift_x, data.shift_y) == original and
+                scene.render.filepath == filepath and _stable_after_render(before, after),
+                'native_appearance_context_restore_mismatch')
+        if time.perf_counter_ns() >= deadline_ns:
+            failure = failure or 'native_appearance_deadline'
+        card['binding'] = after
+        receipt = dict(parent_native_frame_id=native_frame_id, parent_binding=after)
+        if failure is not None:
+            return dict(receipt, context_error=failure, capture_state_before=before['capture_state'],
+                        render_elapsed_ns=elapsed, render_restored=True)
+        return dict(_issue(host, {**after, 'camera':child_pose}, before, png, elapsed,
+                           parent_id=native_frame_id, parent_binding=after),
+                    **receipt, parent_window=window)
 
 
 def _tree(capture, visible):
@@ -263,19 +414,13 @@ def pick(host, native_frame_id, pixel, deadline_ns):
     host._main_thread()
     with host._lock:
         checkpoint(deadline_ns)
-        require(type(native_frame_id) is str and len(native_frame_id) == 32, 'native_appearance_frame_invalid')
-        card = _store(host).get(native_frame_id)
-        require(card is not None, 'native_appearance_frame_expired')
+        card = _frame_card(host, native_frame_id)
         capture = _capture(host)
         header = _header(host, capture, deadline_ns)
-        require(header == card['binding'], 'native_appearance_current_source_mismatch')
-        pose = header['camera']
-        w,h = pose['size_px']
-        require(type(pixel) is dict and set(pixel) == {'row','column','width','height'}
-                and all(type(n) is int for n in pixel.values())
-                and (pixel['width'], pixel['height']) == (w,h)
-                and 0 <= pixel['row'] < h and 0 <= pixel['column'] < w,
-                'native_appearance_pixel_invalid')
+        binding = card['binding']
+        require(header == card.get('parent_binding', binding), 'native_appearance_current_source_mismatch')
+        pose = binding['camera']
+        w, h = _checked_pixel(pose, pixel)
         from mathutils import Matrix, Vector
         before = time.perf_counter_ns()
         built = card['tree'] is None
@@ -308,6 +453,6 @@ def pick(host, native_frame_id, pixel, deadline_ns):
                 hit = dict(object_index=owners[segment], source_triangle_index=idx-offsets[segment],
                            depth_m=depth, point_world_m=list(point))
         checkpoint(deadline_ns)
-        return dict(native_frame_id=native_frame_id, binding=header, hit=hit,
+        return dict(native_frame_id=native_frame_id, binding=binding, hit=hit,
             reason=reason if hit is None else None, bvh_builds=int(built),
             ray_elapsed_ns=time.perf_counter_ns()-before)

@@ -109,7 +109,7 @@ _QUERY_SCHEMA = {
                 "image_ref": {"type": "string", "pattern": "^source-region-image:[0-9a-f]{64}$"},
                 "frame_identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                 "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
-        "view_intent": {"const": "alternate_oblique"},
+        "view_intent": {"enum": ["alternate_oblique", "local_native_context"]},
         "pixel": {"type": "object", "required": ["row", "column", "width", "height"],
             "additionalProperties": False, "properties": {
                 "row": {"type": "integer", "minimum": 0},
@@ -194,7 +194,8 @@ _QUERY_SCHEMA = {
                "then": {"properties": {"mode": {}}, "additionalProperties": False}},
               {"if": {"properties": {"mode": {"const": "source_region"}}, "required": ["mode"]},
                "then": {"properties": {"mode": {}, "region": {}, "region_ref": {}, "reference": {},
-                            "requested_facts": {"const": ["surface_proximity"]}, "prior_frame": {}, "view_intent": {}},
+                            "requested_facts": {"const": ["surface_proximity"]}, "prior_frame": {},
+                            "view_intent": {"const": "alternate_oblique"}},
                         "oneOf": [
                             {"required": ["region", "reference", "requested_facts"],
                              "properties": {"region_ref": False, "prior_frame": False, "view_intent": False}},
@@ -315,6 +316,8 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "The default text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
             "On a registered native_appearance original, add query.view_intent=alternate_oblique and include_image=true "
             "to request an original geometric side view of that exact first-layer point, when it can be verified. "
+            "With a registered scene-camera original, use query.view_intent=local_native_context and include_image=true "
+            "to render native detail around the pixel in the same direction. Use the new frame token to inspect any pixel in that image. "
             "Background, the layer behind the first surface and complete visibility remain unknown. "
             "Use a current original, since locator images, scene changes and expired frames are rejected."
             " Optional query.region_task={area_min_m2,area_max_m2,normal_z_min} discovers whole-scene rectangular regions with inclusive area and directed unit-normal z limits, then obtains needed local evidence. It combines with task_query. Its region rows and image references identify each scope and actual frame, including repeated view names."
@@ -330,7 +333,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
                 "goal": copy.deepcopy(_GOAL_SCHEMA),
                 "query": copy.deepcopy(_QUERY_SCHEMA),
                 "include_image": {"type": "boolean", "default": True,
-                    "description": "False returns text evidence without rendering. surface_scan and ordinary registered_frame_pick default to false and accept only false; registered native oblique picks require true. whole_shape_observe defaults to false and requires evidence_ref to enable images. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
+                    "description": "False returns text evidence without rendering. surface_scan and ordinary registered_frame_pick default to false and accept only false; registered native oblique and local context requests require true. whole_shape_observe defaults to false and requires evidence_ref to enable images. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
@@ -669,11 +672,15 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                     or has_reference and arguments.get('task_instruction', '')):
                 raise ValueError('whole_shape_observe accepts whole-shape intent or its own evidence_ref; image output requires evidence_ref')
         if selected_query['mode'] == 'registered_frame_pick':
-            oblique = selected_query.get('view_intent') == 'alternate_oblique'
-            if oblique and arguments.get('include_image') is not True:
-                raise ValueError('native_point_oblique_requires_include_image_true')
-            if ((not oblique and arguments.get('include_image', False)) or arguments.get('task_instruction', '')
+            intent = selected_query.get('view_intent')
+            if intent is not None and arguments.get('include_image') is not True:
+                reason = ('native_point_oblique_requires_include_image_true' if intent == 'alternate_oblique'
+                          else 'local_native_context_requires_include_image_true')
+                raise ValueError(reason)
+            if ((intent is None and arguments.get('include_image', False)) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))):
+                if intent == 'local_native_context':
+                    raise ValueError('local_native_context_requires_image_and_only_frame_and_pixel')
                 raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
         if selected_query['mode'] == 'active_observation':
             if any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta')):
@@ -2560,7 +2567,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
         metadata = {key: copy.deepcopy(value[key]) for key in (
             'status', 'result_kind', 'observation_status', 'session_id', 'facts',
             'work', 'generation_work', 'stages', 'generation_stages',
-            'read_only', 'execution_authority', 'target_view_classifications', 'task_result',
+            'read_only', 'execution_authority', 'target_view_classifications', 'task_result', 'local_native_context',
         ) if key in value}
     if 'binding' in value and not source_region:
         metadata['binding'] = {key: copy.deepcopy(item) for key, item in value['binding'].items()
@@ -2729,12 +2736,17 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                     metadata['task_result'] = metadata.pop('task_result')
         if oblique is not None and frames and (frame_pick_offer is None or not dimensions):
             raise ValueError('alternate_oblique_new_frame_registration_required')
+        if 'local_native_context' in value and (frame_pick_offer is None or len(dimensions) != 1):
+            raise ValueError('local_native_context_requires_registered_child_frame')
         if frame_pick_offer is not None and not is_error and dimensions:
             rows = frame_pick_offer(value, dimensions)
             if oblique is not None and frames and (len(rows) != 1 or rows[0]['frame'] != oblique['new_frame']):
                 raise ValueError('alternate_oblique_new_frame_registration_mismatch')
             if native_appearance and len(rows) != 1:
                 raise ValueError('Native appearance requires one registered original')
+            context = value.get('local_native_context')
+            if context is not None and rows[0]['frame']['image_ref'] == context['parent_frame']['image_ref']:
+                raise ValueError('local_native_context_requires_distinct_child_frame')
             if rows:
                 # Keep the original-frame token available during brief clipping.
                 metadata = {'registered_frame_pick': rows, **metadata}
@@ -3259,6 +3271,17 @@ class LiveSpatialMCPServer:
                                  and query.get('view_intent') == 'alternate_oblique')
             native_oblique = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
                               and query.get('view_intent') == 'alternate_oblique')
+            local_context_requested = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
+                                       and query.get('view_intent') == 'local_native_context')
+            local_context = value.get('local_native_context')
+            if ('local_native_context' in value or local_context_requested and not is_error) and (
+                    not local_context_requested or kind != 'active_observation'
+                    or value.get('status') != 'complete' or value.get('observation_status') != 'native_appearance'
+                    or not isinstance(local_context, dict)
+                    or local_context.get('parent_frame') != query['frame']
+                    or local_context.get('parent_pixel') != query['pixel']
+                    or value.get('hit') is not None or value.get('region_ref') is not None):
+                raise ValueError('local_native_context_response_does_not_match_request')
             if native_oblique and not is_error:
                 proof = value.get('oblique_observation')
                 if not isinstance(proof, dict) or proof.get('prior_frame') != query['frame']:
