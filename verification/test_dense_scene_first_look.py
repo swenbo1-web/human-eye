@@ -150,6 +150,57 @@ class DenseSceneFirstLookTests(unittest.TestCase):
         self.assertFalse(pick['isError'], point)
         self.assertEqual(point['status'], 'observed')
 
+    def test_grid_refusals_preserve_current_native_frame_and_pick(self):
+        self.host.data['capture_state']['selection_key'] = hashlib.sha256(b'["scene"]').hexdigest()
+        self.server = LiveSpatialMCPServer(self.service, default_session_id='first-look',
+                                           whole_shape_first_look=True)
+
+        for reason in ('unusually_wide_subject_outside_registered_scan_budget',
+                       'whole_shape_grid_budget', 'whole_shape_grid_precision_unavailable'):
+            with self.subTest(reason=reason):
+                def scan(**_kwargs):
+                    raise HostRemoteError(dict(type='ValueError', message=reason, mutation_uncertain=False))
+
+                self.host.whole_shape_observe = scan
+                captures = self.host.calls
+                with patch('human_eye_plugin.scene_rendering.MAX_MESH_SCAN_ROWS', 1):
+                    reply, body = self.request()
+                card = self.assert_original(reply, body, 'overview_render_work_limit')
+                self.assertEqual(self.host.calls - captures, 3)
+                self.assertEqual(body['action_eligibility']['status'], 'not_evaluated')
+                self.assertEqual(body['whole_shape_first_look']['status'], 'unknown')
+                self.assertEqual(body['whole_shape_first_look']['reason'], reason)
+                self.assertEqual(body['whole_shape_first_look']['candidates'], [])
+                pick, point = self.request(query=dict(mode='registered_frame_pick', frame=card['frame'],
+                    pixel=dict(row=4, column=8, width=80, height=60)))
+                self.assertFalse(pick['isError'], point)
+                self.assertEqual(point['status'], 'observed')
+
+    def test_grid_refusal_does_not_offer_an_unproved_native_frame(self):
+        self.host.data['capture_state']['selection_key'] = hashlib.sha256(b'["scene"]').hexdigest()
+        self.server = LiveSpatialMCPServer(self.service, default_session_id='first-look',
+                                           whole_shape_first_look=True)
+        for mode in ('display', 'geometry', 'unclassified', 'uncertain'):
+            with self.subTest(mode=mode):
+                def scan(**_kwargs):
+                    if mode == 'display':
+                        set_display(self.host.data, visible=False)
+                    elif mode == 'geometry':
+                        self.host.data['meshes'][0]['vertices'][0][0] += .25
+                    raise HostRemoteError(dict(type='ValueError', mutation_uncertain=mode == 'uncertain',
+                        message='unrelated numerical failure' if mode == 'unclassified' else 'whole_shape_grid_budget'))
+
+                original = copy.deepcopy(self.host.data)
+                self.host.whole_shape_observe = scan
+                with patch('human_eye_plugin.scene_rendering.MAX_MESH_SCAN_ROWS', 1):
+                    reply, body = self.request()
+                self.host.data = original
+                self.assertTrue(reply['isError'])
+                self.assertNotIn('registered_frame_pick', body)
+                self.assertEqual(len(reply['content']), 1)
+                if mode in ('display', 'geometry'):
+                    self.assertEqual(body['error'], 'whole_shape_first_look_scene_changed')
+
     def test_implicit_pair_block_preserves_analysis_and_action_refusal(self):
         self.pair()
         with patch('human_eye_plugin.geometry_safety.MAX_DENSE_ELEMENTS', 1):

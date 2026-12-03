@@ -14,6 +14,11 @@ _MAX_VERTICES = 150_000
 _MAX_TRIANGLES = 250_000
 _MAX_VISIBLE = 128
 _MAX_RAY_GRID_PIXELS = 8 * 304 * 500
+# These limits independently bound the retained original-grid arrays (~45 MB)
+# and the triangle-row comparisons before issuing any coarse ray.
+_MAX_LOGICAL_GRID_CELLS = 8 * 304 * 768
+_MAX_WIDE_TRIANGLE_ROW_TESTS = 160_000_000
+_FLOAT32_EPSILON = float(np.finfo(np.float32).eps)
 _PROVEN = 'verified_visible_native_surface'
 
 
@@ -116,7 +121,66 @@ def _current_source(host, expected_source=None):
     return graph, scale, visible, binding
 
 
-def _sample(tree, view, Vector, checkpoint):
+def _projected_row_spans(world, faces, view, world_magnitude, checkpoint):
+    """Bound every possible subject hit in the original registered pixel grid."""
+    start = perf_counter_ns()
+    center = view.center
+    # Blender casts with binary32 vertices, origins, and direction. Bound their
+    # roundoff (including travel to the far side of the subject) before rounding
+    # outward to cells. A full additional pitch guards the projected footprint.
+    magnitude = max(world_magnitude, float(np.abs(center).max()),
+                    view.near + view.step * (view.width + view.height))
+    numeric_guard = 64.0 * _FLOAT32_EPSILON * magnitude / view.step
+    if not 0.0 <= numeric_guard <= 0.5:
+        raise ValueError('whole_shape_grid_precision_unavailable')
+    guard = 1.0 + numeric_guard
+
+    relative = world - center
+    col_values = relative @ view.right / view.step + .5 * view.width - .5
+    row_values = .5 * view.height - relative[:, 2] / view.step - .5
+    projection_peak = relative.nbytes + col_values.nbytes + row_values.nbytes
+    del relative
+    if not np.isfinite(row_values).all() or not np.isfinite(col_values).all():
+        raise ValueError('whole_shape_grid_precision_unavailable')
+
+    rows = row_values[faces]
+    row_min = rows.min(axis=1)
+    row_max = rows.max(axis=1)
+    projection_peak = max(projection_peak, rows.nbytes + row_values.nbytes +
+                          col_values.nbytes + row_min.nbytes + row_max.nbytes)
+    del rows, row_values
+    columns = col_values[faces]
+    col_min = columns.min(axis=1)
+    col_max = columns.max(axis=1)
+    projection_peak = max(projection_peak, columns.nbytes + col_values.nbytes +
+                          row_min.nbytes + row_max.nbytes + col_min.nbytes + col_max.nbytes)
+    del columns, col_values
+
+    intersects = np.empty(row_min.shape, dtype=np.bool_)
+    far_edge = np.empty_like(intersects)
+    spans = []
+    for row in range(view.height):
+        checkpoint()
+        np.less_equal(row_min, row + guard, out=intersects)
+        np.greater_equal(row_max, row - guard, out=far_edge)
+        np.logical_and(intersects, far_edge, out=intersects)
+        left = float(np.min(col_min, where=intersects, initial=np.inf))
+        if not np.isfinite(left):
+            spans.append((0, 0))
+            continue
+        right = float(np.max(col_max, where=intersects, initial=-np.inf))
+        first = max(0, min(view.width, int(np.floor(left - guard))))
+        stop = max(first, min(view.width, int(np.ceil(right + guard)) + 1))
+        spans.append((first, stop))
+
+    return {'row_spans': tuple(spans), 'actual_rays': sum(stop - first for first, stop in spans),
+            'logical_cells': view.width * view.height,
+            'projection_row_tests': len(faces) * view.height,
+            'projection_arrays_peak_bytes': projection_peak,
+            'projection_ns': perf_counter_ns() - start, 'numeric_guard_px': numeric_guard}
+
+
+def _sample(tree, view, Vector, checkpoint, *, row_spans=None):
     depth = np.full((view.height, view.width), np.inf, dtype=np.float64)
     alignment = np.zeros(depth.shape, dtype=np.float32)
     normals = np.zeros((*depth.shape, 3), dtype=np.float32)
@@ -128,8 +192,9 @@ def _sample(tree, view, Vector, checkpoint):
     for row in range(view.height):
         checkpoint()
         z = (.5 * view.height - row - .5) * view.step * up
-        for column, origin in enumerate(origins):
-            _, normal, tri, distance = tree.ray_cast(origin + z, ray)
+        first, stop = (0, view.width) if row_spans is None else row_spans[row]
+        for column in range(first, stop):
+            _, normal, tri, distance = tree.ray_cast(origins[column] + z, ray)
             if tri is not None:
                 depth[row, column] = distance
                 alignment[row, column] = abs(float(normal.dot(ray)))
@@ -308,15 +373,58 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
             result['_first_look_regions_sha256'] = _canonical_digest([])
         return result
     world, faces, polygons, source_sha = _direct_source(subject, graph)
-    height, cameras = rank.views(world)
-    rays = sum(v.height * v.width for v in cameras.values())
-    if rays > _MAX_RAY_GRID_PIXELS:
+    height, cameras = rank.views(world, allow_wide=True)
+    logical_cells = sum(view.height * view.width for view in cameras.values())
+    if logical_cells > _MAX_LOGICAL_GRID_CELLS:
         raise ValueError('whole_shape_grid_budget')
     checkpoint()
     source_done = perf_counter_ns()
+
+    wide_work = {}
+    spans_by_yaw = {}
+    rays = logical_cells
+    if logical_cells > _MAX_RAY_GRID_PIXELS:
+        row_tests = len(faces) * sum(view.height for view in cameras.values())
+        if row_tests > _MAX_WIDE_TRIANGLE_ROW_TESTS:
+            raise ValueError('whole_shape_grid_budget')
+        world_magnitude = max(float(world.max()), -float(world.min()))
+        spans_by_yaw = {yaw: _projected_row_spans(world, faces, view, world_magnitude, checkpoint)
+                        for yaw, view in cameras.items()}
+        rays = sum(counts['actual_rays'] for counts in spans_by_yaw.values())
+        if rays > _MAX_RAY_GRID_PIXELS:
+            raise ValueError('whole_shape_grid_budget')
+        wide_work = {
+            'logical_grid_cells': logical_cells,
+            'excluded_grid_cells': logical_cells - rays,
+            'wide_projection_row_tests': row_tests,
+            'wide_projection_ns': perf_counter_ns() - source_done,
+            'wide_projection_arrays_peak_bytes': max(
+                counts['projection_arrays_peak_bytes'] for counts in spans_by_yaw.values()),
+        }
+    checkpoint()
+    projection_done = perf_counter_ns()
+
     tree = BVHTree.FromPolygons([Vector(point) for point in world], faces.tolist(), all_triangles=True)
     tree_done = perf_counter_ns()
-    samples = {yaw: _sample(tree, view, Vector, checkpoint) for yaw, view in cameras.items()}
+    audit = getattr(host, '_wide_grid_audit', None)
+    samples = {}
+    audit_ns = 0
+    for yaw, view in cameras.items():
+        counts = spans_by_yaw.get(yaw)
+        sample_started = perf_counter_ns()
+        samples[yaw] = _sample(tree, view, Vector, checkpoint,
+                               row_spans=counts['row_spans'] if counts is not None else None)
+        if audit is not None:
+            audit_started = perf_counter_ns()
+            per_view_cells = view.width * view.height
+            audit(view, *samples[yaw], {
+                **(counts if counts is not None else {
+                    'row_spans': None, 'logical_cells': per_view_cells, 'actual_rays': per_view_cells,
+                    'projection_row_tests': 0, 'projection_ns': 0,
+                }),
+                'sample_ns': audit_started - sample_started,
+            })
+            audit_ns += perf_counter_ns() - audit_started
     raster_done = perf_counter_ns()
     depth = {yaw: sample[0] for yaw, sample in samples.items()}
     alignment = {yaw: sample[1] for yaw, sample in samples.items()}
@@ -372,10 +480,11 @@ def observe(host, rank, deadline_ns, evidence_ref, *, expected_source=None):
             'interpretation': 'Visible current-surface review suggestions; design intent is unestablished.',
             'work': {'source_vertices': len(world), 'source_triangles': len(faces),
                      'visible_meshes_considered': len(visible), 'source_and_camera_ns': source_done - started,
-                     'tree_build_ns': tree_done - source_done, 'sampling_ns': raster_done - tree_done,
+                     'tree_build_ns': tree_done - projection_done,
+                     'sampling_ns': raster_done - tree_done - audit_ns,
                      'nomination_ns': scoring_done - raster_done, 'verification_and_coverage_ns': perf_counter_ns() - scoring_done,
                      'sparse_scene_coverage_rays': sum(view['probed_source_cells'] for view in coverage.values()),
                      'new_grid_rays': rays, 'new_render_count': 0,
                      'details_retained_by_kind': retained,
                      'depth_normal_grid_private_bytes': sum(x.nbytes for row in samples.values() for x in row),
-                     **selection['work']}}
+                     **wide_work, **selection['work']}}

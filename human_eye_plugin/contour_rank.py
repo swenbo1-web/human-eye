@@ -12,6 +12,8 @@ import numpy as np
 
 # Preserve the native 017 ray budget. Distances are fractions of measured whole-object height.
 HEIGHT_PIXELS = 288
+NARROW_GRID_MAX_WIDTH = 500
+MAX_GRID_WIDTH = 768
 ANGLES = (0, 25, -25, 90, -90, 155, -155, 180)
 MAX_DETAILS = 12
 MAX_PUBLIC_REGIONS = 4
@@ -72,7 +74,7 @@ class View:
                 "up_world":self.up.tolist(),"pixel_sample":"integer array indices, pixel centers"}
 
 
-def views(world):
+def views(world, *, allow_wide=False):
     lower, upper = world.min(axis=0), world.max(axis=0)
     h = float(upper[2] - lower[2])
     if not .01 <= h <= 10000:
@@ -86,8 +88,11 @@ def views(world):
     step = h/HEIGHT_PIXELS
     grid_h = HEIGHT_PIXELS+16
     radius = float(np.linalg.norm((world-mid)[:,:2],axis=1).max())
+    width_limit = MAX_GRID_WIDTH if allow_wide else NARROW_GRID_MAX_WIDTH
+    if allow_wide and not isfinite(radius/step):
+        raise ValueError("unusually_wide_subject_outside_registered_scan_budget")
     grid_w = 2*(ceil(radius/step)+6)
-    if grid_w > 500:
+    if grid_w > width_limit:
         raise ValueError("unusually_wide_subject_outside_registered_scan_budget")
     return h, {angle:View(angle,tuple(mid.tolist()),2.0*h+radius,step,grid_w,grid_h) for angle in ANGLES}
 

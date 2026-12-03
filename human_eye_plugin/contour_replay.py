@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .contour_rank import ANGLES, HEIGHT_PIXELS, View, scan, select
+from .contour_rank import ANGLES, HEIGHT_PIXELS, MAX_GRID_WIDTH, View, scan, select
 
 
 def _points(rows, name):
@@ -43,7 +43,8 @@ def registered_views(value):
         view = View(angle, tuple(record["world_center"]), float(record["camera_range_before_aim_point"]),
                     float(record["world_step_per_pixel"]), record["width"], record["height"])
         if (record["yaw_degrees"] != angle or view.height != HEIGHT_PIXELS + 16
-                or not 1 <= view.width <= 500 or view.step <= 0 or view.near <= 0
+                or type(view.width) is not int or not 1 <= view.width <= MAX_GRID_WIDTH
+                or view.step <= 0 or view.near <= 0
                 or not np.isfinite((*view.pivot, view.step, view.near)).all()
                 or len(view.pivot) != 3 or not np.allclose(record["camera_right"], view.right, rtol=0, atol=1e-14)
                 or not np.allclose(record["camera_back"], view.back, rtol=0, atol=1e-14)):

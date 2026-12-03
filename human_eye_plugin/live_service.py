@@ -67,7 +67,13 @@ _NATIVE_FIRST_LOOK_REFUSALS = frozenset({
     'native_appearance_world_volume_unsupported',
 })
 
-_WHOLE_SHAPE_FIRST_LOOK_REFUSALS = frozenset({
+_WHOLE_SHAPE_FIRST_LOOK_GRID_REFUSALS = frozenset({
+    'unusually_wide_subject_outside_registered_scan_budget',
+    'whole_shape_grid_budget',
+    'whole_shape_grid_precision_unavailable',
+})
+
+_WHOLE_SHAPE_FIRST_LOOK_REFUSALS = _WHOLE_SHAPE_FIRST_LOOK_GRID_REFUSALS | frozenset({
     'whole_shape_first_look_scene_changed',
     'whole_shape_current_display_source_unavailable',
     'whole_shape_current_invalidation_unavailable',
@@ -77,7 +83,6 @@ _WHOLE_SHAPE_FIRST_LOOK_REFUSALS = frozenset({
     'whole_shape_primary_geometry_budget',
     'whole_shape_native_source_rows_do_not_match',
     'whole_shape_nonfinite_world_points',
-    'whole_shape_grid_budget',
     'whole_shape_observation_deadline',
     'invalid_primary_scene_extent',
 })
@@ -1483,7 +1488,8 @@ class LiveSpatialService:
                     appearance, captured = native
                     result['_native_first_look'] = {**appearance, 'reason': reason}
         if whole_shape_first_look and ordinary_first_look:
-            result['whole_shape_first_look'] = self._try_whole_shape_first_look(session_id, captured)
+            result['whole_shape_first_look'] = self._try_whole_shape_first_look(
+                session_id, captured, has_native_frame='_native_first_look' in result)
         return result
 
     @_request('arm_twist_observe')
@@ -1924,7 +1930,7 @@ class LiveSpatialService:
             return None
         return (native, capture) if native.get('status') == 'complete' else None
 
-    def _try_whole_shape_first_look(self, session_id, captured):
+    def _try_whole_shape_first_look(self, session_id, captured, *, has_native_frame):
         from .blender_process import HostRemoteError
 
         public = {'status': 'unknown', 'scope': 'sampled_current_visible_whole_subject',
@@ -1953,6 +1959,12 @@ class LiveSpatialService:
                 if reason not in _WHOLE_SHAPE_FIRST_LOOK_REFUSALS:
                     raise
                 self._check_request_budget('after_whole_shape_first_look')
+                if has_native_frame and reason in _WHOLE_SHAPE_FIRST_LOOK_GRID_REFUSALS:
+                    with span('host.capture', kind='host'):
+                        current = self.host.capture_scene()
+                    self._check_request_budget('after_whole_shape_first_look_frame_validation')
+                    if current != captured:
+                        raise ValueError('whole_shape_first_look_scene_changed') from exc
                 self.record_event('whole_shape_first_look_refused', session_id=session_id, reason=reason)
                 return {**public, 'reason': reason}
             self._check_request_budget('after_whole_shape_first_look')
