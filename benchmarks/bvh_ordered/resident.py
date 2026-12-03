@@ -11,7 +11,7 @@ from run_bvh_live_051 import check, equivalent, installed, save
 
 
 @contextmanager
-def client(release, native, folder, *, observe_gc=False):
+def client(release, native, folder, *, observe_gc=False, validate_answer=None):
     folder.mkdir()
     entry, binding = installed(release)
     identity = binding['identity']
@@ -51,9 +51,12 @@ def client(release, native, folder, *, observe_gc=False):
                 result, ns = call('tools/call', dict(name='human_eye_scene_observe', arguments=args))
                 check(not result.get('isError') and [item['type'] for item in result['content']] == ['text'], 'no-image response')
                 answer = json.loads(result['content'][0]['text'])
-                check(answer['binding']['runtime_source_sha256'] == identity['source_sha256']
-                      and answer['result_kind'] == query['mode'] and answer['status'] == 'complete'
-                      and answer['execution_authority'] is False, 'observation binding')
+                if validate_answer is None:
+                    check(answer['binding']['runtime_source_sha256'] == identity['source_sha256']
+                          and answer['result_kind'] == query['mode'] and answer['status'] == 'complete'
+                          and answer['execution_authority'] is False, 'observation binding')
+                else:
+                    validate_answer(query, answer, identity)
                 return answer, ns
 
             try:

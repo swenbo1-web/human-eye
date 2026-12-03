@@ -170,6 +170,38 @@ def _plane_slice(triangle, distances):
     return list(dict.fromkeys(points))
 
 
+def _slice_axis_endpoints(triangle, heights, axis):
+    """Keep an exact axis coordinate and the edge interpolant for each endpoint."""
+    endpoints = []
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        p, q = triangle[i], triangle[j]
+        h, other = heights[i], heights[j]
+        if h == 0:
+            endpoints.append((p[axis], 1, p, p, 0))
+        elif h < 0 < other or other < 0 < h:
+            weight, opposite = abs(h), abs(other)
+            endpoints.append((opposite*p[axis] + weight*q[axis], opposite+weight, p, q, weight))
+    # Nonparallel planes cut a nondegenerate triangle in one point or one segment.
+    first, last = endpoints[0], endpoints[-1]
+    if first[0] * last[1] <= last[0] * first[1]:
+        return first, last
+    return last, first
+
+
+def _first_bounded_contact(a, b, da, db, axis):
+    lo_a, hi_a = _slice_axis_endpoints(a, db, axis)
+    lo_b, hi_b = _slice_axis_endpoints(b, da, axis)
+    if hi_a[0] * lo_b[1] < lo_b[0] * hi_a[1] or hi_b[0] * lo_a[1] < lo_a[0] * hi_b[1]:
+        return []
+    # A coordinate on the dominant line axis uniquely identifies the 3-D point.
+    # Equal lower bounds retain the first triangle as in max(pa[0], pb[0]).
+    _, denominator, p, q, weight = lo_a if lo_a[0] * lo_b[1] >= lo_b[0] * lo_a[1] else lo_b
+    if weight == 0:
+        return [p]
+    opposite = denominator - weight
+    return [tuple(Fraction(opposite*x + weight*y, denominator) for x, y in zip(p, q))]
+
+
 def _plane_distances(points, origin, normal, budget, *, fast_ints=False):
     budget.tick('plane_projection_tests', len(points))
     if fast_ints:
@@ -186,7 +218,8 @@ def _plane_distances(points, origin, normal, budget, *, fast_ints=False):
     return tuple(_dot(normal, _sub(point, origin)) for point in points)
 
 
-def _intersection_with_planes(a, b, normal_a, normal_b, budget, *, plane_distances=None, fast_ints=False):
+def _intersection_with_planes(a, b, normal_a, normal_b, budget, *, plane_distances=None, fast_ints=False,
+                              first_only=False):
     # Same bidirectional slices and common-line interval as the existing kernel.
     da, db = (None, None) if plane_distances is None else plane_distances
     if da is None:
@@ -200,10 +233,14 @@ def _intersection_with_planes(a, b, normal_a, normal_b, budget, *, plane_distanc
     axis = _fast_cross(normal_a, normal_b) if fast_ints else _cross(normal_a, normal_b)
     if not any(axis):
         return (_clip_coplanar(a, b, normal_a, budget) if not any(da) else []), da, db
+    k = max(range(3), key=lambda index: abs(axis[index]))
+    if fast_ints and first_only:
+        # The existing 500-bit coordinate bound gives <2**2008 interpolant
+        # numerators and <2**3516 comparison products, within MAX_BITS.
+        return _first_bounded_contact(a, b, da, db, k), da, db
     pa, pb = _plane_slice(a, db), _plane_slice(b, da)
     if not pa or not pb:
         return [], da, db
-    k = max(range(3), key=lambda index: abs(axis[index]))
     pa.sort(key=lambda point: point[k])
     pb.sort(key=lambda point: point[k])
     left = max(pa[0], pb[0], key=lambda point: point[k])
@@ -1042,7 +1079,7 @@ def _nearest_pair(left, right, best, budget, plane_distances=None,
     if left[2] and right[2]:
         contact, da, db = _intersection_with_planes(
             left[0], right[0], left[1], right[1], budget,
-            plane_distances=plane_distances, fast_ints=fast_ints)
+            plane_distances=plane_distances, fast_ints=fast_ints, first_only=True)
         if contact:
             return 0, 1, ('contact', contact[0])
     elif left[2] or right[2]:

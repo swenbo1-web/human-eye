@@ -84,8 +84,12 @@ def service_slot(release, native, folder, scene, one_shot):
                 tools, _ = call('tools/list', {})
                 check('human_eye_scene_observe' in {r['name'] for r in tools['tools']}, 'missing observation')
                 queries = [('nearest', dict(mode='surface_nearest', objects=[dict(name=scene['focal'])]))]
-                if scene['scan'] and not one_shot:
-                    queries.append(('scan', dict(mode='surface_scan', threshold_m=.005)))
+                if scene['scan']:
+                    scan = ('scan', dict(mode='surface_scan', threshold_m=.005))
+                    if not one_shot:
+                        queries.append(scan)
+                    elif scene.get('cold_scan', False):
+                        queries = [scan]
                 answers = {}
                 for task, query in queries:
                     for temperature in (('first',) if one_shot else ('first', 'repeat')):
