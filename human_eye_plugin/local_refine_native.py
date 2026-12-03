@@ -864,7 +864,8 @@ def preview(spec, scope, obj):
                 after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual_visibility)
             elif visible_trial.actual_matches(offered, after) and np.array_equal(planned, actual):
                 after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual,
-                                                        allowance=offered["allowance"])
+                                                        allowance=offered["allowance"],
+                                                        prefilter="center_nose_balance" in offered["proof"])
             else:
                 after_visibility = {"status":"unknown", "reason":"visible_lift_native_forecast_mismatch"}
             visibility = deformation_receipt(spec, scope, "actual_endpoints", actual.sum(),

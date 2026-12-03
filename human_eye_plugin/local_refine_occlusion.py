@@ -42,6 +42,7 @@ class _Work:
         self.projected_bytes = 0
         self.scratch_bytes_bound = 0
         self.exact_vertices = 0
+        self.prefilter = None
 
     def box(self, rows):
         self.box_rows += rows
@@ -60,13 +61,15 @@ class _Work:
         self.allowance.clip_units += units
 
     def receipt(self):
+        packed_bytes = self.prefilter["projected_retained_bytes"] if self.prefilter is not None else 0
         return {"box_rows": self.box_rows, "exact_pairs": self.exact_pairs, "clip_units": self.clip_units,
                 "cleared_faces": self.checked_faces, "occluded_faces": self.occluded_faces,
                 "unknown_faces": self.unknown_faces, "retained_projection_array_bytes": self.projected_bytes,
-                "temporary_array_bytes_upper_bound": self.projected_bytes + self.scratch_bytes_bound,
+                "temporary_array_bytes_upper_bound": self.projected_bytes + packed_bytes + self.scratch_bytes_bound,
                 "cached_exact_native_vertices": self.exact_vertices,
                 "box_rows_cap": MAX_BOX_ROWS, "exact_pairs_cap": MAX_EXACT_PAIRS,
-                "clip_units_cap": MAX_CLIP_WORK, "rational_bits_cap": MAX_RATIONAL_BITS}
+                "clip_units_cap": MAX_CLIP_WORK, "rational_bits_cap": MAX_RATIONAL_BITS,
+                **({"prefilter": self.prefilter} if self.prefilter is not None else {})}
 
 
 def _rational(values):
@@ -214,8 +217,65 @@ def _witness(view, surfaces, subject, target_row, blocker_id, blocker_row, point
             "positive_area_overlap": interior}
 
 
+def _pay_prefilter(work, field, count):
+    if count > MAX_BOX_ROWS - work.allowance.box_rows:
+        work.prefilter["status"] = "budget_limit"
+        raise _Unknown("occlusion_broad_phase_work_limit")
+    work.box(count)
+    work.prefilter[field] += count
+
+
+def _target_envelope_blockers(boxes, subject, target_rows, work, guard):
+    """Keep original ordinals and every box touching the closed target envelope."""
+    started = perf_counter_ns()
+    stats = work.prefilter
+
+    def scratch(bound):
+        stats["extra_scratch_bytes_upper_bound"] = max(stats["extra_scratch_bytes_upper_bound"], bound)
+        work.scratch_bytes_bound = max(work.scratch_bytes_bound, bound)
+
+    try:
+        guard()
+        _pay_prefilter(work, "target_envelope_rows", 2 * len(target_rows))
+        target_lo, target_hi, _, _ = boxes[subject]
+        scratch(16 * len(target_rows) + 32)
+        union_lo = target_lo[target_rows].min(axis=0)
+        union_hi = target_hi[target_rows].max(axis=0)
+        if not np.isfinite(union_lo).all() or not np.isfinite(union_hi).all():
+            raise _Unknown("occlusion_arithmetic_or_projection_bounds_unavailable")
+        packed, source_rows = {}, {}
+        for identity, original in boxes.items():
+            guard()
+            lo, hi, _, _ = original
+            _pay_prefilter(work, "scene_scan_rows", len(lo))
+            scratch(8 * len(lo) + 32)
+            outside = (lo[:, 0] > union_hi[0]) | (hi[:, 0] < union_lo[0])
+            outside |= (lo[:, 1] > union_hi[1]) | (hi[:, 1] < union_lo[1])
+            guard()
+            # Prepay a conservative count and enumeration pass over the mask.
+            _pay_prefilter(work, "ordinal_scan_rows", 2 * len(outside))
+            rows = np.flatnonzero(~outside)
+            stats["projected_retained_bytes"] += rows.nbytes
+            guard()
+            _pay_prefilter(work, "retained_pack_rows", len(rows))
+            source_rows[identity] = rows
+            packed[identity] = tuple(component[rows] for component in original)
+            stats["projected_retained_bytes"] += sum(component.nbytes for component in packed[identity])
+            stats["retained_triangles"] += len(rows)
+            guard()
+        bound = len(target_rows) * stats["retained_triangles"]
+        stats["per_target_comparison_rows_upper_bound"] = bound
+        if bound > MAX_BOX_ROWS - work.allowance.box_rows:
+            stats["status"] = "budget_limit"
+            raise _Unknown("occlusion_broad_phase_work_limit")
+        stats["status"] = "applied"
+        return packed, source_rows
+    finally:
+        stats["wall_ns"] = perf_counter_ns() - started
+
+
 def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, metres, guard,
-          allowance=None, _collect=False, _registered_row=None):
+          allowance=None, prefilter=False, _collect=False, _registered_row=None):
     """Prove first-layer coverage on all triangles incident to moved vertices at one endpoint.
 
     The plane through the registered origin is translated parallel to itself for
@@ -271,8 +331,20 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
     total = sum(len(surface["triangles"]) for surface in surfaces.values())
     if not target_count:
         return result("unknown", "occlusion_changed_face_support_empty")
-    if target_count * total > MAX_BOX_ROWS - allowance.box_rows:
-        return result("unknown", "occlusion_broad_phase_work_limit")
+    gross = target_count * total
+    remaining = MAX_BOX_ROWS - allowance.box_rows
+    if gross > remaining:
+        if not prefilter:
+            return result("unknown", "occlusion_broad_phase_work_limit")
+        minimum = 2 * target_count + 3 * total
+        work.prefilter = {"status": "started", "gross_box_rows": gross, "box_rows_available_at_start": remaining,
+                          "setup_rows_lower_bound": minimum, "target_envelope_rows": 0, "scene_scan_rows": 0,
+                          "ordinal_scan_rows": 0, "retained_pack_rows": 0, "retained_triangles": 0,
+                          "per_target_comparison_rows": 0, "per_target_comparison_rows_upper_bound": None,
+                          "projected_retained_bytes": 0, "extra_scratch_bytes_upper_bound": 0, "wall_ns": 0}
+        if minimum > remaining:
+            work.prefilter["status"] = "budget_limit"
+            return result("unknown", "occlusion_broad_phase_work_limit")
 
     try:
         view = _View(origin, direction, reach, tolerance)
@@ -282,6 +354,9 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
         for identity, surface in surfaces.items():
             guard()
             boxes[identity] = view.boxes(surface, work)
+        blocker_boxes, original_rows = boxes, None
+        if work.prefilter is not None:
+            blocker_boxes, original_rows = _target_envelope_blockers(boxes, subject, target_rows, work, guard)
         world = contact._World(surfaces)
         unknown = None
 
@@ -307,16 +382,26 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
             target_ids = mesh["triangles"][target_row].tolist()
             face_unknown = face_blocked = False
             near_depth = nextafter(near_lo[target_row] - epsilon_up, -inf)
-            for blocker_id, (a, b, depth_lo, depth_hi) in boxes.items():
+            for blocker_id, (a, b, depth_lo, depth_hi) in blocker_boxes.items():
                 guard()
-                work.box(len(a))
+                if original_rows is None:
+                    work.box(len(a))
+                    source_rows = None
+                else:
+                    _pay_prefilter(work, "per_target_comparison_rows", len(a))
+                    source_rows = original_rows[blocker_id]
                 keep = (depth_hi >= max(slab_low, near_depth)) & (depth_lo <= slab_high)
                 for axis in _XY:
                     keep &= (a[:, axis] <= hi[target_row, axis]) & (b[:, axis] >= lo[target_row, axis])
                 if blocker_id == subject:
-                    keep[target_row] = False
+                    if source_rows is None:
+                        keep[target_row] = False
+                    else:
+                        keep &= source_rows != target_row
                 rows = np.flatnonzero(keep)
                 for index, blocker_row in enumerate(rows):
+                    if source_rows is not None:
+                        blocker_row = source_rows[blocker_row]
                     if not index % 16:
                         guard()
                     work.pair()
