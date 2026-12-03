@@ -328,7 +328,7 @@ class LocalRefinement:
             self.opposite_eye_ref = "opposite-eye:" + sha256(json.dumps(identity).encode("utf8")).hexdigest()
             self.spec["opposite_eye_ref"] = self.opposite_eye_ref
         self._ordinary_guidance = (self.review_file is None and self.sparse_targets is None
-                                   and self.selected_permission is None)
+                                   and self.selected_permission is None and "eye_shading" not in settings)
         self.center_nose_balance = settings.get("center_nose_balance", False)
         if (type(self.center_nose_balance) is not bool or self.center_nose_balance
                 and not (self._ordinary_guidance and self.opposite_eye_live and self.visual is not None)):
@@ -379,7 +379,7 @@ class LocalRefinement:
             if (self.visual is None or "closeup" not in self.visual or self.reopen is None
                     or self.review_file is not None or self.eye_surface_enabled
                     or self.regional_permission is not None or self.center_permission is not None
-                    or self.guided_actions or self.ordinary_guidance or self.opposite_eye_ref is not None):
+                    or self.guided_actions or self.opposite_eye_ref is not None):
                 raise ValueError("local_refine_require_dedicated_owned_shading_session")
             self.spec["eye_shading"] = validate(settings["eye_shading"])
             self._shading_published = None
