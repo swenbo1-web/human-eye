@@ -36,16 +36,21 @@ def validate_frame_token(frame):
 
 
 def validate_query(query):
-    if set(query) != {'mode', 'frame', 'pixel'}:
+    fields = {'mode', 'frame', 'pixel'}
+    oblique = set(query) == fields | {'view_intent'} and query['view_intent'] == 'alternate_oblique'
+    if set(query) != fields and not oblique:
         raise ValueError('registered_frame_pick requires the issued original frame token')
     frame = validate_frame_token(query['frame'])
+    if oblique and not frame['image_ref'].startswith('native-appearance-image:'):
+        raise ValueError('native_point_oblique_requires_registered_native_frame')
     pixel = query['pixel']
     if (type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
             or any(type(value) is not int for value in pixel.values())
             or not (2 <= pixel['width'] <= _MAX_SIZE and 2 <= pixel['height'] <= _MAX_SIZE)
             or not (0 <= pixel['row'] < pixel['height'] and 0 <= pixel['column'] < pixel['width'])):
         raise ValueError('registered_frame_pick requires in-bounds integer row and column in the original image size')
-    return {'mode': _MODE, 'frame': dict(frame), 'pixel': dict(pixel)}
+    return {'mode': _MODE, 'frame': frame, 'pixel': dict(pixel),
+            **({'view_intent': 'alternate_oblique'} if oblique else {})}
 
 
 class FrameSource(NamedTuple):

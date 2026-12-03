@@ -183,7 +183,11 @@ _QUERY_SCHEMA = {
                "then": {"properties": {"mode": {}, "evidence_ref": {}}, "additionalProperties": False},
                "else": {"properties": {"evidence_ref": False}}},
               {"if": {"required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}},
-               "then": {"required": ["frame", "pixel"], "properties": {"mode": {}, "frame": {}, "pixel": {}},
+               "then": {"required": ["frame", "pixel"],
+                        "properties": {"mode": {}, "frame": {}, "pixel": {}, "view_intent": {}},
+                        "if": {"required": ["view_intent"]},
+                        "then": {"properties": {"frame": {"properties": {"image_ref": {
+                            "pattern": "^native-appearance-image:[0-9a-f]{64}$"}}}}},
                         "additionalProperties": False},
                "else": {"properties": {"frame": False, "pixel": False}}},
               {"if": {"required": ["mode"], "properties": {"mode": {"const": "native_appearance"}}},
@@ -202,7 +206,9 @@ _QUERY_SCHEMA = {
                             {"required": ["region_ref", "prior_frame", "view_intent"],
                              "properties": {"region": False, "reference": False, "requested_facts": False}}],
                         "additionalProperties": False},
-               "else": {"properties": {"prior_frame": False, "view_intent": False}}},
+               "else": {"properties": {"prior_frame": False},
+                        "if": {"properties": {"mode": {"const": "registered_frame_pick"}}, "required": ["mode"]},
+                        "else": {"properties": {"view_intent": False}}}},
               {"if": {"properties": {"mode": {"const": "active_observation"}}, "required": ["mode"]},
                "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}, "task_query": {}, 'region_task': {}, 'focus': {}},
                         'not': {'required': ['objects', 'region_task']}, "additionalProperties": False}},
@@ -306,7 +312,9 @@ LIVE_MCP_TOOLS_SCHEMA = [
             " Originals carrying a registered_frame_pick entry can be inspected with "
             "query={mode:registered_frame_pick,frame:<entry.frame>,pixel:{row,column,width,height}}. "
             "Use zero-based row and column in the original PNG with the issued width and height. "
-            "This text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
+            "The default text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
+            "On a registered native_appearance original, add query.view_intent=alternate_oblique and include_image=true "
+            "to request an original geometric side view of that exact first-layer point, when it can be verified. "
             "Background, the layer behind the first surface and complete visibility remain unknown. "
             "Use a current original, since locator images, scene changes and expired frames are rejected."
             " Optional query.region_task={area_min_m2,area_max_m2,normal_z_min} discovers whole-scene rectangular regions with inclusive area and directed unit-normal z limits, then obtains needed local evidence. It combines with task_query. Its region rows and image references identify each scope and actual frame, including repeated view names."
@@ -322,7 +330,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
                 "goal": copy.deepcopy(_GOAL_SCHEMA),
                 "query": copy.deepcopy(_QUERY_SCHEMA),
                 "include_image": {"type": "boolean", "default": True,
-                    "description": "False returns text evidence without rendering. surface_scan and registered_frame_pick default to false and accept only false. whole_shape_observe defaults to false and requires evidence_ref to enable images. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
+                    "description": "False returns text evidence without rendering. surface_scan and ordinary registered_frame_pick default to false and accept only false; registered native oblique picks require true. whole_shape_observe defaults to false and requires evidence_ref to enable images. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
@@ -336,8 +344,10 @@ LIVE_MCP_TOOLS_SCHEMA = [
                         "properties": {"include_image": {"const": True}}}},
               {"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}}}},
-                "then": {"properties": {"include_image": {"const": False, "default": False}, "task_instruction": {"const": ""},
-                    "focal_id": False, "reference_id": False, "goal": False, "scene_delta": False, "task_context": False}}},
+                "then": {"properties": {"task_instruction": {"const": ""},
+                    "focal_id": False, "reference_id": False, "goal": False, "scene_delta": False, "task_context": False},
+                    "if": {"properties": {"query": {"not": {"required": ["view_intent"]}}}},
+                    "then": {"properties": {"include_image": {"const": False, "default": False}}}}},
               {"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"const": "whole_shape_observe"}}}}},
                 "then": {"properties": {"include_image": {"default": False},
@@ -659,7 +669,10 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                     or has_reference and arguments.get('task_instruction', '')):
                 raise ValueError('whole_shape_observe accepts whole-shape intent or its own evidence_ref; image output requires evidence_ref')
         if selected_query['mode'] == 'registered_frame_pick':
-            if (arguments.get('include_image', False) or arguments.get('task_instruction', '')
+            oblique = selected_query.get('view_intent') == 'alternate_oblique'
+            if oblique and arguments.get('include_image') is not True:
+                raise ValueError('native_point_oblique_requires_include_image_true')
+            if ((not oblique and arguments.get('include_image', False)) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))):
                 raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
         if selected_query['mode'] == 'active_observation':
@@ -2233,6 +2246,7 @@ def _source_region_oblique_reply(value, frames, image_root, is_error):
     proof = value['oblique_observation']
     prior = validate_frame_token(proof['prior_frame'])
     matches = proof.get('correspondences')
+    prior_pick = proof.get('prior_pick') if prior['image_ref'].startswith('native-appearance-image:') else None
     if proof.get('status') == 'unknown':
         if (is_error or value['status'] != 'partial' or frames or matches != []
                 or 'new_frame' in proof or 'local_image_path' in proof or not proof.get('reason')):
@@ -2240,7 +2254,8 @@ def _source_region_oblique_reply(value, frames, image_root, is_error):
         return proof
     if (is_error or value['status'] != 'complete' or value.get('observation_status') != 'locally_observed'
             or proof.get('status') != 'observed_same_surface' or proof.get('image_kind') != 'original_geometric_raster'
-            or len(frames) != 1 or image_root is None or type(matches) is not list or len(matches) < 3
+            or len(frames) != 1 or image_root is None or type(matches) is not list
+            or (len(matches) != 1 if prior_pick is not None else len(matches) < 3)
             or type(proof.get('angle_degrees')) not in (int, float) or not 25 <= proof['angle_degrees'] <= 75):
         raise ValueError('alternate_oblique_requires_one_verified_geometry_frame')
     actual = frames[0]
@@ -2259,12 +2274,17 @@ def _source_region_oblique_reply(value, frames, image_root, is_error):
                 or point['source_triangle_index'] not in selected
                 or point['source_triangle_index'] not in visible['visible_source_triangle_indices']):
             raise ValueError('alternate_oblique_correspondence_source_mismatch')
+        if prior_pick is not None and (point['source_triangle_index'] != prior_pick['hit']['source_triangle_index']
+                                      or point.get('prior_pixel') != prior_pick['pixel']):
+            raise ValueError('native_point_oblique_prior_pixel_mismatch')
         for field in ('prior_pixel', 'new_pixel'):
             pixel = point.get(field)
+            size = prior_pick['camera']['size_px'] if prior_pick is not None and field == 'prior_pixel' else (512, 512)
+            width, height = size
             if (type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
                     or any(type(value) is not int for value in pixel.values())
-                    or (pixel['width'], pixel['height']) != (512, 512)
-                    or not (0 <= pixel['row'] < 512 and 0 <= pixel['column'] < 512)):
+                    or (pixel['width'], pixel['height']) != (width, height)
+                    or not (0 <= pixel['row'] < height and 0 <= pixel['column'] < width)):
                 raise ValueError('alternate_oblique_correspondence_pixel_invalid')
     expected_ref = 'source-region-image:' + fingerprint((
         value['region_ref']['region_id'], actual['frame_identity'], actual['image_sha256']))
@@ -3237,7 +3257,25 @@ class LiveSpatialMCPServer:
                 raise ValueError('paired_closeup_response_does_not_match_request')
             oblique_requested = (isinstance(query, dict) and query.get('mode') == 'source_region'
                                  and query.get('view_intent') == 'alternate_oblique')
-            if ('oblique_observation' in value or oblique_requested and not is_error) and (
+            native_oblique = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
+                              and query.get('view_intent') == 'alternate_oblique')
+            if native_oblique and not is_error:
+                proof = value.get('oblique_observation')
+                if not isinstance(proof, dict) or proof.get('prior_frame') != query['frame']:
+                    raise ValueError('native_point_oblique_response_does_not_match_request')
+                if kind == 'source_region':
+                    picked = proof.get('prior_pick')
+                    if (not isinstance(picked, dict) or picked.get('status') != 'observed'
+                            or picked.get('frame') != query['frame'] or picked.get('pixel') != query['pixel']
+                            or value.get('region_ref') is None or picked.get('region_ref') != value['region_ref']):
+                        raise ValueError('native_point_oblique_response_does_not_match_request')
+                elif (kind != 'registered_frame_pick' or value.get('status') != 'unknown'
+                      or value.get('frame') != query['frame'] or value.get('pixel') != query['pixel']
+                      or value.get('hit') is not None or value.get('region_ref') is not None or value.get('frames')
+                      or proof.get('prior_pixel') != query['pixel'] or proof.get('status') != 'unknown'
+                      or proof.get('correspondences') != [] or 'new_frame' in proof or 'local_image_path' in proof):
+                    raise ValueError('native_point_oblique_response_does_not_match_request')
+            elif ('oblique_observation' in value or oblique_requested and not is_error) and (
                     not oblique_requested or kind != 'source_region' or value.get('region_ref') != query['region_ref']
                     or not isinstance(value.get('oblique_observation'), dict)
                     or value['oblique_observation'].get('prior_frame') != query['prior_frame']):

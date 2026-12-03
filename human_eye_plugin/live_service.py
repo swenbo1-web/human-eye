@@ -1219,8 +1219,11 @@ class LiveSpatialService:
                 raise ValueError('native_appearance requires only the current scene camera and image output')
             return self._observe_native_appearance(session_id)
         if query['mode'] == 'registered_frame_pick':
-            if (include_image or task_instruction or focal_id is not None or reference_id is not None
+            oblique = query.get('view_intent') == 'alternate_oblique'
+            if (include_image != oblique or task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None or task_context is not None):
+                if oblique:
+                    raise ValueError('native_point_oblique_requires_image_and_only_frame_and_pixel')
                 raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
             return self._observe_registered_frame_pick(session_id, query)
         if query['mode'] == 'source_region':
@@ -2069,6 +2072,9 @@ class LiveSpatialService:
             pixel = query['pixel']
             if card.size != (pixel['width'], pixel['height']):
                 raise ValueError('registered_frame_pick_frame_size_mismatch')
+            oblique = query.get('view_intent') == 'alternate_oblique'
+            if oblique and not isinstance(card, NativeAppearanceFrame):
+                raise ValueError('native_point_oblique_requires_registered_native_frame')
             if isinstance(card, NativeAppearanceFrame):
                 deadline = self._native_appearance_deadline('before_native_appearance_pick')
                 png = _verified_payload(card.png_path, card.png_bytes, card.token['image_sha256'], _MAX_PNG_BYTES)
@@ -2076,6 +2082,8 @@ class LiveSpatialService:
                     reply = self.host.pick_native_appearance(card.native_frame_id, pixel, deadline)
                 self._check_request_budget('after_native_appearance_pick')
                 value = native_sample(card, reply, pixel, len(png))
+                if oblique:
+                    value = self._observe_native_point_oblique(session_id, card, value)
             else:
                 self._check_request_budget('before_registered_frame_pick_capture')
                 capture_started = time.perf_counter_ns()
@@ -2096,6 +2104,71 @@ class LiveSpatialService:
         value['stages']['service_total_ns'] = time.perf_counter_ns() - started
         self.record_event('observe', session_id=session_id, status=value['status'],
             observation_mode='registered_frame_pick', task_work=value['work'])
+        return value
+
+    def _observe_native_point_oblique(self, session_id, card, picked):
+        from .active_observation_host import source_binding
+        from .read_context import query_key
+        from .registered_frame_pick import _MAX_ARRAYS_BYTES, _verified_payload, frame_source
+        from .source_region import prepare_region
+        from .source_region_oblique import observe_native_point_oblique
+
+        # The native card has already been checked against the current host
+        # ray reply, and its original PNG has just been verified.
+        picked['local_image_path'] = str(card.png_path)
+        if picked['hit'] is None:
+            proof = {'status': 'unknown', 'reason': picked['reason'], 'prior_frame': dict(card.token),
+                     'prior_pixel': picked['pixel'], 'prior_local_image_path': picked['local_image_path'],
+                     'correspondences': []}
+            return {**picked, 'oblique_observation': proof}
+
+        self._check_request_budget('before_native_point_oblique_capture')
+        capture_started = time.perf_counter_ns()
+        with span('host.capture', kind='host'):
+            capture = self.host.capture_scene()
+        capture_closed = time.perf_counter_ns()
+        self._check_request_budget('after_native_point_oblique_capture')
+        binding = source_binding(capture)
+        context = self._read_context
+        if frame_source(capture, binding) != card.source:
+            context.expire_observation_frames()
+            raise ValueError('native_point_oblique_current_source_mismatch')
+        context.activate(capture, 'native_point_oblique', card.token)
+        region_ref = picked['region_ref']
+        key = query_key({'pixel': picked['pixel'], 'hit': picked['hit']})
+        directory = self.state_path.with_name(self.state_path.name + '.source_region') / uuid.uuid4().hex
+
+        def before_construction(view_name):
+            self._check_request_budget('before_native_point_oblique_raster')
+            self.record_event('source_region_render_attempt', session_id=session_id, view_name=view_name,
+                attempt=1, region_id=region_ref['region_id'], binding_digest=binding['source_binding_sha256'])
+
+        def compute():
+            prepared = prepare_region(capture, {'region_ref': region_ref}, self._check_request_budget,
+                                      _binding=binding, _ordered_geometry_sha256=card.source.ordered_sha256)
+            return observe_native_point_oblique(prepared, card, picked, directory,
+                construction_callback=before_construction, check_budget=self._check_request_budget)
+
+        value, reused = context.result(key, compute, cache_partial=False)
+        # Report this call's verified host ray, including on a warm reuse.
+        value['oblique_observation']['prior_pick'] = picked
+        if reused:
+            frame, = value['frames']
+            size = frame['compressed_array_file_bytes']
+            _verified_payload(Path(frame['arrays_path']), size, frame['arrays_sha256'], _MAX_ARRAYS_BYTES)
+            value['generation_work'], value['generation_stages'] = value['work'], value['stages']
+            value['work'] = {'raster_attempts': 0, 'raster_completed': 0, 'frame_reuses': 1,
+                             'prior_PNG_bytes_read': picked['work']['PNG_bytes_read'],
+                             'oblique_NPZ_bytes_read': size}
+            value['stages'] = {}
+        value['work'].update(capture_calls=1, host_ray_calls=1, prepare_cache_hit=reused,
+                             bvh_builds=picked['work']['bvh_builds'])
+        value['stages'].update(host_capture_ns=capture_closed - capture_started,
+                               host_ray_ns=picked['stages']['host_ray_ns'])
+        if value['frames']:
+            value['_registered_pick_source'] = card.source
+        value['session_id'] = session_id
+        self._check_request_budget('before_native_point_oblique_result')
         return value
 
     def _observe_source_region(self, session_id, query, *, include_image, _whole_shape_evidence=None,

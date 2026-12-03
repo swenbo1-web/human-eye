@@ -91,7 +91,9 @@ class _ProjectedScene:
         self.rows = np.concatenate([np.arange(len(mesh.faces)) for mesh, shown
                                     in zip(self.meshes, self.display) if shown])
 
-    def set_view(self, pose):
+    def set_view(self, pose, *, native=False):
+        self.native = native
+        self.near, self.far = (pose['clip_start_m'], pose['clip_end_m']) if native else (0., math.inf)
         self.view = np.asarray(pose['view_matrix'], dtype=np.float64)
         self.projection = np.asarray(pose['projection_matrix'], dtype=np.float64)
         self.width, self.height = pose['size_px']
@@ -109,8 +111,11 @@ class _ProjectedScene:
     def project(self, points):
         camera = points @ self.view[:3, :3].T + self.view[:3, 3]
         ndc = camera @ self.projection[:3, :3].T + self.projection[:3, 3]
-        return np.c_[(1 - ndc[:, 1]) * (self.height - 1) / 2 - .5,
-                     (ndc[:, 0] + 1) * (self.width - 1) / 2 - .5], -camera[:, 2]
+        # Blender rasterizes the native image over the full pixel-edge extent.
+        # The existing geometric raster instead uses width/height minus one.
+        offset = int(not self.native)
+        return np.c_[(1 - ndc[:, 1]) * (self.height - offset) / 2 - .5,
+                     (ndc[:, 0] + 1) * (self.width - offset) / 2 - .5], -camera[:, 2]
 
     def first(self, point):
         self.check_budget('before_oblique_first_layer')
@@ -130,7 +135,12 @@ class _ProjectedScene:
         conditioned = np.abs(area) > 8 * np.finfo(np.float64).eps * self.width * self.height
         # A line lying along a nearly collapsed face cannot certify an
         # unambiguous foreground when that face might be in front.
-        near_parallel = ~conditioned & (np.minimum(np.minimum(a[:, 2], b[:, 2]), c[:, 2]) > 0)
+        closest = np.minimum(np.minimum(a[:, 2], b[:, 2]), c[:, 2])
+        if self.native:
+            farthest = np.maximum(np.maximum(a[:, 2], b[:, 2]), c[:, 2])
+            near_parallel = ~conditioned & (farthest >= self.near) & (closest <= self.far)
+        else:
+            near_parallel = ~conditioned & (closest > 0)
         near_depth = math.inf
         if near_parallel.any():
             qx, qy = point[1] - a[:, 1], point[0] - a[:, 0]
@@ -138,7 +148,7 @@ class _ProjectedScene:
             other_line = np.abs(ex*qy - ey*qx) <= edge * np.hypot(ex, ey)
             uncertain = near_parallel & near_line & other_line
             if uncertain.any():
-                near_depth = float(np.minimum(np.minimum(a[:, 2], b[:, 2]), c[:, 2])[uncertain].min())
+                near_depth = float(closest[uncertain].min())
 
         qx, qy = point[1] - a[:, 1], point[0] - a[:, 0]
         denominator = np.where(conditioned, area, 1.)
@@ -147,7 +157,9 @@ class _ProjectedScene:
         u = 1 - v - w
         hit_depth = u*a[:, 2] + v*b[:, 2] + w*c[:, 2]
         hit = conditioned & (u >= -_BARYCENTRIC_EPS) & (v >= -_BARYCENTRIC_EPS) & (w >= -_BARYCENTRIC_EPS)
-        depths = np.where(hit & (hit_depth > 0.), hit_depth, np.inf)
+        in_depth = ((hit_depth >= self.near) & (hit_depth <= self.far)
+                    if self.native else hit_depth > 0.)
+        depths = np.where(hit & in_depth, hit_depth, np.inf)
         winner = int(np.argmin(depths))
         depth = float(depths[winner])
         if not math.isfinite(depth):
@@ -207,7 +219,7 @@ def _separated(point, prior):
     return all(sum((a-b)**2 for a,b in zip(point, other)) >= 4 for other in prior)
 
 
-def _match(scene, prepared, sample, *, primary=False):
+def _match(scene, prepared, sample, prior_size, *, primary=False):
     address, row, barycentric, point = sample
     projected, distances = scene.project(point[None, :])
     location = projected[0]
@@ -227,7 +239,7 @@ def _match(scene, prepared, sample, *, primary=False):
         return None
     return {'source_triangle_index': row, 'point_world_m': point.tolist(),
             'barycentric': barycentric.tolist(),
-            'prior_pixel': dict(row=address[0], column=address[1], width=scene.width, height=scene.height),
+            'prior_pixel': dict(row=address[0], column=address[1], width=prior_size[0], height=prior_size[1]),
             'new_projected_pixel': dict(row=float(location[0]), column=float(location[1])),
             'new_pixel': dict(row=new_rc[0], column=new_rc[1], width=scene.width, height=scene.height),
             'continuous_camera_depth_m': continuous[2], 'new_pixel_camera_depth_m': pixel[2]}
@@ -264,6 +276,37 @@ def observe_oblique(prepared, prior_frame, prior_anchor, directory, *, construct
             or prior_frame.source.mask != tuple(prepared.binding['image_scope']['participation_mask'])
             or not prior_frame.source.mask[prepared.object_index]):
         raise ValueError('oblique_prior_frame_anchor_mismatch')
+    return _observe_oblique(prepared, prior_frame, directory, construction_callback, check_budget,
+                            prior_anchor=prior_anchor)
+
+
+def observe_native_point_oblique(prepared, prior_frame, prior_pick, directory, *, construction_callback, check_budget):
+    """Trace just the delivered native pixel, using its own camera convention."""
+    return _observe_oblique(prepared, prior_frame, directory, construction_callback, check_budget,
+                            prior_pick=prior_pick)
+
+
+def _native_anchor(scene, prepared, prior_pick):
+    pixel = prior_pick['pixel']
+    rc = pixel['row'], pixel['column']
+    hit = scene.first(rc)
+    native = prior_pick['hit']
+    if hit is None or hit[:2] != (prepared.object_index, native['source_triangle_index']):
+        return None
+    _, row, depth, barycentric = hit
+    mesh = prepared.meshes[prepared.object_index]
+    point = barycentric @ mesh.vertices[mesh.faces[row]]
+    host_point = np.asarray(native['point_world_m'], dtype=np.float64)
+    # Blender's native camera and BVH operate in single precision. Use only
+    # the independently intersected binary64 point after checking that reply.
+    tolerance = max(1., np.abs(host_point).max(), np.abs(scene.view[:3, 3]).max(), depth) * 2**-20
+    if (np.linalg.norm(host_point - point) > tolerance or abs(native['depth_m'] - depth) > tolerance):
+        return None
+    return rc, row, barycentric, point
+
+
+def _observe_oblique(prepared, prior_frame, directory, construction_callback, check_budget,
+                     *, prior_anchor=None, prior_pick=None):
     result = observe_region(prepared, directory, include_image=False, check_budget=check_budget)
     work, stages = result['work'], result['stages']
     work.update(oblique_candidates_tested=0, oblique_primary_strictly_blocked=0,
@@ -286,29 +329,38 @@ def observe_oblique(prepared, prior_frame, prior_anchor, directory, *, construct
 
     started = time.perf_counter_ns()
     check_budget('before_oblique_prior_artifact')
-    buffers = _old_buffers(prepared, prior_frame, work)
+    buffers = None if prior_pick is not None else _old_buffers(prepared, prior_frame, work)
+    if prior_pick is not None:
+        evidence['prior_pick'] = prior_pick
+        work['prior_PNG_bytes_read'] = prior_pick['work']['PNG_bytes_read']
     check_budget('after_oblique_prior_artifact')
     stages['oblique_prior_artifact'] = _interval(started)
 
     started = time.perf_counter_ns()
     scene = _ProjectedScene(prepared, work, check_budget)
-    old = prior_frame.pose
-    scene.set_view(old)
-    old_rc = prior_anchor['row'], prior_anchor['column']
-    primary = _old_sample(scene, prepared, buffers, old_rc)
-    if primary is None or primary[1] != prior_anchor['source_triangle_index']:
+    native = prior_pick is not None
+    old = prior_pick['camera'] if native else prior_frame.pose
+    scene.set_view(old, native=native)
+    if native:
+        primary = _native_anchor(scene, prepared, prior_pick)
+    else:
+        old_rc = prior_anchor['row'], prior_anchor['column']
+        primary = _old_sample(scene, prepared, buffers, old_rc)
+    if primary is None or not native and primary[1] != prior_anchor['source_triangle_index']:
         evidence['reason'] = visibility['reason'] = 'oblique_prior_anchor_not_unique_current_front'
         stages['oblique_prior_correspondence'] = _interval(started)
         return finish()
-    samples = [sample for rc in _interior_samples(buffers, prepared, old_rc)
-               if (sample := _old_sample(scene, prepared, buffers, rc)) is not None]
-    if len(samples) < 2:
+    samples = [] if native else [sample for rc in _interior_samples(buffers, prepared, old_rc)
+                                  if (sample := _old_sample(scene, prepared, buffers, rc)) is not None]
+    if not native and len(samples) < 2:
         evidence['reason'] = visibility['reason'] = 'oblique_insufficient_distinct_prior_samples'
         stages['oblique_prior_correspondence'] = _interval(started)
         return finish()
     stages['oblique_prior_correspondence'] = _interval(started)
 
     started = time.perf_counter_ns()
+    # Fit XY to the selected triangle and enclose the full scene in depth.
+    # The camera builder rejects a view if any bound could touch its near plane.
     bounds = [[mesh.vertices.min(axis=0).tolist(), mesh.vertices.max(axis=0).tolist()] for mesh in prepared.meshes]
     mesh = prepared.meshes[prepared.object_index]
     triangle = mesh.vertices[mesh.faces[primary[1]]]
@@ -336,12 +388,15 @@ def observe_oblique(prepared, prior_frame, prior_anchor, directory, *, construct
         if not _MIN_ANGLE <= angle <= _MAX_ANGLE:
             continue
         scene.set_view(pose)
-        first = _match(scene, prepared, primary, primary=True)
+        first = _match(scene, prepared, primary, prior_frame.size, primary=True)
         if first is None:
             continue
         rows = [first]
+        if native:
+            chosen = cameras, angle, rows
+            break
         for sample in samples:
-            hit = _match(scene, prepared, sample)
+            hit = _match(scene, prepared, sample, prior_frame.size)
             if hit is None:
                 continue
             old_addresses = [(r['prior_pixel']['row'], r['prior_pixel']['column']) for r in rows]

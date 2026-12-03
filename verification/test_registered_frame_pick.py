@@ -155,6 +155,106 @@ class RegisteredFramePickTests(unittest.TestCase):
         self.assertTrue(reply['isError'])
         self.assertIn('registered_frame_pick_artifact_unavailable', json.dumps(refused))
 
+    def test_native_point_oblique_rechecks_the_current_original_point(self):
+        stream = BytesIO()
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text('Software', 'Blender')
+        Image.new('RGB', (80, 60), 'gray').save(stream, format='PNG', pnginfo=metadata)
+        png = stream.getvalue()
+        camera = dict(projection='orthographic', size_px=[80, 60], clip_start_m=.1, clip_end_m=10.,
+            view_matrix=[[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., -3.], [0., 0., 0., 1.]],
+            projection_matrix=[[.5, 0., 0., 0.], [0., .5, 0., 0.],
+                               [0., 0., -2. / 9.9, -10.1 / 9.9], [0., 0., 0., 1.]])
+        capture = self.host.data
+        front = {**capture['meshes'][0], 'object_id': 'front', 'name': 'Other visible foreground',
+                 'vertices': [[2., -1., 4.], [4., -1., 4.], [4., 1., 4.]], 'faces': [[0, 1, 2]]}
+        capture['meshes'].append(front)
+        capture['host_identity']['object_instances']['front'] = '102'
+        set_display(capture)
+        header = dict(capture_state=copy.deepcopy(capture['capture_state']),
+                      source_revision=capture['revision'], host_identity=copy.deepcopy(capture['host_identity']),
+                      display_sha256=capture['display_snapshot']['sha256'],
+                      visible_host_ids=[mesh['object_id'] for mesh in capture['meshes']], opacity='opaque_only',
+                      camera=camera)
+        self.host.render_native_appearance = lambda deadline: dict(
+            binding=header, native_frame_id='c' * 32, image_base64=base64.b64encode(png).decode(),
+            image_sha256=hashlib.sha256(png).hexdigest(), render_restored=True,
+            capture_state_before=header['capture_state'], render_elapsed_ns=1)
+
+        row, column = 22, 48
+        point = [2 * ((column + .5) / 40 - 1), 2 * (1 - (row + .5) / 30), 1.]
+        hit = dict(object_index=0, source_triangle_index=3, depth_m=2.0, point_world_m=point)
+        self.host.pick_native_appearance = lambda frame_id, pixel, deadline: dict(
+            native_frame_id=frame_id, binding=header, hit=hit if pixel['row'] else None,
+            reason='background_pixel', bvh_builds=0, ray_elapsed_ns=1)
+
+        native_response, native = self.call({'mode': 'native_appearance'})
+        self.assertFalse(native_response['isError'], native)
+        entry = native['registered_frame_pick'][0]
+        request = dict(self.pick(entry, row, column), view_intent='alternate_oblique')
+        self.assertTrue(self.call(request)[0]['isError'])
+        self.assertTrue(self.call(self.pick(entry, row, column), include_image=True)[0]['isError'])
+        reply, result = self.call(request, include_image=True, response_detail='full')
+        self.assertFalse(reply['isError'], result)
+        proof = result['oblique_observation']
+        self.assertEqual(proof['status'], 'observed_same_surface', proof)
+        self.assertEqual(proof['image_kind'], 'original_geometric_raster')
+        self.assertEqual(proof['prior_pick']['hit']['point_world_m'], point)
+        self.assertEqual(proof['prior_pick']['target_behind_first_layer'], 'unknown')
+        self.assertEqual(Path(proof['prior_pick']['local_image_path']).read_bytes(), png)
+        self.assertEqual(proof['prior_pick']['region_ref'], result['region_ref'])
+        validate_region_ref(capture, result['region_ref'], lambda _: None)
+        region_read, region = self.call(dict(mode='source_region', region_ref=result['region_ref']),
+                                        include_image=False)
+        self.assertFalse(region_read['isError'], region)
+        self.assertEqual(region['facts']['region']['source_triangle_indices'], [3])
+        match, = proof['correspondences']
+        self.assertEqual(match['prior_pixel'], request['pixel'])
+        self.assertEqual(match['source_triangle_index'], 3)
+        np.testing.assert_allclose(match['point_world_m'], point, atol=1e-12)
+        side_bytes = base64.b64decode(reply['content'][proof['image_block_index']]['data'])
+        self.assertEqual(Path(proof['local_image_path']).read_bytes(), side_bytes)
+        self.assertEqual(hashlib.sha256(side_bytes).hexdigest(), proof['new_frame']['image_sha256'])
+        frame, = result['frames']
+        with np.load(frame['arrays_path'], allow_pickle=False) as arrays:
+            pixel = match['new_pixel']
+            addr = pixel['row'], pixel['column']
+            self.assertEqual(arrays['owners'][addr], 0)
+            self.assertEqual(arrays['triangle_ids'][addr], 3)
+            self.assertAlmostEqual(arrays['depth'][addr], match['new_pixel_camera_depth_m'])
+        pose, = result['binding']['camera_specification']['views']
+        vertices = np.concatenate([np.asarray(mesh['vertices']) for mesh in capture['meshes']])
+        view = np.asarray(pose['view_matrix'])
+        depths = -(vertices @ view[2, :3] + view[2, 3])
+        self.assertGreater(depths.min(), pose['near_m'])
+        self.assertLess(depths.max(), pose['far_m'])
+
+        warm, warm_body = self.call(request, include_image=True, response_detail='full')
+        self.assertFalse(warm['isError'], warm_body)
+        self.assertEqual(warm_body['work']['raster_attempts'], 0)
+        self.assertEqual(warm_body['oblique_observation']['new_frame'], proof['new_frame'])
+        self.assertEqual(warm['content'][proof['image_block_index']], reply['content'][proof['image_block_index']])
+        with_wrong_host_point = hit['point_world_m'][:]
+        with_wrong_host_point[0] -= .01
+        hit['point_world_m'] = with_wrong_host_point
+        refused, mismatch = self.call(request, include_image=True)
+        self.assertFalse(refused['isError'], mismatch)
+        self.assertEqual(mismatch['oblique_observation']['status'], 'unknown')
+        self.assertEqual(mismatch['oblique_observation']['reason'], 'oblique_prior_anchor_not_unique_current_front')
+        self.assertEqual(len(refused['content']), 1)
+        self.assertEqual(mismatch['oblique_observation']['correspondences'], [])
+        hit['point_world_m'] = point
+        self.assertFalse(self.call(request, include_image=True)[0]['isError'])
+
+        background_request = dict(self.pick(entry, 0, 0), view_intent='alternate_oblique')
+        reply, unknown = self.call(background_request, include_image=True)
+        self.assertFalse(reply['isError'], unknown)
+        self.assertEqual(len(reply['content']), 1)
+        self.assertEqual(unknown['oblique_observation']['status'], 'unknown')
+        self.assertEqual(unknown['oblique_observation']['prior_pixel'], background_request['pixel'])
+        self.assertIsNone(unknown['hit'])
+        self.assertIsNone(unknown['region_ref'])
+
     def test_native_original_pick_and_geometry_continuation(self):
         stream = BytesIO()
         text = PngImagePlugin.PngInfo()
