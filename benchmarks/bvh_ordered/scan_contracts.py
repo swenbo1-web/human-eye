@@ -88,9 +88,12 @@ def main():
                     host = native.NativeSession.start(blender=blender,asset=asset,workspace=slot/'native',condition='P',
                         deadline_ns=perf_counter_ns()+150_000_000_000,max_calls=24,expected_asset_sha256=asset_hash)
                     try:
-                        for name in (['base','candidate'] if i%2 == 0 else ['candidate','base']):
+                        orders = plan.get('orders', [['base','candidate'], ['candidate','base']])
+                        order = orders[i%len(orders)]
+                        for name in order:
                             results, ns = [], []
-                            with client(Path(plan['arms'][name]['release']),host,slot/name,validate_answer=validate) as run:
+                            with client(Path(plan['arms'][name]['release']),host,slot/name,validate_answer=validate,
+                                        region_measurement=key == 'region') as run:
                                 for q in queries:
                                     for _ in range(2):
                                         answer, elapsed = run(q)
@@ -101,11 +104,11 @@ def main():
                         closed = host.close()
                         check(closed['process_reaped'] and closed['exit_code'] == 0 and not closed['error']
                               and closed['protected_files_unchanged'] and closed['source_file_unchanged'], 'private close')
-                check(receipts['base'] == receipts['candidate'] and
+                check(all(receipts['base'] == receipts[name] for name in order) and
                       all(receipts['base'][j] == receipts['base'][j+1] for j in range(0,len(receipts['base']),2)),
                       'whole current responses and immediate repeats')
                 result = dict(asset=asset_hash, queries=queries, receipts_per_arm=len(receipts['base']),
-                              answers=digest(receipts['base']), times_ns=times)
+                              answers=digest(receipts['base']), order=order, times_ns=times)
                 write(slot/'result.json', result)
                 if not any(s['external'] for s in samples):
                     write(out, dict(slot=slot.name, sha256=sha(slot/'result.json')))

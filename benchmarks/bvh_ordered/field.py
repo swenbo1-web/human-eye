@@ -114,7 +114,10 @@ def main():
             if (folder/'accepted.json').exists():
                 continue
             order=case.get('arms',['base','candidate'])
-            if i%2:
+            if 'orders' in case:
+                order=case['orders'][i%len(case['orders'])]
+                check(len(order)==len(set(order)) and set(order)==set(arms),'planned arm order')
+            elif i%2:
                 order=list(reversed(order))
             attempt=1
             while True:

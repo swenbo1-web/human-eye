@@ -11,7 +11,7 @@ from run_bvh_live_051 import check, equivalent, installed, save
 
 
 @contextmanager
-def client(release, native, folder, *, observe_gc=False, validate_answer=None):
+def client(release, native, folder, *, observe_gc=False, validate_answer=None, region_measurement=False):
     folder.mkdir()
     entry, binding = installed(release)
     identity = binding['identity']
@@ -25,7 +25,10 @@ def client(release, native, folder, *, observe_gc=False, validate_answer=None):
         cmd = [binding['dependency_python'], '-I', '-B']
         if observe_gc:
             cmd.extend([str(Path(__file__).with_name('gc_observer.py')), str(folder/'gc.json')])
-        proc = subprocess.Popen([*cmd, str(entry), 'serve', '--config', str(config)],
+        cmd.extend([str(entry), 'serve', '--config', str(config)])
+        if region_measurement:
+            cmd.append('--source-region-measurement')
+        proc = subprocess.Popen(cmd,
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=err)
         seq = 0
         with ThreadPoolExecutor(max_workers=1) as reader:
