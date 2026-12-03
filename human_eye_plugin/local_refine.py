@@ -473,6 +473,11 @@ class LocalRefinement:
                 "measure_sparse with measurement_detail=points and the same scope_ref, target_id and active "
                 "preview_ref. Use current_mark_readback for measured displacement. Only an explicit strength "
                 "on this read asks for a separate full-stroke forecast from the original bound shape.")
+            tool["description"] = (
+                "To check whether this session has a current sparse draft and read the actual marked changes, "
+                "use op=measure_sparse, preview_ref=current, measurement_detail=points with the configured "
+                "session_id. Send only those fields for this read-only check. It reports no_active_draft if the "
+                "bound original is current. " + tool["description"])
         if self.guided_actions:
             schema["properties"]["allowed_strengths"] = {
                 "type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": list(_STRENGTHS)},
@@ -917,6 +922,8 @@ class LocalRefinement:
         return {**value, "next_actions": actions}
 
     def guided_result(self, value, args):
+        if args["op"] == "measure_sparse" and args.get("preview_ref") == "current":
+            return value
         if self.selected_permission is not None and self.review_file is None:
             regional = self.regional_result(value, args)
             if regional is not value:
@@ -1359,6 +1366,10 @@ class LocalRefinement:
         if op == "plan_visible_lift" and not self.ordinary_guidance:
             raise ValueError("local_refine_visible_lift_requires_ordinary_armed_session")
         fields = set(args) - {"op", "session_id"}
+        if op == "measure_sparse" and args.get("preview_ref") == "current":
+            if fields != {"preview_ref", "measurement_detail"} or args["measurement_detail"] != "points":
+                raise ValueError("local_refine_current_sparse_review_requires_only_points_selector")
+            return {**args, **self.spec}
         required, optional = _FIELDS[op], _OPTIONAL_FIELDS.get(op, set())
         if op == "review" and self.center_permission is not None:
             optional = optional | {"detection_detail"}

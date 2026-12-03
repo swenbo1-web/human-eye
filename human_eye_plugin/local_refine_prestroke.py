@@ -2,8 +2,9 @@
 
 from fractions import Fraction
 from math import inf, nextafter
+from time import perf_counter_ns
 
-from .local_refine_sparse import ARRIVAL_TOLERANCE_MM
+from .local_refine_sparse import ARRIVAL_TOLERANCE_MM, registration_binding
 from .local_refine_sparse_profile import target_residuals
 
 
@@ -154,4 +155,98 @@ def measure(spec, scope, obj, live):
         if feasibility is not None:
             result["strength_feasibility"] = feasibility
     native.guard_deadline(spec)
+    return result
+
+
+def read_sparse(spec, scope, obj):
+    from . import local_refine_native as native
+
+    native.require(spec["scope_ref"] == scope["ref"] and scope["goal"] == "repair_sparse",
+                   "local_refine_preview_scope_or_intent_invalid")
+    live = native.verify_unchanged_context(scope, obj, spec)
+    if "strength" in spec or spec.get("measurement_detail") == "points":
+        return measure(spec, scope, obj, live)
+    original = scope["original"]
+    evidence = native.sparse_evidence(spec, scope, obj, live)
+    status = evidence["status"]
+    points = [row for row in evidence.get("points", ()) if "interval_mm" in row]
+    measured = target_residuals(points, original.world, live.world, scope["direction"], scope["metres"])
+    native.guard_deadline(spec)
+    result = {"status": "measured" if status in {"qualified", "unchanged"} else status,
+              "scope_ref": scope["ref"], "preview_ref": scope["active"],
+              "base_geometry_sha256": original.geometry(), "evaluated_geometry_sha256": live.geometry(),
+              "measurement_basis": "distance_to_registered_design_target", "target_evidence": evidence,
+              "marked_target_measurement": measured, "wrote_shape_key": False}
+    if spec.get("guided_sparse_actions") is True:
+        result["strength_feasibility"] = native.sparse_strength_feasibility(spec, scope, obj, evidence)
+    if scope["active"] is not None and scope.get("stroke_mode") == "half":
+        result["draft_stroke"] = {"stroke_mode": "half", "original_target_complete": False,
+                                  "fraction_of_original_conservative_target": .5}
+    return result
+
+
+def current_review(spec, original_file, state):
+    """Resolve and read the one live draft inside the same native request."""
+    from . import local_refine_native as native
+
+    started = perf_counter_ns()
+    scope, obj = native.bound_scope(state, spec)
+    source = spec["armed_input"], spec["expected_input_sha256"]
+    proof = spec["registration"]
+    visual = spec.get("visual")
+    targets = spec.get("sparse_targets")
+    native.require(scope["goal"] == "repair_sparse" and "regional_selected" not in scope
+                   and scope.get("sparse_input") == source and scope.get("sparse_registration") == proof
+                   and scope.get("sparse_visual") == visual
+                   and scope.get("sparse_target_bank") == native.fingerprint(targets),
+                   "local_refine_current_sparse_registration_mismatch")
+    preview = scope["active"]
+    live = native.verify_unchanged_context(scope, obj, spec)
+    geometry = live.geometry()
+    base = scope["original"].geometry()
+    context_ns = perf_counter_ns() - started
+    current = {"status": "none", "object": obj.name, "source_triangle": proof["source_triangle"],
+               "frame": proof["frame"], "input_sha256": source[1], "base_geometry_sha256": base,
+               "evaluated_geometry_sha256": geometry}
+    result = {"status": "no_active_draft", "read_only": True, "writes": 0,
+              "wrote_shape_key": False, "current_draft_review": current}
+    projection_ns = 0
+    if preview is None:
+        blocks = obj.data.shape_keys.key_blocks if obj.data.shape_keys is not None else None
+        native.require(scope["key"] is None and (blocks is None or blocks.get(native.KEY_NAME) is None),
+                       "local_refine_current_sparse_owned_layer_unverified")
+    else:
+        native.require(scope["key"] is not None, "local_refine_current_sparse_owned_layer_unverified")
+        current.update(status="active", draft_identity_sha256=native.fingerprint([scope["ref"], preview, geometry]))
+        binding = registration_binding(scope["original"], proof, visual) if visual is not None else None
+        guides = (targets or {}).get("guides", ())
+        matches = [guide for guide in guides if guide["registration"] == binding]
+        if len(matches) == 1:
+            request = {**spec, "scope_ref": scope["ref"], "preview_ref": preview, "target_id": matches[0]["target_id"]}
+            measured = measure(request, scope, obj, live)
+            readback = measured["current_mark_readback"]
+            evidence = measured["target_evidence"]
+            # These two native references also select edits on the writer route.
+            del readback["scope_ref"], readback["preview_ref"]
+            for mark, point in zip(readback["marks"], evidence.get("points", ()), strict=True):
+                mark.pop("write_support", None)
+                if mark["visibility"]["status"] == "verified":
+                    mark["front_current_full_xy"] = point["views"]["front"]["current_full_xy"]
+            readback["front_pixel_coordinate_convention"] = evidence.get("pixel_coordinate_convention")
+            readback["draft_identity_sha256"] = current["draft_identity_sha256"]
+            result.update(status=measured["status"], current_mark_readback=readback)
+            projection_ns = evidence["projection_wall_ns"]
+        else:
+            result["status"] = "insufficient_evidence"
+            current["marked_read_reason"] = ("current_sparse_target_not_unique" if matches
+                                             else "current_sparse_target_not_registered")
+    file_started = perf_counter_ns()
+    native.guard_deadline(spec)
+    native.require(native.file_hash(original_file) == source[1], "local_refine_input_file_changed")
+    native.require(scope["active"] == preview and not scope["dirty"], "local_refine_current_sparse_draft_changed")
+    native.guard_deadline(spec)
+    result["read_cost"] = {"native_geometry_reads": 1, "full_scene_captures": 0, "solver_calls": 0, "renders": 0,
+                           "context_wall_ns": context_ns, "projection_wall_ns": projection_ns,
+                           "file_verification_wall_ns": perf_counter_ns() - file_started,
+                           "wall_ns": perf_counter_ns() - started}
     return result

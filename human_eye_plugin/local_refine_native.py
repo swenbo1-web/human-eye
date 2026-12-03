@@ -383,7 +383,9 @@ def start_scope(spec, host, state):
         from .local_refine_profile_context import material_receipt
         bound["profile_basis_material"] = material_receipt(obj, before)
     if bound["goal"] == "repair_sparse":
-        bound.update(sparse_registration=proof, sparse_visual=spec.get("visual"))
+        bound.update(sparse_registration=proof, sparse_visual=spec.get("visual"),
+                     sparse_input=(spec["armed_input"], spec["expected_input_sha256"]),
+                     sparse_target_bank=fingerprint(spec.get("sparse_targets")))
     guard_deadline(spec)
     state["scope"] = bound
     return {"status": "bound", "scope_ref": bound["ref"], "region_ref": region, "object": obj.name,
@@ -600,29 +602,8 @@ def sparse_strength_feasibility(spec, scope, obj, evidence):
 
 
 def measure_sparse(spec, scope, obj):
-    require(spec["scope_ref"] == scope["ref"] and scope["goal"] == "repair_sparse",
-            "local_refine_preview_scope_or_intent_invalid")
-    live = verify_unchanged_context(scope, obj, spec)
-    if "strength" in spec or spec.get("measurement_detail") == "points":
-        from .local_refine_prestroke import measure
-        return measure(spec, scope, obj, live)
-    original = scope["original"]
-    evidence = sparse_evidence(spec, scope, obj, live)
-    status = evidence["status"]
-    points = [row for row in evidence.get("points", ()) if "interval_mm" in row]
-    measured = target_residuals(points, original.world, live.world, scope["direction"], scope["metres"])
-    guard_deadline(spec)
-    result = {"status": "measured" if status in {"qualified", "unchanged"} else status,
-              "scope_ref": scope["ref"], "preview_ref": scope["active"],
-              "base_geometry_sha256": original.geometry(), "evaluated_geometry_sha256": live.geometry(),
-              "measurement_basis": "distance_to_registered_design_target", "target_evidence": evidence,
-              "marked_target_measurement": measured, "wrote_shape_key": False}
-    if spec.get("guided_sparse_actions") is True:
-        result["strength_feasibility"] = sparse_strength_feasibility(spec, scope, obj, evidence)
-    if scope["active"] is not None and scope.get("stroke_mode") == "half":
-        result["draft_stroke"] = {"stroke_mode": "half", "original_target_complete": False,
-                                  "fraction_of_original_conservative_target": .5}
-    return result
+    from .local_refine_prestroke import read_sparse
+    return read_sparse(spec, scope, obj)
 
 
 def deformation_endpoint(spec, scope, obj, live, snapshot, moving, **work):
@@ -2181,6 +2162,9 @@ def dispatch(spec, host=None):
     original, root = isolated_file(spec)
     if op == "measure":
         return measure_live(spec, host, original)
+    if op == "measure_sparse" and spec.get("preview_ref") == "current":
+        from .local_refine_prestroke import current_review
+        return current_review(spec, original, bpy.app.driver_namespace.get(STORE, {"scope": None}))
     state = state_for()
     if spec.get("review_file") is not None:
         require(op in {"view_preview", "review"}, "local_refine_saved_review_is_read_only")
