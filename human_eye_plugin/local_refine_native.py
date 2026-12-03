@@ -2163,8 +2163,11 @@ def dispatch(spec, host=None):
             "measure_transition", "preview_transition", "plan_visible_lift"},
             "local_refine_operation_invalid")
     guard_deadline(spec)
-    original, root = isolated_file(spec)
     op = spec["op"]
+    if op == "review" and spec.get("profile_detail") == "opposite_eye":
+        from .local_refine_profile_context import opposite_eye_review
+        return opposite_eye_review(spec)
+    original, root = isolated_file(spec)
     if op == "measure":
         return measure_live(spec, host, original)
     state = state_for()

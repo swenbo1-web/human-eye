@@ -200,3 +200,43 @@ def compare(spec, baseline, current, allowed, hard, binding):
         radius_m=proof["max_radius_m"], units_m=proof["units_m"], scene_identity_verified=True,
         material_drift_limit_mm=.002, depth_uncertainty_mm=.002, comparison_uncertainty_mm=.008)
     return {**_summary(profile), "binding": binding}
+
+
+def opposite_eye_review(spec):
+    """Review a saved subject's current geometry without opening a write scope."""
+    from . import local_refine_native as native
+    from .local_refine_opposite_eye import measure
+    from .local_refine_opposite_eye_registration import unknown_result, validate_live
+
+    reference = spec.get("opposite_eye")
+    if (spec.get("review_file") is None or reference is None or spec.get("preview_ref") != "current"
+            or spec.get("reference_ref") != spec.get("opposite_eye_ref")):
+        return unknown_result("opposite_eye_reference_mismatch_or_expired")
+    try:
+        native.guard_deadline(spec)
+        scene, obj, mesh = native.archive_subject(spec)
+        original, _ = native.isolated_file(spec)
+        stage = validate_live(reference, spec, scene, obj, mesh)
+        geometry = mesh.geometry()
+        current = native_endpoint(native.capture_contact(), obj, mesh, material_receipt(obj, mesh))
+        proof = spec["registration"]
+        count = len(mesh.points)
+        allowed = native.mask(proof["transition_vertices"], count, "local_refine_transition_indices_invalid")
+        protected = np.logical_or.reduce([
+            native.mask(ids, count, "local_refine_protected_indices_invalid")
+            for ids in proof["hard_regions"].values()
+        ])
+        identity = {"session_id": spec["session_id"], "reference_ref": spec["reference_ref"],
+                    "registration_sha256": reference["dossier_sha256"], "reference_id": reference["reference_id"],
+                    "file_sha256": spec["expected_input_sha256"], "evaluated_geometry_sha256": geometry,
+                    "object": obj.name_full, "frame": proof["frame"], "stage": stage}
+        result = measure(current, proof, reference, allowed_vertices=allowed, protected_vertices=protected,
+                         deadline_ns=spec["deadline_ns"], binding=identity)
+        native.guard_deadline(spec)
+        _require(native.mesh_read(obj).geometry() == geometry
+                 and _digest_file(original) == spec["expected_input_sha256"],
+                 "opposite_eye_source_changed_during_read")
+        return {"status": "unknown" if result["status"] == "unknown" else "reviewed",
+                "preview_ref": "current", "read_only": True, "writes": 0, "opposite_eye_comparison": result}
+    except (OSError, RuntimeError, ValueError, TypeError, IndexError, KeyError) as error:
+        return unknown_result(str(error)[:160] or "opposite_eye_native_evidence_unavailable")

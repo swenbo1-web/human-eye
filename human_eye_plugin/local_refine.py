@@ -160,7 +160,7 @@ class LocalRefinement:
                                                                 "sparse_targets", "guided_actions", "partial_light",
                                                                 "regional_permission", "center_permission", "regional_visual",
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
-                                                                "transition_guide"}):
+                                                                "transition_guide", "opposite_eye"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -293,6 +293,17 @@ class LocalRefinement:
             if actual != self.review_file["sha256"]:
                 raise ValueError("local_refine_saved_review_reference_mismatch")
             self.spec["review_file"] = {"path": str(before), "sha256": actual}
+        self.opposite_eye_ref = None
+        if "opposite_eye" in settings:
+            from .local_refine_opposite_eye_registration import settings as opposite_eye_settings
+
+            if self.review_file is None:
+                raise ValueError("local_refine_opposite_eye_requires_saved_read_only_review")
+            self.spec["opposite_eye"] = opposite_eye_settings(
+                settings["opposite_eye"], workspace, source, output, registration, digest)
+            identity = [settings["opposite_eye"]["dossier_sha256"], self.session_id, str(source), digest]
+            self.opposite_eye_ref = "opposite-eye:" + sha256(json.dumps(identity).encode("utf8")).hexdigest()
+            self.spec["opposite_eye_ref"] = self.opposite_eye_ref
         self._ordinary_guidance = (self.review_file is None and self.sparse_targets is None
                                    and self.selected_permission is None)
         self._ordinary_observation = None
@@ -331,7 +342,10 @@ class LocalRefinement:
             raise ValueError("local_refine_required_regional_visual_review_needs_owned_delivery")
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
-        service.host.enable_local_refine()
+        if self.opposite_eye_ref:
+            service.host.enable_local_refine(opposite_eye=True)
+        else:
+            service.host.enable_local_refine()
 
     @property
     def ordinary_guidance(self):
@@ -517,6 +531,21 @@ class LocalRefinement:
                 "Optional on review. Compare the registered local shape against its own endpoint chord. "
                 "This read does not need images or a healthy reference and never authorizes another edit.")}
             tool["description"] += " Optionally use review with profile_detail=summary for a bound local shape comparison."
+        if self.opposite_eye_ref:
+            details = ["summary", "opposite_eye"] if self.profile_enabled else ["opposite_eye"]
+            schema["properties"]["profile_detail"] = {
+                "enum": details,
+                "description": "On review, opposite_eye measures the current registered bilateral section and coverage.",
+            }
+            schema["properties"]["reference_ref"] = {
+                "const": self.opposite_eye_ref,
+                "description": "Use this current saved scene reference only with review and profile_detail=opposite_eye.",
+            }
+            tool["description"] += (
+                " To measure the two registered eye areas on this saved scene, use review with preview_ref=current, "
+                "profile_detail=opposite_eye and the current reference_ref from this schema. Returns the measured "
+                "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
+            )
         return tool
 
     def _action(self, op, **args):
@@ -1354,7 +1383,34 @@ class LocalRefinement:
         seconds = min(limit, remaining) if remaining is not None else limit
         return time.perf_counter_ns() + int(seconds * 1e9)
 
+    def _review_opposite_eye(self, args, default_session):
+        from .local_refine_opposite_eye_registration import unknown_result
+
+        if set(args) - {"op", "session_id", "preview_ref", "profile_detail", "reference_ref"}:
+            raise ValueError("local_refine_operation_arguments_invalid")
+        if self.opposite_eye_ref is None:
+            return unknown_result("opposite_eye_reference_not_registered")
+        if args.get("session_id", default_session) != self.session_id:
+            return unknown_result("opposite_eye_session_mismatch")
+        if args.get("preview_ref") != "current":
+            return unknown_result("opposite_eye_current_scene_reference_required")
+        if not args.get("reference_ref"):
+            return unknown_result("opposite_eye_reference_required")
+        if args["reference_ref"] != self.opposite_eye_ref:
+            return unknown_result("opposite_eye_reference_mismatch_or_expired")
+        service = self.service
+        if not service.config.get("enabled", True):
+            raise ValueError("local_refine_service_disabled")
+        rejected, _ = service._read_source_identity()
+        if rejected is not None:
+            return unknown_result("local_refine_source_identity_unverified")
+        with service.host.transaction():
+            service._check_request_budget("before_local_refine_opposite_eye")
+            return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
+
     def execute(self, args, default_session):
+        if type(args) is dict and args.get("op") == "review" and args.get("profile_detail") == "opposite_eye":
+            return self._review_opposite_eye(args, default_session)
         spec = self._request(args, default_session)
         service = self.service
         if self.ordinary_guidance and spec["op"] == "commit":
