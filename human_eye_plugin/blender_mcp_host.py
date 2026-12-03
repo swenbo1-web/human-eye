@@ -205,7 +205,7 @@ class BlenderMCPHost:
 
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
-                            coarse_eye=False):
+                            coarse_eye=False, visible_seam=False):
         sources = {}
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -231,6 +231,8 @@ class BlenderMCPHost:
             tail += ('local_refine_shading_config', 'local_refine_shading_native', 'local_refine_shading')
         if coarse_eye:
             tail += ('local_refine_coarse_eye_rank', 'local_refine_coarse_eye_native')
+        if visible_seam:
+            tail += ('local_refine_visible_seam_rank', 'local_refine_visible_seam_native')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:

@@ -194,7 +194,8 @@ class LocalRefinement:
                 raise ValueError("coarse_eye_requires_dedicated_read_only_session")
             self.spec["coarse_eye"] = validate(settings["coarse_eye"])
             self.coarse_eye = True
-            service.host.enable_local_refine(coarse_eye=True)
+            self.visible_seam = self.spec["coarse_eye"].get("visible_seam",False)
+            service.host.enable_local_refine(coarse_eye=True,visible_seam=self.visible_seam)
             return
         if "trial_limits" in settings:
             limits = settings["trial_limits"]
@@ -457,7 +458,7 @@ class LocalRefinement:
         if getattr(self, "coarse_eye", False):
             from .local_refine_coarse_eye_config import schema
 
-            return schema(tool, self.session_id)
+            return schema(tool, self.session_id,visible_seam=self.visible_seam)
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
@@ -1704,7 +1705,7 @@ class LocalRefinement:
         if getattr(self, "coarse_eye", False):
             from .local_refine_coarse_eye_config import arguments
 
-            requested = arguments(args, default_session, self.session_id)
+            requested = arguments(args,default_session,self.session_id,visible_seam=self.visible_seam)
             service = self.service
             if not service.config.get("enabled", True):
                 raise ValueError("coarse_eye_service_disabled")

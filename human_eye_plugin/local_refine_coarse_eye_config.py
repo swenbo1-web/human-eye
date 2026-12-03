@@ -11,6 +11,7 @@ from .local_refine_originals import deliver
 
 
 OP = "diagnose_coarse_eye"
+SEAM_OP = "diagnose_visible_seam"
 VIEWS = ("none", "overview", "detail")
 _SHA = re.compile(r"[a-f0-9]{64}\Z")
 _MAX_IMAGE = 5 * 1024**2
@@ -47,7 +48,7 @@ def _camera(camera):
 def validate(settings):
     required = {"object_name", "skin_material_slots", "frame", "units_m", "eyes", "cameras", "arm"}
     if (type(settings) is not dict or not required <= settings.keys()
-            or settings.keys() - required - {"weights"}):
+            or settings.keys() - required - {"weights", "visible_seam"}):
         raise ValueError("coarse_eye_registration_required")
     name, frame, scale = settings["object_name"], settings["frame"], settings["units_m"]
     mats, cameras, eyes = (settings[k] for k in ("skin_material_slots", "cameras", "eyes"))
@@ -74,10 +75,12 @@ def validate(settings):
         raise ValueError("coarse_eye_screen_side_invalid")
     if settings["arm"] == "learned" and "weights" not in settings:
         raise ValueError("coarse_eye_frozen_learned_weights_required")
+    if "visible_seam" in settings and settings["visible_seam"] is not True:
+        raise ValueError("visible_seam_registration_invalid")
     return deepcopy(settings)
 
 
-def schema(tool, session):
+def schema(tool, session, *, visible_seam=False):
     tool["description"] = (
         "Read the two registered under-eye areas in this Blender scene from their rough eye corners. Call "
         "diagnose_coarse_eye to get at most three regions worth a closer look, visibility and source faces, evidence "
@@ -92,10 +95,38 @@ def schema(tool, session):
                        "observation_ref": {"type": "string", "description": "Use the preceding result for a close view."},
                        "candidate_index": {"type": "integer", "minimum": 1, "maximum": 3}},
     }
+    if visible_seam:
+        tool["description"] = (
+            "For an uneven looking area under either eye, use diagnose_visible_seam. It compares the current "
+            "full-face image with same-scene render controls and checks the actual native surfaces on both sides "
+            "of a visible edge. For the original face and angled pictures select pictures=overview. To examine a "
+            "pixel in that original front picture, send its picture_ref and pixel=[x,y], using zero-based x right "
+            "and y down. For a ranked location use pictures=detail with its picture_ref and candidate_index. "
+            "A rendering response is not a diagnosis or permission to change skin. diagnose_coarse_eye remains "
+            "available for geometry-first observations. All these requests are read-only."
+        )
+        fields = tool["inputSchema"]["properties"]
+        fields.update(op={"enum":[SEAM_OP,OP]},picture_ref={"type":"string"},
+                      pixel={"type":"array","minItems":2,"maxItems":2,
+                             "items":{"type":"integer","minimum":0,"maximum":1439}})
     return tool
 
 
-def arguments(raw, default_session, session):
+def arguments(raw, default_session, session, *, visible_seam=False):
+    if visible_seam and type(raw) is dict and raw.get("op") == SEAM_OP:
+        if (raw.keys() - {"op","session_id","pictures","picture_ref","pixel","candidate_index"}
+                or raw.get("session_id",default_session) != session):
+            raise ValueError("visible_seam_read_only_operation_required")
+        pictures = raw.get("pictures","none")
+        ref, point, index = (raw.get(key) for key in ("picture_ref","pixel","candidate_index"))
+        has_ref = type(ref) is str and ref.startswith("visible-seam:") and _SHA.fullmatch(ref[13:])
+        if (pictures not in VIEWS or ("pixel" in raw and not _sequence(point,2,lambda i:type(i) is int and 0 <= i < 1440))
+                or ("candidate_index" in raw and not (type(index) is int and 1 <= index <= 3))
+                or (point is not None and not has_ref) or (index is not None and (not has_ref or pictures != "detail"))
+                or (pictures == "detail" and (point is None) == (index is None))
+                or ("picture_ref" in raw and not has_ref)):
+            raise ValueError("visible_seam_pixel_or_detail_needs_current_picture")
+        return {**raw, "pictures":pictures}
     if (type(raw) is not dict or raw.keys() - {"op", "session_id", "pictures", "observation_ref", "candidate_index"}
             or raw.get("op") != OP or raw.get("session_id", default_session) != session):
         raise ValueError("coarse_eye_read_only_operation_required")

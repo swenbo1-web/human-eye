@@ -35,7 +35,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
-            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene"}
+            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene", "seam_controls"}
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
@@ -712,6 +712,11 @@ def _worker(request_path):
             raise ValueError("local_refine_visual_background_deadline")
 
     frames = _render(config, source, meshes, folder, roles, guard)
+    if config.get("seam_controls") is True:
+        if config.get("coarse_current_scene") is not True or shading or "portrait" not in frames:
+            raise ValueError("local_refine_visible_seam_render_source_unqualified")
+        seam = importlib.import_module(package.__name__ + ".local_refine_visible_seam_worker")
+        frames["portrait"]["render_controls"] = seam.controls(config,source,obj,meshes,folder,guard,render=_render)
     regional_marks = not shading and "target_angle" in roles and "regional_sampling" in config
     closeup_marks = not shading and "closeup" in roles
     if closeup_marks or regional_marks:

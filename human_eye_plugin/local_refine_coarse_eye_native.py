@@ -309,6 +309,9 @@ def _appearance(scene, obj, geometry):
 
 
 def dispatch(spec, host=None):
+    if spec["op"] == "diagnose_visible_seam":
+        from .local_refine_visible_seam_native import dispatch as seam_dispatch
+        return seam_dispatch(spec)
     from .local_refine_coarse_eye_rank import prepare_eye, rank_prepared
 
     native.guard_deadline(spec)
