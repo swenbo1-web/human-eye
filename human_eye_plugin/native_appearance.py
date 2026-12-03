@@ -52,6 +52,34 @@ def _opaque_material(material):
     return (material.name, shader.type)
 
 
+def _sequencer_preserves_camera(scene, render):
+    try:
+        enabled = render.use_sequencer
+        if enabled is False:
+            return True
+        if enabled is not True:
+            return False
+        editor = scene.sequence_editor
+        if editor is None:
+            return True
+
+        # Only the recursive RNA collection can establish absence of strips.
+        properties = editor.bl_rna.properties
+        name = 'strips_all'
+        collection = properties.get(name)
+        if collection is None:
+            name = 'sequences_all'
+            collection = properties.get(name)
+        if collection is None or collection.type != 'COLLECTION':
+            return False
+        strips = getattr(editor, name)
+        end = object()
+        return len(strips) == 0 and next(iter(strips), end) is end
+    except Exception:
+        # Missing or unreadable RNA cannot establish that rendering is safe.
+        return False
+
+
 def _header(host, capture, deadline):
     checkpoint(deadline)
     scene, layer = host.scene, host.view_layer
@@ -66,7 +94,7 @@ def _header(host, capture, deadline):
             'native_appearance_single_view_layer_required')
     compositor = getattr(scene, 'compositing_node_group', None) or getattr(scene, 'node_tree', None)
     require((not render.use_compositing or compositor is None or not len(compositor.nodes))
-            and (not render.use_sequencer or scene.sequence_editor is None),
+            and _sequencer_preserves_camera(scene, render),
             'native_appearance_image_pipeline_unsupported')
     if scene.world and scene.world.use_nodes:
         require(not any(node.inputs['Volume'].is_linked for node in scene.world.node_tree.nodes
