@@ -205,7 +205,7 @@ def _request(operation):
                     include_image=None if operation == 'status' else
                         kwargs.get('include_image', operation not in {
                             'clearance_segment', 'goal_supervision', 'supervised_clearance_segment', 'mesh_structure',
-                            'arm_twist_observe'})) as trace:
+                            'arm_twist_observe', 'regional_modeling'})) as trace:
                 if self.request_budget_s is not None:
                     annotate(request_budget_s=self.request_budget_s,
                         request_budget_scope=_REQUEST_BUDGET_SCOPE)
@@ -346,6 +346,13 @@ class LiveSpatialService:
         self._read_context = ReadContext()
         self._read_generation = None
         self._read_source_identity()
+        self.regional_modeling_reader = None
+        if 'regional_modeling' in self.config:
+            from .blender_mcp_host import BlenderMCPHost
+            from .regional_modeling import RegionalModeling
+            if not isinstance(self.host, BlenderMCPHost):
+                raise ValueError('regional_modeling_requires_fixed_blender_host')
+            self.regional_modeling_reader = RegionalModeling(self, self.config['regional_modeling'])
         self.local_refinement = None
         if 'local_refine' in self.config:
             from .blender_mcp_host import BlenderMCPHost
@@ -360,6 +367,14 @@ class LiveSpatialService:
         if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
             raise ValueError('local_refine_loaded_configuration_or_identity_changed')
         return self.local_refinement.execute(arguments, default_session_id)
+
+    @_request('regional_modeling')
+    def regional_modeling(self, session_id, case_id):
+        if self.regional_modeling_reader is None:
+            raise ValueError('regional_modeling_not_enabled')
+        if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
+            raise ValueError('regional_modeling_loaded_configuration_or_identity_changed')
+        return self.regional_modeling_reader.diagnose(session_id, case_id)
 
     def _read_source_identity(self):
         generation = (self._identity['source_sha256'], id(self.host), self.production_mode)

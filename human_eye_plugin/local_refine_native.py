@@ -2144,6 +2144,9 @@ def _lift_draft_identity(op, result, scope):
 
 def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
+    if isinstance(spec, dict) and spec.get("op") == "regional_modeling_diagnose":
+        from .regional_modeling_native import dispatch as diagnose_region
+        return diagnose_region(spec)
     require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",
             "commit", "revert", "measure", "measure_sparse", "measure_periphery", "preview_periphery",
             "measure_transition", "preview_transition", "plan_visible_lift"},

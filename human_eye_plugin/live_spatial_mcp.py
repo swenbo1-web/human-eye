@@ -2719,6 +2719,7 @@ class LiveSpatialMCPServer:
                       'human_eye_arm_twist_observe': 'mcp.arm_twist_observe',
                       'human_eye_transform': 'mcp.transform',
                       'human_eye_local_refine': 'mcp.local_refine',
+                      'human_eye_regional_modeling': 'mcp.regional_modeling',
                       'human_eye_clearance_segment': 'mcp.clearance_segment',
                       'human_eye_connection_status': 'mcp.status'}
         args = arguments if isinstance(arguments, dict) else {}
@@ -2784,6 +2785,12 @@ class LiveSpatialMCPServer:
         editor = getattr(self.service, 'local_refinement', None)
         guided = getattr(editor, 'guided_actions', False)
         ordinary_guidance = getattr(editor, 'ordinary_guidance', False)
+        if name == 'human_eye_regional_modeling':
+            if self.spatial_task_only or getattr(self.service, 'regional_modeling_reader', None) is None:
+                raise ValueError('regional_modeling_not_enabled')
+            if type(arguments) is not dict or arguments.keys() != {'session_id', 'case_id'}:
+                raise ValueError('regional_modeling_requires_session_and_case')
+            return _tool_result(self.service.regional_modeling(arguments['session_id'], arguments['case_id']))
         if name == 'human_eye_local_refine':
             if self.spatial_task_only or editor is None:
                 raise ValueError('local_refine_not_enabled')
@@ -2973,6 +2980,9 @@ class LiveSpatialMCPServer:
             editor = getattr(self.service, 'local_refinement', None)
             if not self.spatial_task_only and editor is not None:
                 tools.append(editor.tool_schema())
+            regional = getattr(self.service, 'regional_modeling_reader', None)
+            if not self.spatial_task_only and regional is not None:
+                tools.append(regional.tool_schema())
             if self.source_region_measurement:
                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
                 _enable_scoped_measurement_schema(observe)

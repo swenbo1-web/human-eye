@@ -197,6 +197,11 @@ class BlenderMCPHost:
         self._observation_depth = 0
         self._observation_document_epoch = _OBSERVATION_UNPROBED
         self._local_refine_bundle = None
+        self._regional_modeling_sources = ()
+
+    def enable_regional_modeling(self, modules):
+        self._regional_modeling_sources = ("regional_modeling_native", *modules)
+        self.enable_local_refine()
 
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
                             bilateral_change=False):
@@ -216,7 +221,7 @@ class BlenderMCPHost:
             names += ('local_refine_center_nose_balance', 'local_refine_balance_route')
         if bilateral_change:
             names += ('local_refine_bilateral_change', 'local_refine_bilateral_saved')
-        for name in (*names, 'local_refine_native'):
+        for name in (*names, *self._regional_modeling_sources, 'local_refine_native'):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
                 raise ValueError('local_refine_trusted_blender_source_required')
