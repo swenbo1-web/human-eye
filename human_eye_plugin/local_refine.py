@@ -581,11 +581,24 @@ class LocalRefinement:
                     "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
                 )
                 if self.opposite_eye_change:
-                    schema["properties"]["reference_ref"]["description"] += (
-                        " Use the same registered reference with profile_detail=opposite_eye_change.")
-                    tool["description"] += (
-                        " Optionally use review with profile_detail=opposite_eye_change to compare the two configured saved "
-                        "drafts and identify where nearer-to-reference readings are stable or depend on alignment. Read only.")
+                    schema["properties"]["profile_detail"]["description"] = (
+                        "On review, opposite_eye_change measures change from the registered comparison draft to the "
+                        "current saved draft using the opposite eye as reference. opposite_eye measures only the current "
+                        "draft. summary reports the registered local shape against its endpoint chord.")
+                    schema["properties"]["reference_ref"]["description"] = (
+                        "Use this registered value on review with profile_detail=opposite_eye_change or opposite_eye. "
+                        "Both queries use preview_ref=current and this saved session's session_id.")
+                    tool["description"] = (
+                        "Read-only review of registered saved drafts. For changes between the two drafts relative to "
+                        "the opposite eye, start with op=review, profile_detail=opposite_eye_change, preview_ref=current "
+                        "and the session_id and reference_ref given in this schema. This compares the registered comparison "
+                        "draft to the current saved draft and reports measurements, alignment sensitivity, coverage and "
+                        "unknowns without requiring pictures. If pictures are also requested, use op=view_preview in the "
+                        "same session with preview_ref=current. For a pictures-only request, go directly to view_preview. "
+                        "Choose view_set=detail for front and oblique detail, portrait for the full face, or complete for "
+                        "these views together. Use the image roles in the reply to distinguish the comparison and current "
+                        "drafts. To measure the current draft's two sides only, use the same review fields with "
+                        "profile_detail=opposite_eye. Local chord review and target-depth measurement remain separate reads.")
         return tool
 
     def _action(self, op, **args):
