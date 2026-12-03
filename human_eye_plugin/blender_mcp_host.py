@@ -204,6 +204,7 @@ class BlenderMCPHost:
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
                      'local_refine_dent', 'local_refine_measure', 'local_refine_sparse', 'local_refine_sparse_profile',
+                     'local_refine_prestroke',
                      'local_refine_center', 'local_refine_reach', 'local_refine_detection',
                      'local_refine_profile', 'local_refine_profile_context', 'local_refine_occlusion', 'local_refine_visible_trial',
                      'local_refine_transition_guide')

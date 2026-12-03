@@ -134,21 +134,34 @@ def _projected_interval(base, rates, pixels):
 
 
 def _visibility(scene, depsgraph, obj, camera, point, outward, polygon, unit_mm):
+    return _visibility_issue(scene, depsgraph, obj, camera, point, outward, polygon, unit_mm) is None
+
+
+def _visibility_issue(scene, depsgraph, obj, camera, point, outward, polygon, unit_mm):
     from mathutils import Vector
 
     inverse, origin, _ = _camera_frame(camera)
     depth = -float((inverse @ (point - origin))[2])
     if not _NEAR < depth < _FAR:
-        return False
+        return "outside_registered_camera_depth"
     back = np.asarray(camera["world_camera"], dtype=np.float64)[:3, 2]
     direction = -back / np.linalg.norm(back)
     start = point + back * (depth - _NEAR)
     reach = min(_FAR - _NEAR, depth - _NEAR + VISIBILITY_TOLERANCE_MM / unit_mm)
     hit, location, normal, hit_polygon, hit_obj, _ = scene.ray_cast(
         depsgraph, Vector(start), Vector(direction), distance=reach)
-    return (hit and hit_obj.original == obj and hit_polygon == polygon
-            and np.linalg.norm(np.asarray(location) - point) * unit_mm <= VISIBILITY_TOLERANCE_MM
-            and float(np.dot(normal, outward)) >= .25 and float(np.dot(normal, -direction)) > .025)
+    if not hit:
+        return "native_source_ray_missed"
+    offset = np.asarray(location) - point
+    if float(offset @ direction) * unit_mm < -VISIBILITY_TOLERANCE_MM:
+        return "foreground_first_hit"
+    if hit_obj.original != obj or hit_polygon != polygon:
+        return "first_layer_not_registered_source_polygon"
+    if np.linalg.norm(offset) * unit_mm > VISIBILITY_TOLERANCE_MM:
+        return "first_layer_material_point_mismatch"
+    if float(np.dot(normal, outward)) < .25 or float(np.dot(normal, -direction)) <= .025:
+        return "registered_first_layer_orientation_unverified"
+    return None
 
 
 def _inside_crop(camera, pixel, margin=0.):
@@ -174,15 +187,18 @@ def _portrait_side(config, camera, start, axis, interval):
     return result
 
 
-def _point_constraints(row, scope, obj, scene, depsgraph, cameras, config, original, current):
+def _point_constraints(row, scope, obj, scene, depsgraph, cameras, config, original, current, *, inspect=False):
     triangle = row["triangle"]
     mesh = scope["original"]
     prefix = "local_refine_sparse_"
     if triangle >= len(mesh.faces):
         return None, prefix + "source_triangle_missing"
     vertices = mesh.faces[triangle]
-    if (not np.all(scope["eligible"][vertices]) or np.any(scope["weights"][vertices] <= 0)
-            or any(mask[vertices].any() for mask in scope["hard"].values())):
+    writable = scope["eligible"][vertices] & (scope["weights"][vertices] > 0)
+    for mask in scope["hard"].values():
+        writable &= ~mask[vertices]
+    supported = bool(writable.all())
+    if not supported and not inspect:
         return None, prefix + "source_triangle_not_inside_supported_skin"
     weights = np.asarray(row["barycentric"], dtype=np.float64)
     weights = weights / np.sum(weights)
@@ -196,6 +212,12 @@ def _point_constraints(row, scope, obj, scene, depsgraph, cameras, config, origi
     point = {"triangle": triangle, "polygon": polygon, "vertices": vertices.tolist(),
              "corner_loops": mesh.loops[triangle].tolist(), "barycentric": weights.tolist(),
              "original_world": source.tolist(), "current_world": now.tolist(), "views": {}}
+    if inspect:
+        point["write_support"] = {"full_triangle_supported": supported,
+                                  "writable_vertices": vertices[writable].tolist(),
+                                  "fixed_vertices": vertices[~writable].tolist()}
+    ray_issues = {}
+    target_issue = None
     low, high, strongest = -math.inf, math.inf, 0.
     for role in DETAIL_VIEWS:
         camera = cameras[role]
@@ -207,17 +229,43 @@ def _point_constraints(row, scope, obj, scene, depsgraph, cameras, config, origi
         point["views"][role] = {"original_crop_xy": original_crop, "original_full_xy": original_full,
                                 "current_crop_xy": current_crop, "current_full_xy": current_full,
                                 "goal_crop_xy": goal, "rate_px_per_mm": px_per_mm.tolist()}
-        if (not _inside_crop(camera, original_crop) or not _inside_crop(camera, current_crop)
-                or not _inside_crop(camera, goal, PIXEL_UNCERTAINTY)):
+        current_inside = _inside_crop(camera, current_crop)
+        outside = (not _inside_crop(camera, original_crop) or not current_inside
+                   or not _inside_crop(camera, goal, PIXEL_UNCERTAINTY))
+        if outside and not inspect:
             return point, prefix + "point_or_goal_outside_registered_crop"
-        if not _visibility(scene, depsgraph, obj, camera, now, outward, polygon, unit_mm):
+        if current_inside:
+            issue = _visibility_issue(scene, depsgraph, obj, camera, now, outward, polygon, unit_mm)
+        else:
+            issue = "current_point_outside_registered_crop"
+        if issue is not None:
+            ray_issues[role] = issue
+            if inspect:
+                view = point["views"][role]
+                del view["current_crop_xy"], view["current_full_xy"]
+                view["native_source_ray"] = "unknown"
+        else:
+            point["views"][role]["native_source_ray"] = "same_open_triangle"
+        if issue is not None and not inspect:
             return point, prefix + "source_point_occluded_unresolved_or_wrong_layer"
-        point["views"][role]["native_source_ray"] = "same_open_triangle"
+        if outside:
+            target_issue = prefix + "point_or_goal_outside_registered_crop"
+            continue
         bounds = _projected_interval(original_crop, px_per_mm, goal)
         if bounds is None:
-            return point, prefix + "target_conflicts_with_registered_axis"
+            if not inspect:
+                return point, prefix + "target_conflicts_with_registered_axis"
+            target_issue = prefix + "target_conflicts_with_registered_axis"
+            continue
         low, high = max(low, bounds[0]), min(high, bounds[1])
         strongest = max(strongest, float(np.max(np.abs(px_per_mm))))
+    if inspect:
+        point["visibility"] = {"status": "unknown" if ray_issues else "verified", "view_issues": ray_issues}
+        if ray_issues:
+            del point["current_world"]
+            return point, prefix + "source_point_occluded_unresolved_or_wrong_layer"
+        if target_issue is not None:
+            return point, target_issue
     if low > high:
         return point, prefix + "two_view_targets_conflict"
     if strongest < MIN_LEVERAGE_PX_PER_MM or high - low > MAX_INTERVAL_MM:
@@ -237,7 +285,7 @@ def _point_constraints(row, scope, obj, scene, depsgraph, cameras, config, origi
     return point, None
 
 
-def infer_sparse_targets(scope, obj, guide, visual_config=None, *, live_mesh=None, guard=lambda: None):
+def infer_sparse_targets(scope, obj, guide, visual_config=None, *, live_mesh=None, guard=lambda: None, inspect=False):
     """Resolve an authorized guide against this unchanged bind and its current draft."""
     import bpy
 
@@ -253,7 +301,7 @@ def infer_sparse_targets(scope, obj, guide, visual_config=None, *, live_mesh=Non
                 "max_depth_search_mm": scope["radius"] * 1000,
                 "comparison": "specified_styling_target"}
     prefix = "local_refine_sparse_"
-    reason = _collect(estimate, scope, obj, guide, visual_config, live_mesh, guard, visual, bpy)
+    reason = _collect(estimate, scope, obj, guide, visual_config, live_mesh, guard, visual, bpy, inspect)
     if reason is not None:
         estimate["reason"] = prefix + reason
     elif all(point["target_mm"] == 0 for point in estimate["points"]):
@@ -264,7 +312,7 @@ def infer_sparse_targets(scope, obj, guide, visual_config=None, *, live_mesh=Non
     return estimate
 
 
-def _collect(estimate, scope, obj, guide, visual_config, live_mesh, guard, visual, bpy):
+def _collect(estimate, scope, obj, guide, visual_config, live_mesh, guard, visual, bpy, inspect):
     if guide is None:
         return "no_authorized_target"
     if not _valid_guide(guide):
@@ -308,13 +356,22 @@ def _collect(estimate, scope, obj, guide, visual_config, live_mesh, guard, visua
     alignment = abs(float(np.dot(back[0], back[1]) / (np.linalg.norm(back[0]) * np.linalg.norm(back[1]))))
     if alignment > math.cos(math.radians(MIN_VIEW_ANGLE_DEGREES)):
         return "independent_camera_angles_required"
+    first_issue = None
     for row in guide["points"]:
         guard()
         point, reason = _point_constraints(row, scope, obj, source_scene, depsgraph, cameras,
-                                           config, original, current)
+                                           config, original, current, inspect=inspect)
+        if inspect:
+            if point is None:
+                point = {"triangle": row["triangle"], "visibility": {"status": "unknown"}}
+            if reason is not None:
+                point["target_evidence_issue"] = reason
+            elif not point["write_support"]["full_triangle_supported"]:
+                reason = "local_refine_sparse_source_triangle_not_inside_supported_skin"
         if point is not None:
             estimate["points"].append(point)
-        if reason is not None:
+        if reason is not None and not inspect:
             return reason.removeprefix("local_refine_sparse_")
+        first_issue = first_issue or reason
     guard()
-    return None
+    return None if first_issue is None else first_issue.removeprefix("local_refine_sparse_")

@@ -39,7 +39,7 @@ _FIELDS = {
 _TRANSITION_OPS = ("measure_transition", "preview_transition")
 _TRANSITION_COMPLETIONS = ("center_and_transition", "every_inner_half")
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
-                    "measure_sparse": {"target_id", "preview_ref"},
+                    "measure_sparse": {"target_id", "preview_ref", "strength"},
                     "measure_periphery": {"permission_id", "completion"},
                     "preview_periphery": {"completion"},
                     "measure_transition": {"completion", "target_fraction", "permission_id"},
@@ -459,6 +459,12 @@ class LocalRefinement:
                 "with edit=repair_sparse, strength and that target_id, plus the exact preview_ref if a draft is active. "
                 "Measure the same target against that preview_ref after editing. The result describes the supplied "
                 "visual goal. The guide alone cannot establish healthy anatomy.")
+            tool["description"] += (
+                " To check which registered marks are visible and what one full authorized stroke can do "
+                "without editing, include that strength on measure_sparse, even when the original brush "
+                "cannot move every corner of a marked face.")
+            schema["properties"]["strength"]["description"] = (
+                "Preview strength, or the one authorized full stroke to check on measure_sparse.")
         if self.guided_actions:
             schema["properties"]["allowed_strengths"] = {
                 "type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": list(_STRENGTHS)},
@@ -951,6 +957,13 @@ class LocalRefinement:
                                                     allowed_strengths=["light"], target_completion="allow_half")
             decision = ("Measure the requested registered target before choosing a trial." if targets else
                         "Check the scope for missing target evidence. Keep the surface without a target.")
+            strengths = self.spec.get("trial_limits", {}).get("strengths", ())
+            if targets and len(strengths) == 1:
+                for target in targets:
+                    key = "check_full_stroke" if len(targets) == 1 else f"check_full_stroke_{target}"
+                    actions[key] = self._action("measure_sparse", scope_ref=scope, target_id=target,
+                                                strength=strengths[0])
+                decision += " Check the one authorized full stroke without editing using the read-only check."
             if any(key.startswith("measure_light_options") for key in actions):
                 decision += " Use the optional light-options read only if the user's goal accepts partial progress."
             return {**value, "guided_refine": {"confirmed": "current_shape_key_scope", "decision": decision,
@@ -1394,6 +1407,9 @@ class LocalRefinement:
                 raise ValueError("local_refine_target_completion_invalid")
             if completion == "allow_half" and not self.partial_light:
                 raise ValueError("local_refine_partial_light_not_authorized")
+        if op == "measure_sparse" and "strength" in args:
+            if args["strength"] not in _STRENGTHS or args.get("target_completion") == "allow_half":
+                raise ValueError("local_refine_prestroke_requires_one_full_strength")
         if "stroke_mode" in args:
             if args["stroke_mode"] not in {"full", "half"}:
                 raise ValueError("local_refine_stroke_mode_invalid")

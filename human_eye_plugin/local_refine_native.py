@@ -439,7 +439,7 @@ def owned_key_live(scope, obj):
     return key
 
 
-def sparse_evidence(spec, scope, obj, live):
+def sparse_evidence(spec, scope, obj, live, *, inspect=False):
     require(spec.get("measurement") is None, "local_refine_sparse_full_reference_not_permitted")
     require(spec.get("preview_ref") == scope["active"], "local_refine_sparse_current_preview_reference_required")
     guides = (spec.get("sparse_targets") or {}).get("guides", [])
@@ -449,7 +449,7 @@ def sparse_evidence(spec, scope, obj, live):
         return {"status": "insufficient_evidence",
                 "reason": "sparse_target_required" if target_id is None else "sparse_target_unknown",
                 "registered_target_ids": [row["target_id"] for row in guides], "projection_wall_ns": 0}
-    return infer_sparse_targets(scope, obj, guide, live_mesh=live, guard=lambda: guard_deadline(spec))
+    return infer_sparse_targets(scope, obj, guide, live_mesh=live, guard=lambda: guard_deadline(spec), inspect=inspect)
 
 
 def shape_key_write_coordinates(original_key, delta, matrix):
@@ -603,6 +603,9 @@ def measure_sparse(spec, scope, obj):
     require(spec["scope_ref"] == scope["ref"] and scope["goal"] == "repair_sparse",
             "local_refine_preview_scope_or_intent_invalid")
     live = verify_unchanged_context(scope, obj, spec)
+    if "strength" in spec:
+        from .local_refine_prestroke import measure
+        return measure(spec, scope, obj, live)
     original = scope["original"]
     evidence = sparse_evidence(spec, scope, obj, live)
     status = evidence["status"]
