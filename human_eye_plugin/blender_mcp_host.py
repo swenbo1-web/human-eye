@@ -204,7 +204,8 @@ class BlenderMCPHost:
         self.enable_local_refine()
 
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
-                            bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False):
+                            bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
+                            coarse_eye=False):
         sources = {}
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -228,6 +229,8 @@ class BlenderMCPHost:
         tail = ('local_refine_native',)
         if eye_shading:
             tail += ('local_refine_shading_config', 'local_refine_shading_native', 'local_refine_shading')
+        if coarse_eye:
+            tail += ('local_refine_coarse_eye_rank', 'local_refine_coarse_eye_native')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
@@ -703,7 +706,8 @@ class BlenderMCPHost:
                 '            for _name in _bundle: _sys.modules.pop(_name, None)',
                 '            _sys.modules.pop(_package_name, None)',
                 '            raise',
-                '    _worker = _sys.modules[_package_name + ".local_refine_native"]',
+                '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
+                '    _worker = _sys.modules[_package_name + _module]',
                 '    with _cl.redirect_stdout(_io.StringIO()):',
                 '        _result = _worker.dispatch(_request["params"]["spec"], _host)',
             ]

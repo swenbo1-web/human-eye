@@ -165,7 +165,7 @@ class LocalRefinement:
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
-                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading"}):
+                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -187,6 +187,15 @@ class LocalRefinement:
             raise ValueError("local_refine_approved_native_registration_required")
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
+        if "coarse_eye" in settings:
+            from .local_refine_coarse_eye_config import validate
+
+            if settings.keys() - expected - {"coarse_eye"}:
+                raise ValueError("coarse_eye_requires_dedicated_read_only_session")
+            self.spec["coarse_eye"] = validate(settings["coarse_eye"])
+            self.coarse_eye = True
+            service.host.enable_local_refine(coarse_eye=True)
+            return
         if "trial_limits" in settings:
             limits = settings["trial_limits"]
             if (type(limits) is not dict or set(limits) != {"strengths", "attempts"}
@@ -445,6 +454,10 @@ class LocalRefinement:
 
     def tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
+        if getattr(self, "coarse_eye", False):
+            from .local_refine_coarse_eye_config import schema
+
+            return schema(tool, self.session_id)
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
@@ -1353,6 +1366,10 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
+        if getattr(self, "coarse_eye", False):
+            from .local_refine_coarse_eye_config import response_images
+
+            return response_images(value, Path(self.spec["output_root"]))
         if args["op"] != "view_preview":
             return value, []
         valid_status = "impact_view" if args.get("view_set") == "impact" else "preview_view"
@@ -1684,6 +1701,19 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if getattr(self, "coarse_eye", False):
+            from .local_refine_coarse_eye_config import arguments
+
+            requested = arguments(args, default_session, self.session_id)
+            service = self.service
+            if not service.config.get("enabled", True):
+                raise ValueError("coarse_eye_service_disabled")
+            rejected, _ = service._read_source_identity()
+            if rejected is not None:
+                raise ValueError("coarse_eye_source_identity_unverified")
+            with service.host.transaction():
+                service._check_request_budget("before_coarse_eye_read")
+                return service.host.local_refine({**requested, **self.spec, "deadline_ns": self._deadline()})
         if getattr(self, "eye_shading", False):
             return self._execute_shading(args, default_session)
         if (type(args) is dict and args.get("op") == "review"

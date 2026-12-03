@@ -35,7 +35,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
-            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling"}
+            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene"}
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
@@ -48,10 +48,11 @@ def validate(config):
     size = config["size"]
     for role, pose in config["views"].items():
         fields = {"target", "back", "scale", "crop"}
-        if type(pose) is not dict or not fields <= pose.keys() or pose.keys() - fields - {"up"}:
+        options = {"up", "position"} if config.get("coarse_current_scene") is True else {"up"}
+        if type(pose) is not dict or not fields <= pose.keys() or pose.keys() - fields - options:
             raise ValueError("local_refine_visual_camera_invalid")
         up = pose.get("up", [0, 0, 1])
-        for vector in (pose["target"], pose["back"], up):
+        for vector in (pose["target"], pose["back"], up, pose.get("position", pose["target"])):
             if (type(vector) is not list or len(vector) != 3 or not all(type(x) in (int, float)
                     and math.isfinite(x) and abs(x) <= 1000 for x in vector)):
                 raise ValueError("local_refine_visual_camera_invalid")
@@ -62,6 +63,8 @@ def validate(config):
         if role == "portrait":
             if crop is not None:
                 raise ValueError("local_refine_visual_portrait_must_show_full_frame")
+        elif config.get("coarse_current_scene") is True and crop is None:
+            continue
         elif (type(crop) is not list or len(crop) != 4 or any(type(v) is not int for v in crop)
               or not 0 <= crop[0] < crop[2] <= size or not 0 <= crop[1] < crop[3] <= size
               or not 64 <= crop[2]-crop[0] <= size or not 64 <= crop[3]-crop[1] <= size):
@@ -225,13 +228,24 @@ def _studio(config, source, meshes):
     world = camera_data = camera = None
     lamps = []
     try:
-        world = bpy.data.worlds.new("Temporary local-refine studio")
-        scene.world = world
-        world.use_nodes = True
-        background = world.node_tree.nodes.get("Background")
-        background.inputs["Color"].default_value = (.36, .36, .36, 1)
-        background.inputs["Strength"].default_value = .5
-        world.color = (.20, .20, .20)
+        current_light = config.get("coarse_current_scene") is True
+        if current_light:
+            scene.world = source.world
+            for lamp in source.objects:
+                if lamp.type == "LIGHT" and not lamp.hide_render:
+                    scene.collection.objects.link(lamp)
+            scene.view_settings.view_transform = source.view_settings.view_transform
+            scene.view_settings.look = source.view_settings.look
+            scene.view_settings.exposure = source.view_settings.exposure
+            scene.view_settings.gamma = source.view_settings.gamma
+        else:
+            world = bpy.data.worlds.new("Temporary local-refine studio")
+            scene.world = world
+            world.use_nodes = True
+            background = world.node_tree.nodes.get("Background")
+            background.inputs["Color"].default_value = (.36, .36, .36, 1)
+            background.inputs["Strength"].default_value = .5
+            world.color = (.20, .20, .20)
         camera_data = bpy.data.cameras.new("Temporary local-refine camera")
         camera = bpy.data.objects.new(camera_data.name, camera_data)
         scene.collection.objects.link(camera)
@@ -239,9 +253,10 @@ def _studio(config, source, meshes):
         camera_data.type = "ORTHO"
         camera_data.clip_start, camera_data.clip_end = .01, 8
         aim = Vector(config["views"]["front"]["target"])
-        for label, offset, power, size in (
+        recipe = () if current_light else (
                 ("key", (.52, -.34, .53), 18, .50), ("fill", (.42, .46, .16), 9, .58),
-                ("top", (.02, 0, .55), 7, .38)):
+                ("top", (.02, 0, .55), 7, .38))
+        for label, offset, power, size in recipe:
             data = bpy.data.lights.new("Temporary local-refine " + label, "AREA")
             light = bpy.data.objects.new(data.name, data)
             lamps.append((light, data))
@@ -284,7 +299,8 @@ def _camera_pose(pose):
     back = Vector(pose["back"]).normalized()
     right = Vector(pose.get("up", (0, 0, 1))).cross(back).normalized()
     up = back.cross(right)
-    return Vector(pose["target"]) + 3 * back, Matrix((right, up, back)).transposed().to_euler()
+    position = Vector(pose["position"]) if "position" in pose else Vector(pose["target"]) + 3 * back
+    return position, Matrix((right, up, back)).transposed().to_euler()
 
 
 def _set_camera(scene, camera, pose, size):
@@ -707,7 +723,7 @@ def _worker(request_path):
         camera = frame["camera"]
         frame["regional_marker_sampling"] = _mark_source_samples(
             source, obj, mesh, meshes, config["regional_sampling"], camera, camera, sparse, guard)
-    if "portrait" in roles and not shading:
+    if "portrait" in roles and not shading and config.get("coarse_current_scene") is not True:
         impact = importlib.import_module(package.__name__ + ".local_refine_impact")
         sidecar = impact.snapshot(mesh, meshes, obj, folder)
         if sidecar["status"] == "available":
