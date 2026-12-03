@@ -39,7 +39,7 @@ _FIELDS = {
 _TRANSITION_OPS = ("measure_transition", "preview_transition")
 _TRANSITION_COMPLETIONS = ("center_and_transition", "every_inner_half")
 _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
-                    "measure_sparse": {"target_id", "preview_ref", "strength"},
+                    "measure_sparse": {"target_id", "preview_ref", "strength", "measurement_detail"},
                     "measure_periphery": {"permission_id", "completion"},
                     "preview_periphery": {"completion"},
                     "measure_transition": {"completion", "target_fraction", "permission_id"},
@@ -465,6 +465,14 @@ class LocalRefinement:
                 "cannot move every corner of a marked face.")
             schema["properties"]["strength"]["description"] = (
                 "Preview strength, or the one authorized full stroke to check on measure_sparse.")
+            schema["properties"]["measurement_detail"]["description"] = (
+                "On measure_sparse, points reads each visible registered mark on the current evaluated shape "
+                "against the original bound shape. Use its exact preview_ref for an active draft.")
+            tool["description"] += (
+                " To read what an existing sparse draft actually moved and what remains at each mark, send "
+                "measure_sparse with measurement_detail=points and the same scope_ref, target_id and active "
+                "preview_ref. Use current_mark_readback for measured displacement. Only an explicit strength "
+                "on this read asks for a separate full-stroke forecast from the original bound shape.")
         if self.guided_actions:
             schema["properties"]["allowed_strengths"] = {
                 "type": "array", "minItems": 1, "uniqueItems": True, "items": {"enum": list(_STRENGTHS)},
@@ -1002,6 +1010,8 @@ class LocalRefinement:
             elif any(row["status"] == "calculable" for row in options):
                 decision = ("Choose an authorized calculable strength or keep the current surface. "
                             "Send preview explicitly. Check geometry and pictures of that draft before saving.")
+            elif "current_mark_readback" in value:
+                decision = "Use the visible marks in current_mark_readback to describe the current shape."
             else:
                 decision = "Keep the current surface or request clearer authorized intent."
             return {**value, "guided_refine": {"confirmed": value["target_evidence"]["status"],
@@ -1024,6 +1034,7 @@ class LocalRefinement:
             self._guided_preview = (draft, measurement, False)
             actions = {"view_complete": self._action("view_preview", preview_ref=draft, view_set="complete"),
                        "measure": self._action("measure_sparse", **measurement),
+                       "measure_points": self._action("measure_sparse", measurement_detail="points", **measurement),
                        "review": self._action("review", preview_ref=draft),
                        "revert": self._action("revert", preview_ref=draft)}
             if self.visual and self.visual.get("closeup") is not None:
@@ -1410,6 +1421,8 @@ class LocalRefinement:
         if op == "measure_sparse" and "strength" in args:
             if args["strength"] not in _STRENGTHS or args.get("target_completion") == "allow_half":
                 raise ValueError("local_refine_prestroke_requires_one_full_strength")
+        if op == "measure_sparse" and args.get("measurement_detail", "summary") not in {"summary", "points"}:
+            raise ValueError("local_refine_sparse_measurement_detail_invalid")
         if "stroke_mode" in args:
             if args["stroke_mode"] not in {"full", "half"}:
                 raise ValueError("local_refine_stroke_mode_invalid")

@@ -603,7 +603,7 @@ def measure_sparse(spec, scope, obj):
     require(spec["scope_ref"] == scope["ref"] and scope["goal"] == "repair_sparse",
             "local_refine_preview_scope_or_intent_invalid")
     live = verify_unchanged_context(scope, obj, spec)
-    if "strength" in spec:
+    if "strength" in spec or spec.get("measurement_detail") == "points":
         from .local_refine_prestroke import measure
         return measure(spec, scope, obj, live)
     original = scope["original"]

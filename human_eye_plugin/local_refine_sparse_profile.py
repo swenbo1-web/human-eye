@@ -91,15 +91,13 @@ def target_residuals(points, before, after, direction, metres):
         change_mm = (weights @ displacement[vertices]) * metres * 1000
         axial_mm = float(change_mm @ direction)
         lateral_mm = float(np.linalg.norm(change_mm - axial_mm * direction))
-        lo, hi = point["interval_mm"]
-        remaining = [lo - axial_mm, hi - axial_mm]
-        result.append({
-            **point,
-            "axial_change_mm": axial_mm,
-            "lateral_change_mm": lateral_mm,
-            "remaining_target_interval_mm": remaining,
-            "target_interval_within_arrival_tolerance": bool(max(abs(v) for v in remaining) <= ARRIVAL_TOLERANCE_MM),
-        })
+        measured = {**point, "axial_change_mm": axial_mm, "lateral_change_mm": lateral_mm}
+        if "interval_mm" in point:
+            remaining = [bound - axial_mm for bound in point["interval_mm"]]
+            measured.update(remaining_target_interval_mm=remaining,
+                            target_interval_within_arrival_tolerance=(
+                                max(abs(v) for v in remaining) <= ARRIVAL_TOLERANCE_MM))
+        result.append(measured)
     return result
 
 
