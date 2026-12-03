@@ -30,15 +30,32 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "普通插件能否在落笔前把标点是否可见、造型要求和当前笔触能力讲清，使模型在可行与不可行的例子上作出正确判断？",
-    "plan_revision": "188119675996c1e5d71d4256e38aedb4fd8d5260",
+    "next_research_question": "两份不同的 Yunhex 真实试稿交到模型手上，普通插件能否让它一次读清各标点实际动了多少、距目标下沿还有多少？",
+    "plan_revision": "b7756057844344207b834b2d492fc0f812f680f8",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
-    "transition_guide_status": "046 的 Face 单来源结果保留。060 原笔在写前拒绝。061 岩屹四点细化保线且可撤回，未标整片实际改善 0.000984 毫米，原表示的宽松上限 0.002919 毫米，低于 0.006 毫米。该修法收口。",
+    "transition_guide_status": "046 的 Face 单来源结果保留，061 岩屹四点细化整片未过。062 只读能说明岩屹整笔不可行、Yunhex 能到两标点下沿附近；两模型判断均有据，整片修形和美术收益单列。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-CURRENT-MARK-READBACK-063",
+    "status": "dispatched_actual_mark_readback_on_two_live_drafts",
+    "contract": "docs/M6_PLUGIN_REFINE_CURRENT_MARK_READBACK_063_TASK.md",
+    "contract_commit": "b7756057844344207b834b2d492fc0f812f680f8",
+    "contract_blob": "67ec9631880e10ce29615cb5d74d7374d9fbce8c",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "c8360ffbda127f499b93a72f1a675ab8ceb41c65",
+    "implementation_start_product": "26d6e40a1f137a97cce7e219420fba1b9787201a",
+    "scope": "普通标点量测接收显式逐点请求，研究员制备同源 Yunhex 两种真实活稿，以两次只读模型问题核对本稿实际位移和标注下沿。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "063 完成或遇到真实阻塞，由原实施对话一次回传。"
+  },
+  "prior_plugin_refine_prestroke_target_check_062": {
     "id": "M6-PLUGIN-REFINE-PRESTROKE-TARGET-CHECK-062",
-    "status": "dispatched_ordinary_readonly_visibility_and_stroke_reach",
+    "status": "reviewed_two_grounded_prestroke_decisions_four_first_mark_requests_rejected",
     "contract": "docs/M6_PLUGIN_REFINE_PRESTROKE_TARGET_CHECK_062_TASK.md",
     "contract_commit": "188119675996c1e5d71d4256e38aedb4fd8d5260",
     "contract_blob": "f16742d456822fa6f87aa1d07d7d778afa612e43",
@@ -49,9 +66,15 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "062 完成或遇到真实阻塞，由原实施对话一次回传。"
+    "continuation": "062 保留隔离只读能力，实测部分和未测范围分别封存。",
+    "implementation_commit": "c8360ffbda127f499b93a72f1a675ab8ceb41c65",
+    "tested_product": "26d6e40a1f137a97cce7e219420fba1b9787201a",
+    "review": "docs/M6_PLUGIN_REFINE_PRESTROKE_TARGET_CHECK_062_REVIEW.md",
+    "audit": "verification/m6_prestroke_target_check_062_review/RESULTS.json",
+    "raw_count": 1412,
+    "raw_inventory_sha256": "61dcf95e8a0ae0d57ffeb7b7300c4c2666470e54ed55276a0bb0618913170b89"
   },
   "prior_plugin_refine_yanyite_surface_detail_061": {
     "id": "M6-PLUGIN-REFINE-YANYITE-SURFACE-DETAIL-061",
@@ -2138,7 +2161,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "061 独立复核通过可撤回工程和局部改变，整片修复未达标。062 的普通落笔前判断已一次下发原实施对话。",
+  "last_observed_status": "062 已独立核对，新版两种落笔前判断有据，四次首次测量都因逐点参数被拒。063 已一次下发，核当前真实试稿的逐点复量。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
