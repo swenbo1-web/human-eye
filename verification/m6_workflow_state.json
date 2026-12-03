@@ -30,15 +30,32 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "以另一只眼为参照，模型能否按指名位置读出两份风持稿的实际变化，并说明相邻哪一处缺少共同依据？",
-    "plan_revision": "8b0c11afc1dfc07cc8b348ef1cee8ae19628488e",
+    "next_research_question": "普通插件能否把风持鼻侧截线的内部凸起与只在中心边界达到最高的皮肤过渡区分开，让模型正确指出复看位置？",
+    "plan_revision": "041a04e38fa0ac1139f810dcb3e17fb085c0df8d",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "单一受控 Face 的工程收益已封存。出现独立角色的合法造型导引、可靠对应与足量未标误差后，才复议跨角色。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-SECTION-CREST-058",
+    "status": "dispatched_readonly_section_crest",
+    "contract": "docs/M6_PLUGIN_REFINE_SECTION_CREST_058_TASK.md",
+    "contract_commit": "041a04e38fa0ac1139f810dcb3e17fb085c0df8d",
+    "contract_blob": "8374c81422646743f8640c1ea430780f10770ea2",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "6233a2ff5f31704f415775f0962318ae863c262b",
+    "implementation_start_product": "1ea56fdb1f6eb4be3fe18ec086cecca577aa9e78",
+    "scope": "用风持两侧连续截线区分半段最高处与真实内部隆起。工程通过后两版在同一道自然只读看稿题上各投一次。",
+    "candidate_deployed": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "awaiting_user_blind_feedback": false,
+    "continuation": "独立验收或真实阻塞时由原实施对话唤醒。此轮无需真人选择或写入。"
+  },
+  "prior_plugin_refine_paired_point_detail_057": {
     "id": "M6-PLUGIN-REFINE-PAIRED-POINT-DETAIL-057",
-    "status": "dispatched_readonly_paired_point_measurements",
+    "status": "accepted_readonly_point_detail_real_question",
     "contract": "docs/M6_PLUGIN_REFINE_PAIRED_POINT_DETAIL_057_TASK.md",
     "contract_commit": "8b0c11afc1dfc07cc8b348ef1cee8ae19628488e",
     "contract_blob": "fae3fe8c0818eb111828a7f3d29d14c14200f04a",
@@ -49,9 +66,15 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "awaiting_user_blind_feedback": false,
-    "continuation": "普通只读工程及有界同题完成或发生真实阻塞后，由实施对话唤醒。"
+    "continuation": "真实同题原版 0/1、候选 1/1，逐点只读能力保留。独立发现参照眼单稿鼻侧峰值低于同一面上的已知值。",
+    "implementation_commit": "6233a2ff5f31704f415775f0962318ae863c262b",
+    "tested_product": "1ea56fdb1f6eb4be3fe18ec086cecca577aa9e78",
+    "review": "docs/M6_PLUGIN_REFINE_PAIRED_POINT_DETAIL_057_REVIEW.md",
+    "audit": "verification/m6_paired_point_detail_057_review/RESULTS.json",
+    "raw_count": 1500,
+    "raw_inventory_sha256": "b461e081133e8d89647c36f7eda998f24f870cc537c5e603f555b36d0bf6b940"
   },
   "prior_plugin_refine_user_openable_originals_056": {
     "id": "M6-PLUGIN-REFINE-USER-OPENABLE-ORIGINALS-056",
@@ -2019,7 +2042,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "056 两份交付已独立复核，四张原图可打开。057 已一次下发原实施对话，检验逐点只读比较。",
+  "last_observed_status": "057 已逐项复核。058 已一次下发原实施对话，核实参照眼误报局部峰值。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
