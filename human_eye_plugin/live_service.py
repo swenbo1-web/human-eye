@@ -1205,12 +1205,16 @@ class LiveSpatialService:
             continuation = 'continue_from' in query
             if continuation and not whole_shape_first_look:
                 raise ValueError('whole_shape_continuation_disabled')
+            if query.get('view_intent') == 'native_appearance' and not include_image:
+                raise ValueError('whole_shape_native_refocus_requires_include_image_true')
             if ((include_image and query.get('evidence_ref') is None)
                     or focal_id is not None or reference_id is not None or goal is not None
                     or scene_delta is not None or task_context is not None
                     or ((query.get('evidence_ref') is not None or continuation) and task_instruction)
                     or len(task_instruction.encode('utf8')) > 2048):
                 raise ValueError('whole_shape_observe requires a read-only whole-shape request or evidence_ref')
+            if query.get('view_intent') == 'native_appearance':
+                return self._observe_native_refocus(session_id, query['evidence_ref'])
             return self._observe_whole_shape(session_id, query, include_image=include_image,
                                              paired_closeup=paired_closeup)
         if query['mode'] == 'native_appearance':
@@ -2017,6 +2021,106 @@ class LiveSpatialService:
                          read_only=True, execution_authority=False)
             self._bind_read_result(value, source_check)
         return value
+
+    def _observe_native_refocus(self, session_id, evidence_ref):
+        from .active_observation_host import source_binding
+        from .native_appearance import _project_native
+        from .registered_frame_pick import prepare_native_appearance
+
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        context = self._read_context
+        with context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            render = getattr(self.host, 'render_native_refocus', None)
+            if not callable(render):
+                return dict(result_kind='whole_shape_observe', status='unknown', read_only=True,
+                    execution_authority=False, native_refocus=dict(evidence_ref=evidence_ref, status='unknown',
+                    reason='native_refocus_unsupported_by_current_host'))
+            self._check_request_budget('before_native_refocus_capture')
+            with span('host.capture', kind='host'):
+                before = self.host.capture_scene()
+            deadline = self._native_appearance_deadline('before_native_refocus_render')
+            self.record_event('native_appearance_render_request', session_id=session_id)
+            with span('host.native_refocus', kind='host'):
+                reply = render(evidence_ref, deadline)
+            self._check_request_budget('after_native_refocus_render')
+            with span('host.capture', kind='host'):
+                capture = self.host.capture_scene()
+            self._check_request_budget('after_native_refocus_restore')
+            restored = reply.get('restored_binding')
+            attempts = reply.get('render_attempts')
+            elapsed = reply.get('render_elapsed_ns')
+            if (reply.get('evidence_ref') != evidence_ref or reply.get('render_restored') is not True
+                    or reply.get('capture_state_before') != before.get('capture_state')
+                    or not _same_first_look_source(before, reply, capture)
+                    or not isinstance(restored, dict) or restored.get('capture_state') != capture['capture_state']
+                    or restored.get('host_identity') != capture['host_identity']
+                    or restored.get('source_revision') != capture['revision']
+                    or restored.get('display_sha256') != capture['display_snapshot']['sha256']
+                    or type(attempts) is not int or attempts not in (0, 1)
+                    or type(elapsed) is not int or elapsed < 0):
+                raise ValueError('native_refocus_restore_binding_mismatch')
+            binding = source_binding(capture)
+            context.activate(capture, 'native_appearance', None)
+            work = dict(capture_calls=2, native_raster_attempts=attempts, raster_attempts=attempts,
+                        raster_completed=0, PNG_bytes=0, NPZ_bytes=0)
+            proof = dict(evidence_ref=evidence_ref)
+            if 'refocus_error' in reply:
+                reason = reply['refocus_error']
+                if not isinstance(reason, str) or 'native_frame_id' in reply or 'image_base64' in reply:
+                    raise ValueError('native_refocus_invalid_failed_render_receipt')
+                proof.update(status='unknown', reason=reason)
+                return dict(result_kind='whole_shape_observe', status='unknown', reason=reason,
+                            read_only=True, execution_authority=False, native_refocus=proof,
+                            work=work, stages={'host_render_ns': elapsed})
+            header = reply['binding']
+            pose, original = header['camera'], restored['camera']
+            if (attempts != 1 or header != {**restored, 'camera': pose}
+                    or (pose['view_matrix'], pose['projection_matrix']) ==
+                       (original['view_matrix'], original['projection_matrix'])):
+                raise ValueError('native_refocus_child_camera_unproved')
+            witness, match = reply['witness'], reply['same_surface']
+            pixel, point = match['pixel'], match['point_world_m']
+            index, triangle = match['object_index'], match['source_triangle_index']
+            scale = reply['scene_units_to_m']
+            if (type(index) is not int or not 0 <= index < len(capture['meshes'])
+                    or type(triangle) is not int or not 0 <= triangle < len(capture['meshes'][index]['faces'])
+                    or type(scale) not in (float, int) or not math.isfinite(scale) or scale <= 0
+                    or witness['status'] != 'verified_visible_native_surface' or witness['triangle'] != triangle
+                    or witness['source_object_id'] != capture['meshes'][index]['object_id']
+                    or witness['source_uid'] != capture['host_identity']['object_instances'][witness['source_object_id']]
+                    or witness['source_object_id'] not in header['visible_host_ids']
+                    or point != [coordinate * scale for coordinate in witness['xyz_world']]):
+                raise ValueError('native_refocus_current_witness_unproved')
+            projected, depth = _project_native(pose, point)
+            w, h = pose['size_px']
+            if (type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
+                    or any(type(coordinate) is not int for coordinate in pixel.values())
+                    or [pixel['width'], pixel['height']] != [w, h]
+                    or not (0 <= pixel['row'] < h and 0 <= pixel['column'] < w)
+                    or projected != match['continuous_pixel_rc']
+                    or any(abs(a - b) >= .1 for a, b in zip(projected, (pixel['row'], pixel['column'])))
+                    or not math.isclose(depth, match['continuous_camera_depth_m'], rel_tol=2**-20, abs_tol=2**-20)):
+                raise ValueError('native_refocus_pixel_binding_unproved')
+            directory = self.state_path.with_name(self.state_path.name + '.active_observation')
+            card, frame = prepare_native_appearance(reply, capture, binding, directory)
+            proof.update(status='complete', image_kind='original_native_appearance', pixel=pixel,
+                         continuous_pixel_rc=projected, point_world_m=point, source_triangle_index=triangle,
+                         witness={key: witness[key] for key in ('yaw', 'pixel_rc', 'triangle', 'polygon', 'xyz_world')},
+                         new_frame=dict(card.token))
+            work.update(raster_completed=1, PNG_bytes=card.png_bytes)
+            value = dict(result_kind='active_observation', observation_status='native_appearance',
+                status='complete', session_id=session_id, binding=binding, frames=[frame],
+                _registered_pick_source=card, read_only=True, execution_authority=False, native_refocus=proof,
+                facts={'native_appearance': {**copy.deepcopy(card.native_binding),
+                    'capture_state_before': reply['capture_state_before'], 'render_restored': True,
+                    'scope': 'original_opaque_candidate_camera_geometric_first_layer'}},
+                work=work, stages={'host_render_ns': elapsed})
+            self._bind_read_result(value, source_check)
+            return value
 
     def _observe_native_appearance(self, session_id, *, expected_capture=None):
         """Return the native observation and its verified restored capture."""

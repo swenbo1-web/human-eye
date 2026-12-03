@@ -222,7 +222,10 @@ def validate_query(query, *, object_ids=None, focal_id=None):
         if set(query) == {'mode'}:
             return dict(query)
         fields = set(query)
-        if fields not in ({'mode', 'evidence_ref'}, {'mode', 'continue_from'}):
+        if 'view_intent' in fields:
+            if fields != {'mode', 'evidence_ref', 'view_intent'} or query['view_intent'] != 'native_appearance':
+                raise ValueError('whole_shape_native_refocus_requires_evidence_ref_only')
+        elif fields not in ({'mode', 'evidence_ref'}, {'mode', 'continue_from'}):
             if 'continue_from' in fields:
                 raise ValueError('whole_shape_continuation_accepts_only_continue_from')
             raise ValueError('whole_shape_observe accepts only its own evidence_ref')

@@ -109,7 +109,8 @@ _QUERY_SCHEMA = {
                 "image_ref": {"type": "string", "pattern": "^source-region-image:[0-9a-f]{64}$"},
                 "frame_identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                 "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
-        "view_intent": {"enum": ["alternate_oblique", "alternate_oblique_native", "local_native_context"]},
+        "view_intent": {"enum": ["alternate_oblique", "alternate_oblique_native", "local_native_context",
+                                  "native_appearance"]},
         "pixel": {"type": "object", "required": ["row", "column", "width", "height"],
             "additionalProperties": False, "properties": {
                 "row": {"type": "integer", "minimum": 0},
@@ -180,11 +181,13 @@ _QUERY_SCHEMA = {
             "description": "Analytical full-mesh contact section beside natural views; not visibility evidence or action permission."},
     },
     "allOf": [{"if": {"required": ["mode"], "properties": {"mode": {"const": "whole_shape_observe"}}},
-               "then": {"properties": {"mode": {}, "evidence_ref": {}}, "additionalProperties": False},
+               "then": {"properties": {"mode": {}, "evidence_ref": {}, "view_intent": {"const": "native_appearance"}},
+                        "dependentRequired": {"view_intent": ["evidence_ref"]}, "additionalProperties": False},
                "else": {"properties": {"evidence_ref": False}}},
               {"if": {"required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}},
                "then": {"required": ["frame", "pixel"],
-                        "properties": {"mode": {}, "frame": {}, "pixel": {}, "view_intent": {}},
+                        "properties": {"mode": {}, "frame": {}, "pixel": {}, "view_intent": {
+                            "enum": ["alternate_oblique", "alternate_oblique_native", "local_native_context"]}},
                         "if": {"required": ["view_intent"]},
                         "then": {"properties": {"frame": {"properties": {"image_ref": {
                             "pattern": "^native-appearance-image:[0-9a-f]{64}$"}}}}},
@@ -316,6 +319,8 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "The default text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
             "On a registered native_appearance original, add query.view_intent=alternate_oblique and include_image=true "
             "to request an original geometric side view of that exact first-layer point, when it can be verified. "
+            " For a current whole-shape evidence_ref, query.view_intent=native_appearance and "
+            "include_image=true request a Blender material-and-lighting close photo and a point-pick address. "
             "Use query.view_intent=alternate_oblique_native and include_image=true for a newly rendered "
             "Blender side view with the scene's original materials and lighting. The new frame can be picked again. "
             "With a registered scene-camera original, use query.view_intent=local_native_context and include_image=true "
@@ -664,6 +669,8 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
         if selected_query['mode'] == 'whole_shape_observe':
             has_reference = 'evidence_ref' in selected_query
+            if selected_query.get('view_intent') == 'native_appearance' and arguments.get('include_image') is not True:
+                raise ValueError('whole_shape_native_refocus_requires_include_image_true')
             if 'continue_from' in selected_query:
                 if not whole_shape_first_look:
                     raise ValueError('whole_shape_continuation_disabled')
@@ -2619,6 +2626,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             'status', 'result_kind', 'observation_status', 'session_id', 'facts',
             'work', 'generation_work', 'stages', 'generation_stages',
             'read_only', 'execution_authority', 'target_view_classifications', 'task_result', 'local_native_context',
+            'native_refocus',
         ) if key in value}
     if 'binding' in value and not source_region:
         metadata['binding'] = {key: copy.deepcopy(item) for key, item in value['binding'].items()
@@ -3251,8 +3259,10 @@ class LiveSpatialMCPServer:
             query = args.get('query')
             continuation_request = (isinstance(query, dict) and query.get('mode') == 'whole_shape_observe'
                                     and 'continue_from' in query)
+            refocus_requested = (isinstance(query, dict) and query.get('mode') == 'whole_shape_observe'
+                                 and query.get('view_intent') == 'native_appearance')
             paired_request = (self.paired_closeup and isinstance(query, dict)
-                              and query.get('mode') == 'whole_shape_observe'
+                              and query.get('mode') == 'whole_shape_observe' and not refocus_requested
                               and args.get('include_image') is True and 'evidence_ref' in query)
             if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick', 'whole_shape_observe'):
                 args.setdefault('include_image', False)
@@ -3315,6 +3325,13 @@ class LiveSpatialMCPServer:
                 raise ValueError('whole_shape_first_look response does not match its request')
             closeup_requested = (isinstance(query, dict) and query.get('mode') == 'whole_shape_observe'
                                  and args.get('include_image') is True and 'evidence_ref' in query)
+            if name == 'human_eye_scene_observe':
+                refocus = value.get('native_refocus')
+                if ('native_refocus' in value or refocus_requested and not is_error) and (
+                        not refocus_requested or not isinstance(refocus, dict)
+                        or refocus.get('evidence_ref') != query['evidence_ref']
+                        or (refocus.get('status') == 'complete') != bool(value.get('frames'))):
+                    raise ValueError('whole_shape_native_refocus_response_does_not_match_request')
             if ('evidence_closeup' in value or (closeup_requested and kind == 'source_region')) and (
                     not closeup_requested or kind != 'source_region'
                     or not isinstance(value.get('evidence_closeup'), dict)

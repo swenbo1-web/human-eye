@@ -115,7 +115,7 @@ class _TestHost:
 def _fixture_capture(host):
     points = [[0., 0., 0.], [0., 0., .7], [.05, 0., 0.]]
     return {'capture_state': dict(instance_id='fixture', epoch=1, revision=host.revision, selection_key='scene'),
-            'meshes': [dict(object_id='visible', vertices=points)]}
+            'meshes': [dict(object_id='visible', vertices=points, faces=[[0, 1, 2]] * 9)]}
 
 
 def _fixture_pose(host, graph, camera, w, h):
@@ -135,7 +135,9 @@ def _fixture_pose(host, graph, camera, w, h):
 def _fixture_header(host, capture, _):
     return dict(capture_state=capture['capture_state'], source_revision=host.source_revision,
                 camera=_fixture_pose(host, None, host.scene.camera, 640, 640), visible_host_ids=['visible'],
-                color_mode='RGBA', opacity='opaque_only', engine='BLENDER_EEVEE')
+                color_mode='RGBA', opacity='opaque_only', engine='BLENDER_EEVEE',
+                host_identity=dict(document_epoch='document', object_instances={'visible': '123'}),
+                display_sha256='display')
 
 
 class NativeObliqueStockTests(unittest.TestCase):
@@ -249,6 +251,91 @@ class NativeObliqueStockTests(unittest.TestCase):
         self.assertNotIn('image_base64', reply)
         self.assert_restored()
         self.assertIn('image_base64', self.oblique())
+
+    def refocus_regions(self):
+        regions = {}
+        for ordinal, reference in enumerate(('first', 'second')):
+            witnesses = [
+                dict(yaw=90, pixel_rc=[18, 30], triangle=7+ordinal, polygon=7+ordinal,
+                     xyz_world=[ordinal*.025, 0., 0.], vertices=[0, 1, 2], source_object_id='visible',
+                     status='verified_visible_native_surface', source_uid='123'),
+                dict(yaw=0, pixel_rc=[20, 32], triangle=7+ordinal, polygon=7+ordinal,
+                     xyz_world=[ordinal*.025, 0., 0.], vertices=[0, 1, 2], source_object_id='visible',
+                     status='verified_visible_native_surface', source_uid='123'),
+            ]
+            regions[reference] = dict(evidence_ref=reference, witnesses=witnesses, same_surface_other_views=[])
+        state = _fixture_capture(self.host)['capture_state']
+        whole_binding = dict(capture_state={**state, 'selection_key': 'sweep'},
+                             document_epoch='document', display_sha256='display')
+        views = {
+            '90': dict(camera_right=[-1., 0., 0.], up_world=[0., 0., 1.], camera_back=[0., 1., 0.]),
+            '0': dict(camera_right=[0., 1., 0.], up_world=[0., 0., 1.], camera_back=[1., 0., 0.]),
+        }
+        whole_source = dict(source_object_id='visible', source_uid='123', scene_units_to_m=1.,
+                            registered_views=views, binding=whole_binding)
+        self.host._whole_shape_lease = dict(binding=whole_binding, regions=regions, public_source=whole_source,
+            first_look_source=dict(capture_state=state, document_epoch='document', display_sha256='display',
+                                   object_instances_sha256=self.native.digest({'visible': '123'})))
+        def reread(deadline, reference):
+            lease = self.host._whole_shape_lease
+            if reference not in lease['regions'] or lease['binding']['capture_state']['revision'] != self.host.revision:
+                raise ValueError('whole_shape_evidence_not_current')
+            return {**lease['public_source'], 'status': 'observed_current_evidence', 'region': lease['regions'][reference],
+                    'work': {'reread_scene_rays': 2}}
+        self.host.whole_shape_observe = reread
+
+    def test_refocus_renews_exact_source_lease_for_another_region_and_issues_current_pick(self):
+        self.refocus_regions()
+        target = dict(SOURCE)
+        def ray(tree, mapping, pose, rc):
+            _, depth = self.native._project_native(pose, target['point_world_m'])
+            return {**target, 'depth_m': depth}, None
+        with patch.object(self.native, '_ray_at', ray):
+            first = self.native.render_refocus(self.host, 'first', self.deadline())
+            self.assertEqual(first['render_attempts'], 1)
+            self.assertEqual(first['witness']['triangle'], 7)
+            self.assertEqual(first['same_surface']['pixel'], CENTER)
+            self.assertEqual(first['restored_binding']['camera'], self.parent['binding']['camera'])
+            self.assertNotEqual(first['binding']['camera'], first['restored_binding']['camera'])
+            self.assertEqual(self.native.pick(self.host, first['native_frame_id'], CENTER, self.deadline())['hit']
+                             ['source_triangle_index'], 7)
+            target.update(source_triangle_index=8, point_world_m=[.025, 0., 0.])
+            second = self.native.render_refocus(self.host, 'second', self.deadline())
+            self.assertEqual(second['witness']['triangle'], 8)
+            self.assertEqual(self.host.render_calls, 3)
+            self.assertEqual(self.host._whole_shape_lease['binding']['capture_state']['revision'], self.host.revision)
+            self.assertEqual(self.host._whole_shape_lease['first_look_source']['capture_state']['revision'],
+                             self.host.revision)
+            with self.assertRaisesRegex(ValueError, 'current_source_mismatch'):
+                self.native.pick(self.host, first['native_frame_id'], CENTER, self.deadline())
+            self.assertEqual(self.native.pick(self.host, second['native_frame_id'], CENTER, self.deadline())['hit']
+                             ['source_triangle_index'], 8)
+        self.assert_restored()
+
+    def test_refocus_rejects_a_front_blocker_then_renders_reverified_alternate_only_once(self):
+        self.refocus_regions()
+        self.block_side = True
+        unknown = self.native.render_refocus(self.host, 'first', self.deadline())
+        self.assertEqual(unknown['refocus_error'], 'native_refocus_first_surface_unproved')
+        self.assertEqual(len(unknown['witness_rejections']), 2)
+        self.assertEqual(unknown['render_attempts'], 0)
+        self.assertNotIn('image_base64', unknown)
+        self.assert_restored()
+
+        def ray(tree, mapping, pose, rc):
+            _, depth = self.native._project_native(pose, SOURCE['point_world_m'])
+            blocked = abs(pose['view_matrix'][2][1]) > .5
+            return {**SOURCE, 'object_index': int(blocked), 'depth_m': depth}, None
+        with patch.object(self.native, '_ray_at', ray):
+            recovered = self.native.render_refocus(self.host, 'first', self.deadline())
+            self.assertEqual(recovered['witness']['yaw'], 0)
+            self.assertEqual(len(recovered['witness_rejections']), 1)
+            self.assertEqual(recovered['render_attempts'], 1)
+        self.host.revision += 1
+        with self.assertRaisesRegex(ValueError, 'evidence_not_current'):
+            self.native.render_refocus(self.host, 'first', self.deadline())
+        self.assertEqual(self.host.render_calls, 2)
+        self.assert_restored()
 
     def test_actual_transport_sends_bounded_native_oblique_parameters(self):
         with _server(lambda request: _reply(request, {'echo': request['params']})) as (port, observed):

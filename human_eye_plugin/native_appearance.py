@@ -326,6 +326,7 @@ def _issue(host, binding, before, png, elapsed, *, parent_id=None, parent_bindin
         # Keep the proven parent alongside its latest child in the existing
         # two-frame store, with each frame retaining its own optics.
         store[parent_id] = store.pop(parent_id)
+    if parent_binding is not None:
         card['parent_binding'] = parent_binding
     store[identity] = card
     if len(store) > 2:
@@ -504,7 +505,7 @@ def _valid_three(row):
             and all(type(value) in (int, float) and math.isfinite(value) for value in row))
 
 
-def _axes_angle(camera_axes, prior_axis):
+def _checked_axes(camera_axes):
     require(type(camera_axes) is list and len(camera_axes) == 3 and
             all(_valid_three(row) for row in camera_axes), 'native_oblique_invalid_camera_axes')
     for i, row in enumerate(camera_axes):
@@ -512,6 +513,11 @@ def _axes_angle(camera_axes, prior_axis):
             require(abs(_v_dot(row, other) - float(i == j)) <= 2e-6, 'native_oblique_invalid_camera_axes')
     require(_v_dot(_v_cross(*camera_axes[:2]), camera_axes[2]) > 1 - 2e-6,
             'native_oblique_invalid_camera_axes')
+
+
+
+def _axes_angle(camera_axes, prior_axis):
+    _checked_axes(camera_axes)
     cosine = _v_dot(camera_axes[2], prior_axis) / math.sqrt(
         _v_dot(camera_axes[2], camera_axes[2]) * _v_dot(prior_axis, prior_axis))
     angle = math.degrees(math.acos(min(1., max(-1., cosine))))
@@ -640,7 +646,7 @@ def _native_side_proof(pose, points, tree, mapping, point, center, ownership, pr
             and all(abs(actual - chosen) < .1 for actual, chosen in zip(coord, center)),
             'native_oblique_aim_unproved')
     axes = [row[:3] for row in pose['view_matrix'][:3]]
-    angle = _axes_angle(axes, prior_axis)
+    angle = _axes_angle(axes, prior_axis) if prior_axis is not None else None
     continuous, _ = _ray_at(tree, mapping, pose, coord)
     discrete, _ = _ray_at(tree, mapping, pose, center)
     require(_same_camera_point(continuous, point, ownership) and discrete is not None
@@ -650,7 +656,7 @@ def _native_side_proof(pose, points, tree, mapping, point, center, ownership, pr
             'native_oblique_same_front_surface_unproved')
     return dict(pixel=dict(row=center[0], column=center[1], width=w, height=h),
                 continuous_pixel_rc=coord, point_world_m=point, object_index=ownership[0],
-                source_triangle_index=ownership[1], angle_degrees=angle,
+                source_triangle_index=ownership[1], **({'angle_degrees': angle} if angle is not None else {}),
                 continuous_camera_depth_m=continuous['depth_m'],
                 pixel_camera_depth_m=discrete['depth_m']), extent
 
@@ -682,6 +688,103 @@ def _reproduction(host, camera, size):
     return record
 
 
+def _render_positioned(host, capture, before, proposals, tree, mapping, deadline_ns, prior_axis=None):
+    scene = host.scene
+    original_camera = scene.camera
+    filepath = scene.render.filepath
+    scale = host._scale()
+    root_pose = before['camera']
+    points = _visible_vertices(capture, before['visible_host_ids'])
+    pre = _reproduction(host, original_camera, root_pose['size_px'])
+    elapsed, attempts, failure = 0, 0, None
+    diagnostics = []
+
+    def count_render():
+        nonlocal attempts
+        attempts += 1
+
+    try:
+        checkpoint(deadline_ns)
+        from mathutils import Matrix
+        with _temporary_camera(host, original_camera) as camera:
+            data = camera.data
+            w, h = root_pose['size_px']
+            for axes, point, ownership, span, witness in proposals:
+                checkpoint(deadline_ns)
+                eye, far = _camera_depth_parameters(points, point, axes[2],
+                                                     root_pose['clip_start_m'], scale, span)
+                matrix = [[axes[j][i] for j in range(3)] + [eye[i]] for i in range(3)]
+                camera.matrix_world = Matrix([*matrix, [0., 0., 0., 1.]])
+                data.ortho_scale, data.shift_x, data.shift_y = span, 0., 0.
+                data.clip_start, data.clip_end = root_pose['clip_start_m'] / scale, far
+                host.view_layer.update()
+                try:
+                    aim = _camera_pose(host, host._depsgraph(), camera, w, h)
+                    center = _center_native_pixel(camera, aim, point, scale)
+                    host.view_layer.update()
+                    active = _header(host, _capture(host), deadline_ns)
+                    require(scene.camera == camera and camera.data == data
+                            and _stable_after_render(before, {**active, 'camera': root_pose}),
+                            'native_oblique_source_changed')
+                    actual_pose = active['camera']
+                    proof, complete_depth = _native_side_proof(actual_pose, points, tree, mapping,
+                                                               point, center, ownership, prior_axis)
+                    if witness is not None:
+                        actual_axes = [row[:3] for row in actual_pose['view_matrix'][:3]]
+                        require(all(abs(a - b) <= 2e-6 for row, expected in zip(actual_axes, axes)
+                                    for a, b in zip(row, expected)), 'native_oblique_aim_unproved')
+                except ValueError as error:
+                    if witness is None or str(error) not in (
+                            'native_oblique_aim_unproved', 'native_oblique_same_front_surface_unproved'):
+                        raise
+                    diagnostics.append({'yaw': witness['yaw'], 'pixel_rc': witness['pixel_rc'],
+                                        'source_triangle_index': witness['triangle'], 'reason': str(error)})
+                    continue
+                break
+            else:
+                raise ValueError('native_refocus_first_surface_unproved')
+            reproduction = _reproduction(host, camera, actual_pose['size_px'])
+            reproduction['complete_depth'] = complete_depth
+            # No appearance cache: unchanged geometry does not establish
+            # unchanged texture, lighting or shading.
+            checkpoint(deadline_ns)
+            with _render_file(host, deadline_ns, count_render) as (temporary, result, elapsed):
+                require('FINISHED' in result, 'native_appearance_render_failed')
+                rendered = _header(host, _capture(host), deadline_ns)
+                require(scene.camera == camera and camera.data == data
+                        and _stable_after_render(active, rendered)
+                        and _reproduction(host, camera, actual_pose['size_px']) ==
+                            {k: v for k, v in reproduction.items() if k != 'complete_depth'},
+                        'native_oblique_source_changed')
+                png = _read_png(temporary, actual_pose['size_px'], active.get('color_mode', 'RGB'))
+            checkpoint(deadline_ns)
+    except Exception as exc:
+        known = ('native_oblique_camera_unsupported', 'native_oblique_aim_unproved',
+                 'native_oblique_complete_depth_unproved', 'native_oblique_same_front_surface_unproved',
+                 'native_oblique_angle_out_of_scope', 'native_oblique_source_changed',
+                 'native_refocus_first_surface_unproved',
+                 'native_appearance_deadline', 'native_appearance_render_failed',
+                 'native_appearance_original_png_unavailable', 'native_appearance_rgba_opaque_png_required',
+                 'native_appearance_opacity_unproved', 'native_appearance_image_pipeline_unsupported')
+        failure = str(exc) if type(exc) is ValueError and str(exc) in known else 'native_oblique_render_failed'
+    # Recheck the untouched original camera, clipping, output, displayed
+    # source and original system rendering settings, even after timeout.
+    host.view_layer.update()
+    restored = _capture(host)
+    after = _header(host, restored, None)
+    require(scene.camera == original_camera and scene.render.filepath == filepath
+            and _stable_after_render(before, after)
+            and (prior_axis is not None or _stable_after_render(capture, restored))
+            and _reproduction(host, original_camera, root_pose['size_px']) == pre,
+            'native_oblique_restore_mismatch')
+    if time.perf_counter_ns() >= deadline_ns:
+        failure = failure or 'native_appearance_deadline'
+    receipt = dict(render_attempts=attempts, witness_rejections=diagnostics)
+    if failure is not None:
+        return after, receipt, None, failure, elapsed
+    return after, receipt, (actual_pose, png, reproduction, proof, witness), None, elapsed
+
+
 def render_oblique(host, native_frame_id, pixel, camera_axes, source, deadline_ns):
     host._main_thread()
     with host._lock:
@@ -707,90 +810,125 @@ def render_oblique(host, native_frame_id, pixel, camera_axes, source, deadline_n
         original, _ = _ray_at(tree, mapping, prior_pose, (pixel['row'], pixel['column']))
         require(_same_camera_point(original, point, ownership), 'native_oblique_prior_front_surface_unproved')
 
-        scene = host.scene
-        original_camera = scene.camera
-        filepath = scene.render.filepath
-        scale = host._scale()
-        root_pose = before['camera']
-        root_camera = original_camera.evaluated_get(host._depsgraph())
-        span = root_camera.data.ortho_scale / 3.
+        span = host.scene.camera.evaluated_get(host._depsgraph()).data.ortho_scale / 3.
         require(math.isfinite(span) and span > 0., 'native_oblique_camera_unsupported')
-        points = _visible_vertices(capture, before['visible_host_ids'])
-        eye, far = _camera_depth_parameters(points, point, camera_axes[2],
-                                             root_pose['clip_start_m'], scale, span)
-        pre = _reproduction(host, original_camera, root_pose['size_px'])
-        elapsed, attempts, failure = 0, 0, None
-
-        def count_render():
-            nonlocal attempts
-            attempts += 1
-
-        try:
-            checkpoint(deadline_ns)
-            from mathutils import Matrix
-            with _temporary_camera(host, original_camera) as camera:
-                matrix = [[camera_axes[j][i] for j in range(3)] + [eye[i]] for i in range(3)]
-                camera.matrix_world = Matrix([*matrix, [0., 0., 0., 1.]])
-                data = camera.data
-                data.ortho_scale, data.shift_x, data.shift_y = span, 0., 0.
-                data.clip_start, data.clip_end = root_pose['clip_start_m'] / scale, far
-                host.view_layer.update()
-                w, h = root_pose['size_px']
-                aim = _camera_pose(host, host._depsgraph(), camera, w, h)
-                center = _center_native_pixel(camera, aim, point, scale)
-                host.view_layer.update()
-                active = _header(host, _capture(host), deadline_ns)
-                require(scene.camera == camera and camera.data == data
-                        and _stable_after_render(before, {**active, 'camera': root_pose}),
-                        'native_oblique_source_changed')
-                actual_pose = active['camera']
-                proof, complete_depth = _native_side_proof(actual_pose, points, tree, mapping,
-                                                           point, center, ownership, prior_axis)
-                reproduction = _reproduction(host, camera, actual_pose['size_px'])
-                reproduction['complete_depth'] = complete_depth
-                # No appearance cache: unchanged geometry does not establish
-                # unchanged texture, lighting or shading.
-                checkpoint(deadline_ns)
-                with _render_file(host, deadline_ns, count_render) as (temporary, result, elapsed):
-                    require('FINISHED' in result, 'native_appearance_render_failed')
-                    rendered = _header(host, _capture(host), deadline_ns)
-                    require(scene.camera == camera and camera.data == data
-                            and _stable_after_render(active, rendered)
-                            and _reproduction(host, camera, actual_pose['size_px']) ==
-                                {k: v for k, v in reproduction.items() if k != 'complete_depth'},
-                            'native_oblique_source_changed')
-                    png = _read_png(temporary, actual_pose['size_px'], active.get('color_mode', 'RGB'))
-                checkpoint(deadline_ns)
-        except Exception as exc:
-            known = ('native_oblique_camera_unsupported', 'native_oblique_aim_unproved',
-                     'native_oblique_complete_depth_unproved', 'native_oblique_same_front_surface_unproved',
-                     'native_oblique_angle_out_of_scope', 'native_oblique_source_changed',
-                     'native_appearance_deadline', 'native_appearance_render_failed',
-                     'native_appearance_original_png_unavailable', 'native_appearance_rgba_opaque_png_required',
-                     'native_appearance_opacity_unproved', 'native_appearance_image_pipeline_unsupported')
-            failure = str(exc) if type(exc) is ValueError and str(exc) in known else 'native_oblique_render_failed'
-        # Recheck the untouched original camera, clipping, output, displayed
-        # source and original system rendering settings, even after timeout.
-        host.view_layer.update()
-        after = _header(host, _capture(host), None)
-        require(scene.camera == original_camera and scene.render.filepath == filepath
-                and _stable_after_render(before, after)
-                and _reproduction(host, original_camera, root_pose['size_px']) == pre,
-                'native_oblique_restore_mismatch')
-        if time.perf_counter_ns() >= deadline_ns:
-            failure = failure or 'native_appearance_deadline'
+        after, rendered, result, failure, elapsed = _render_positioned(
+            host, capture, before, [(camera_axes, point, ownership, span, None)],
+            tree, mapping, deadline_ns, prior_axis)
         parent_after = {**after, 'camera': parent['camera']}
         card['binding'] = parent_after
         if 'parent_binding' in card:
             card['parent_binding'] = after
         receipt = dict(parent_native_frame_id=native_frame_id, parent_binding=parent_after,
-                       render_attempts=attempts)
+                       render_attempts=rendered['render_attempts'])
         if failure is not None:
             return dict(receipt, oblique_error=failure, capture_state_before=before['capture_state'],
                         render_elapsed_ns=elapsed, render_restored=True)
+        actual_pose, png, reproduction, proof, _ = result
         return dict(_issue(host, {**after, 'camera': actual_pose}, before, png, elapsed,
                            parent_id=native_frame_id, parent_binding=after),
                     **receipt, reproduction=reproduction, same_surface=proof)
+
+
+def _refocus_proposals(host, capture, before, evidence):
+    """Use only this region's reverified material samples and observed directions."""
+    region = evidence['region']
+    samples = [*region['witnesses'], *region['same_surface_other_views']]
+    require(0 < len(samples) <= 26, 'native_refocus_witnesses_unavailable')
+    source_id, uid = evidence['source_object_id'], evidence['source_uid']
+    require(before['host_identity']['object_instances'].get(source_id) == uid
+            and source_id in before['visible_host_ids'], 'native_refocus_source_changed')
+    object_index, mesh = next((i, entry) for i, entry in enumerate(capture['meshes'])
+                              if entry['object_id'] == source_id)
+    scale = host._scale()
+    require(math.isfinite(scale) and scale > 0. and scale == evidence['scene_units_to_m'],
+            'native_refocus_source_changed')
+    proposals, selected, seen = [], set(), set()
+    for witness in samples:
+        triangle = witness['triangle']
+        require(witness['status'] == 'verified_visible_native_surface'
+                and (witness['source_object_id'], witness['source_uid']) == (source_id, uid)
+                and type(triangle) is int and 0 <= triangle < len(mesh['faces'])
+                and mesh['faces'][triangle] == witness['vertices']
+                and _valid_three(witness['xyz_world']), 'native_refocus_witness_source_changed')
+        selected.add(triangle)
+        address = (witness['yaw'], *witness['pixel_rc'])
+        if address in seen:
+            continue
+        seen.add(address)
+        view = evidence['registered_views'][str(witness['yaw'])]
+        axes = [view['camera_right'], view['up_world'], view['camera_back']]
+        _checked_axes(axes)
+        proposals.append((axes, [p * scale for p in witness['xyz_world']],
+                          (object_index, triangle), witness))
+
+    w, h = before['camera']['size_px']
+    render = host.scene.render
+    aspect = w * render.pixel_aspect_x / (h * render.pixel_aspect_y)
+    margin = max(aspect, 1. / aspect) * 2.25
+    original = host.scene.camera.evaluated_get(host._depsgraph()).data.ortho_scale
+    vertices = [mesh['vertices'][vertex] for index in sorted(selected) for vertex in mesh['faces'][index]]
+    for axes, point, ownership, witness in proposals:
+        extent = max(abs(_v_dot(axis, [a - b for a, b in zip(vertex, point)]))
+                     for axis in axes[:2] for vertex in vertices)
+        span = max(original / 3., margin * extent / scale)
+        require(math.isfinite(span) and span > 0., 'native_refocus_camera_unsupported')
+        yield axes, point, ownership, span, witness
+
+
+def _restore_refocus_lease(host, lease, evidence, before, after):
+    old_state = before['capture_state']
+    current = after['capture_state']
+    old = evidence['binding']
+    require(host._whole_shape_lease is lease and lease['binding'] == old
+            and lease['public_source']['binding'] == old
+            and old['document_epoch'] == before['host_identity']['document_epoch']
+            and old['display_sha256'] == before['display_sha256']
+            and all(old['capture_state'][key] == old_state[key]
+                    for key in ('instance_id', 'epoch', 'revision')),
+            'native_refocus_source_changed')
+    binding = {**old, 'capture_state': {**old['capture_state'], 'revision': current['revision']}}
+    restored = {**lease, 'binding': binding, 'public_source': {**lease['public_source'], 'binding': binding}}
+    if 'first_look_source' in lease:
+        first = lease['first_look_source']
+        require(first == {'capture_state': old_state, 'document_epoch': old['document_epoch'],
+                          'display_sha256': old['display_sha256'],
+                          'object_instances_sha256': digest(before['host_identity']['object_instances'])},
+                'native_refocus_source_changed')
+        restored['first_look_source'] = {**first, 'capture_state': current}
+    host._whole_shape_lease = restored
+
+
+def render_refocus(host, evidence_ref, deadline_ns):
+    host._main_thread()
+    with host._lock:
+        checkpoint(deadline_ns)
+        evidence = host.whole_shape_observe(deadline_ns, evidence_ref)
+        lease = host._whole_shape_lease
+        capture = _capture(host)
+        before = _header(host, capture, deadline_ns)
+        binding = evidence['binding']
+        require(evidence['status'] == 'observed_current_evidence'
+                and evidence['region']['evidence_ref'] == evidence_ref
+                and lease['binding'] == binding
+                and binding['document_epoch'] == before['host_identity']['document_epoch']
+                and binding['display_sha256'] == before['display_sha256']
+                and all(binding['capture_state'][key] == before['capture_state'][key]
+                        for key in ('instance_id', 'epoch', 'revision')),
+                'native_refocus_source_changed')
+        proposals = tuple(_refocus_proposals(host, capture, before, evidence))
+        tree, mapping = _tree(capture, set(before['visible_host_ids']))
+        after, receipt, result, failure, elapsed = _render_positioned(
+            host, capture, before, proposals, tree, mapping, deadline_ns)
+        _restore_refocus_lease(host, lease, evidence, before, after)
+        receipt.update(evidence_ref=evidence_ref, restored_binding=after,
+                       scene_units_to_m=evidence['scene_units_to_m'], reverified_scene_rays=evidence['work']['reread_scene_rays'])
+        if failure is not None:
+            return dict(receipt, refocus_error=failure, capture_state_before=before['capture_state'],
+                        render_elapsed_ns=elapsed, render_restored=True)
+        pose, png, reproduction, proof, witness = result
+        return dict(_issue(host, {**after, 'camera': pose}, before, png, elapsed, parent_binding=after),
+                    **receipt, reproduction=reproduction, same_surface=proof, witness=witness)
 
 
 def pick(host, native_frame_id, pixel, deadline_ns):
