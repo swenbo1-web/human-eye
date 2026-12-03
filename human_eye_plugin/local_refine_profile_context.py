@@ -89,7 +89,7 @@ def _shape_state(obj):
     return records
 
 
-def _load_pinned(pin, source_sha, scene, obj, proof):
+def _load_pinned(pin, source_sha, scene, obj, proof, *, stage=None):
     receipt, path = Path(pin["receipt_path"]), Path(pin["array_path"])
     _require(receipt.resolve(strict=True) == receipt and path.resolve(strict=True) == path
              and receipt.stat().st_size <= 128 * 1024 and path.stat().st_size <= _MESH_ARRAY_LIMIT
@@ -116,6 +116,17 @@ def _load_pinned(pin, source_sha, scene, obj, proof):
                  and int(subject["polygons"][source_face]) == proof["source_polygon"]
                  and int(subject["material_slots"][source_face]) == meta["registered_material_slot"],
                  "historical_native_registered_face_mismatch")
+        if stage is not None:
+            from .local_refine_opposite_eye_registration import geometry_digest, shape_key_digest
+
+            fields = ("local", "native_base", "triangles", "triangle_loops", "polygons", "material_slots", "matrix")
+            matrix, local = subject["matrix"], raw["local"]
+            _require(geometry_digest(*(local if name == "local" else raw[name] for name in fields))
+                     == stage["geometry_sha256"] and np.array_equal(
+                         subject["world"], local @ matrix[:3, :3].T + matrix[:3, 3])
+                     and shape_key_digest(meta["shape_keys"], meta["active_shape_key_index"],
+                                          meta["shape_keys_relative"]) == stage["shape_keys_sha256"],
+                     "historical_paired_native_stage_identity_unverified")
         foreground = {}
         for prefix, item in meta["occluder_arrays"].items():
             name = item["source"] + "#" + item["persistent_instance_id"]
@@ -128,14 +139,15 @@ def _same(a, b, keys):
     return all(np.array_equal(a[key], b[key]) for key in keys)
 
 
-def archived_endpoints(spec, scene, obj, mesh, snapshot, material, source, before):
+def archived_endpoints(spec, scene, obj, mesh, snapshot, material, source, before, *, stages=None):
     pins = spec["local_profile"]
     _require(set(pins) == {"before", "current"}, "historical_native_endpoint_missing")
     old_sha, new_sha = spec["review_file"]["sha256"], spec["expected_input_sha256"]
     _require(_digest_file(before) == old_sha and _digest_file(source) == new_sha, "historical_source_file_changed")
     proof = spec["registration"]
-    baseline, old, old_base = _load_pinned(pins["before"], old_sha, scene, obj, proof)
-    expected, new, new_base = _load_pinned(pins["current"], new_sha, scene, obj, proof)
+    stages = {} if stages is None else stages
+    baseline, old, old_base = _load_pinned(pins["before"], old_sha, scene, obj, proof, stage=stages.get("before"))
+    expected, new, new_base = _load_pinned(pins["current"], new_sha, scene, obj, proof, stage=stages.get("current"))
     actual = native_endpoint(snapshot, obj, mesh, material)
     _require(all(np.array_equal(mesh.base, candidate) for candidate in (old_base, new_base))
              and old["material_binding"] == new["material_binding"] == material["binding"]

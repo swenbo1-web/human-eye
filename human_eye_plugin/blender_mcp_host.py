@@ -198,7 +198,8 @@ class BlenderMCPHost:
         self._observation_document_epoch = _OBSERVATION_UNPROBED
         self._local_refine_bundle = None
 
-    def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False):
+    def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
+                            bilateral_change=False):
         sources = {}
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -212,6 +213,8 @@ class BlenderMCPHost:
             names += ('local_refine_live_opposite_eye',)
         if center_nose_balance:
             names += ('local_refine_center_nose_balance', 'local_refine_balance_route')
+        if bilateral_change:
+            names += ('local_refine_bilateral_change', 'local_refine_bilateral_saved')
         for name in (*names, 'local_refine_native'):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:

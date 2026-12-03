@@ -295,14 +295,21 @@ class LocalRefinement:
             self.spec["review_file"] = {"path": str(before), "sha256": actual}
         self.opposite_eye_ref = None
         self.opposite_eye_live = False
+        self.opposite_eye_change = False
         if "opposite_eye" in settings:
             from . import local_refine_opposite_eye_registration as eye_registration
 
             self.opposite_eye_live = self.review_file is None
             register = eye_registration.live_settings if self.opposite_eye_live else eye_registration.settings
-            self.spec["opposite_eye"] = register(
+            reference = register(
                 settings["opposite_eye"], workspace, source, output, registration, digest)
+            self.spec["opposite_eye"] = reference
             identity = [settings["opposite_eye"]["dossier_sha256"], self.session_id, str(source), digest]
+            if reference["schema"] == eye_registration.PAIRED_SAVED_SCHEMA and "local_profile" in settings:
+                before_pin = self.spec["review_file"]
+                eye_registration.paired_stage(reference, before_pin["sha256"])
+                identity += [before_pin["path"], before_pin["sha256"]]
+                self.opposite_eye_change = True
             self.opposite_eye_ref = "opposite-eye:" + sha256(json.dumps(identity).encode("utf8")).hexdigest()
             self.spec["opposite_eye_ref"] = self.opposite_eye_ref
         self._ordinary_guidance = (self.review_file is None and self.sparse_targets is None
@@ -351,6 +358,8 @@ class LocalRefinement:
             self.spec["require_regional_visual_review"] = True
         if self.center_nose_balance:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=True, center_nose_balance=True)
+        elif self.opposite_eye_change:
+            service.host.enable_local_refine(opposite_eye=True, bilateral_change=True)
         elif self.opposite_eye_ref:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=self.opposite_eye_live)
         else:
@@ -548,6 +557,8 @@ class LocalRefinement:
             tool["description"] += " Optionally use review with profile_detail=summary for a bound local shape comparison."
         if self.opposite_eye_ref:
             details = ["summary", "opposite_eye"] if self.profile_enabled else ["opposite_eye"]
+            if self.opposite_eye_change:
+                details.append("opposite_eye_change")
             schema["properties"]["profile_detail"] = {
                 "enum": details,
                 "description": "On review, opposite_eye measures the current registered bilateral section and coverage.",
@@ -569,6 +580,12 @@ class LocalRefinement:
                     "profile_detail=opposite_eye and the current reference_ref from this schema. Returns the measured "
                     "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
                 )
+                if self.opposite_eye_change:
+                    schema["properties"]["reference_ref"]["description"] += (
+                        " Use the same registered reference with profile_detail=opposite_eye_change.")
+                    tool["description"] += (
+                        " Optionally use review with profile_detail=opposite_eye_change to compare the two configured saved "
+                        "drafts and identify where nearer-to-reference readings are stable or depend on alignment. Read only.")
         return tool
 
     def _action(self, op, **args):
@@ -1416,7 +1433,12 @@ class LocalRefinement:
     def _review_opposite_eye(self, args, default_session):
         from .local_refine_opposite_eye_registration import unknown_result
 
+        change = args.get("profile_detail") == "opposite_eye_change"
+
         def unavailable(reason):
+            if change:
+                return {"status": "unknown", "preview_ref": None, "read_only": True, "writes": 0,
+                        "bilateral_change": {"status": "unknown", "reason": reason, "writes": 0}}
             result = unknown_result(reason)
             if self.opposite_eye_live:
                 result.update(preview_ref=None, trial_attempt_consumed=False)
@@ -1429,6 +1451,8 @@ class LocalRefinement:
             raise ValueError("local_refine_operation_arguments_invalid")
         if self.opposite_eye_ref is None:
             return unavailable("opposite_eye_reference_not_registered")
+        if change and not self.opposite_eye_change:
+            return unavailable("opposite_eye_saved_comparison_not_registered")
         if args.get("session_id", default_session) != self.session_id:
             return unavailable("opposite_eye_session_mismatch")
         if self.opposite_eye_live:
@@ -1453,7 +1477,8 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
-        if type(args) is dict and args.get("op") == "review" and args.get("profile_detail") == "opposite_eye":
+        if (type(args) is dict and args.get("op") == "review"
+                and args.get("profile_detail") in ("opposite_eye", "opposite_eye_change")):
             return self._review_opposite_eye(args, default_session)
         spec = self._request(args, default_session)
         service = self.service

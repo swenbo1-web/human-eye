@@ -2166,6 +2166,9 @@ def dispatch(spec, host=None):
             "local_refine_operation_invalid")
     guard_deadline(spec)
     op = spec["op"]
+    if op == "review" and spec.get("profile_detail") == "opposite_eye_change":
+        from .local_refine_bilateral_saved import saved_change_review
+        return saved_change_review(spec)
     if op == "review" and spec.get("profile_detail") == "opposite_eye":
         if spec.get("review_file") is None:
             from .local_refine_live_opposite_eye import live_review

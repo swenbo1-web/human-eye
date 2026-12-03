@@ -18,6 +18,7 @@ _FIELDS = {"schema", "reference_id", "object_name", "mesh_name", "scene", "view_
 _STAGE_FIELDS = {"input_sha256", "geometry_sha256", "shape_keys_sha256"}
 _SAVED_SCHEMA = 1
 _LIVE_SCHEMA = 2
+PAIRED_SAVED_SCHEMA = 3
 _SCHEMA_STAGES = {_SAVED_SCHEMA: {"base", "subtle", "light"}, _LIVE_SCHEMA: {"base"}}
 _SIDES = ("reference", "target")
 
@@ -146,7 +147,10 @@ def _validate_dossier(dossier, registration, input_sha, schema):
                      for key in ("reference_material_slot", "target_material_slot")), "registration_materials_invalid")
     _validate_camera(dossier, registration)
     stages = dossier["stages"]
-    _require(_keys(stages, _SCHEMA_STAGES[schema]) and all(_keys(stage, _STAGE_FIELDS)
+    known_stages = (_keys(stages, _SCHEMA_STAGES[schema]) if schema != PAIRED_SAVED_SCHEMA else
+                    type(stages) is dict and 1 <= len(stages) <= 8 and all(
+                        re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", name) for name in stages))
+    _require(known_stages and all(_keys(stage, _STAGE_FIELDS)
              and all(_digest(value) for value in stage.values()) for stage in stages.values()), "registration_stage_identity_invalid")
     _require(len({stage["input_sha256"] for stage in stages.values()}) == len(stages), "registration_stage_identity_invalid")
     matches = [name for name, stage in stages.items() if stage["input_sha256"] == input_sha]
@@ -163,7 +167,9 @@ def _settings(config, workspace, source, output, registration, input_sha, schema
              "registration_outside_owned_input_scope")
     digest = config["dossier_sha256"]
     dossier = _read(path, digest)
-    stage = _validate_dossier(dossier, registration, input_sha, schema)
+    accepted = (PAIRED_SAVED_SCHEMA if schema == _SAVED_SCHEMA and type(dossier) is dict
+                and dossier.get("schema") == PAIRED_SAVED_SCHEMA else schema)
+    stage = _validate_dossier(dossier, registration, input_sha, accepted)
     return {**dossier, "dossier_path": str(path), "dossier_sha256": digest, "stage": stage}
 
 
@@ -175,6 +181,14 @@ def settings(config, workspace, source, output, registration, input_sha):
 def live_settings(config, workspace, source, output, registration, input_sha):
     """Register only the original file used to start a live comparison scope."""
     return _settings(config, workspace, source, output, registration, input_sha, _LIVE_SCHEMA)
+
+
+def paired_stage(reference, file_sha):
+    """Look up a configured saved endpoint without using a caller-supplied stage."""
+    _require(reference["schema"] == PAIRED_SAVED_SCHEMA, "paired_saved_registration_required")
+    stages = [(name, entry) for name, entry in reference["stages"].items() if entry["input_sha256"] == file_sha]
+    _require(len(stages) == 1, "paired_saved_source_not_registered")
+    return stages[0]
 
 
 def unknown_result(reason):
@@ -244,7 +258,9 @@ def _validate_native(reference, spec, scene, obj, mesh, schema, *, scope=None):
 
 def validate_live(reference, spec, scene, obj, mesh):
     """Check the current saved stage before using any of its native evidence."""
-    return _validate_native(reference, spec, scene, obj, mesh, _SAVED_SCHEMA)
+    schema = reference["schema"]
+    _require(schema in (_SAVED_SCHEMA, PAIRED_SAVED_SCHEMA), "saved_stage_registration_required")
+    return _validate_native(reference, spec, scene, obj, mesh, schema)
 
 
 def validate_live_base(reference, spec, scene, obj, mesh):
