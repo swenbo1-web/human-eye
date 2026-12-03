@@ -9,13 +9,14 @@ from .local_refine import _inside
 
 
 VIEW_KEYS = ("front", "oblique_a", "oblique_b", "neutral")
+ORIGINAL_PNG_MAX_BYTES = 3_000_000
 
 
 def _picture(row, workspace):
     if type(row) is not dict or row.keys() != {"path", "sha256", "width", "height"}:
         raise ValueError("regional_invalid_original_photo_registration")
     path = _inside(row["path"], workspace)
-    if path.suffix.lower() != ".png" or not path.is_file() or not 24 < path.stat().st_size <= 2_000_000:
+    if path.suffix.lower() != ".png" or not path.is_file() or not 24 < path.stat().st_size <= ORIGINAL_PNG_MAX_BYTES:
         raise ValueError("regional_original_photo_not_in_bounded_png_scope")
     data = path.read_bytes()
     if (data[:16] != b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"
