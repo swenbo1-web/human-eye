@@ -692,16 +692,14 @@ def preview(spec, scope, obj):
     transition = None
     eye_surface = spec["edit"] == "reconstruct_eye"
     if eye_surface:
+        from .local_refine_eye_dose import dose
         from .local_refine_eye_surface import reconstruct_delta
 
         require(scope["active"] is None and "eye_surface" in spec,
                 "local_refine_eye_surface_requires_original_live_scope")
         delta, estimate = reconstruct_delta(spec, scope, obj, amount)
         if delta is not None:
-            norms = np.linalg.norm(delta, axis=1) * metres
-            require(float(norms.sum()) <= amount * weights.sum()
-                    and float(np.min(delta @ scope["direction"])) >= 0,
-                    "local_refine_eye_surface_outside_allowed_outward_dose")
+            dose(scope, delta, np.linalg.norm(delta, axis=1) * metres, amount)
     elif spec["edit"] == "repair_dent":
         delta, estimate = solve_dent(original.world, scope["anchor"], scope["direction"], scope["eligible"],
                                     weights, scope["edges"], scope["lengths"], radius, metres,
@@ -832,11 +830,7 @@ def preview(spec, scope, obj):
                     "local_refine_measured_native_rounding_outside_actual_bound")
             estimate.update(actual_max_edge_gradient=actual_slope)
         if eye_surface:
-            require(np.min(actual_delta @ scope["direction"]) * metres >= -POSITION_TOLERANCE_M
-                    and distance.sum() <= amount * weights.sum(),
-                    "local_refine_eye_surface_native_rounding_outside_allowed_dose")
-            estimate.update(actual_total_displacement_mm=float(distance.sum() * 1000),
-                            actual_total_dose_limit_mm=float(amount * weights.sum() * 1000))
+            estimate.update(dose(scope, actual_delta, distance, amount, POSITION_TOLERANCE_M))
         if spec["edit"] == "repair_sparse":
             marked = target_residuals(evidence["points"], original.world, after.world,
                                       scope["direction"], metres)
@@ -861,16 +855,14 @@ def preview(spec, scope, obj):
             actual = moved | np.any(after.points != live.points, axis=1)
             actual_visibility = actual | guide_visibility if transition is not None else actual
             if offered is None and not np.array_equal(visibility_mask, actual_visibility):
-                before_visibility = deformation_endpoint(spec, scope, obj, live, before_scene, actual_visibility,
-                                                         **eye_work)
+                before_visibility = deformation_endpoint(spec, scope, obj, live, before_scene, actual_visibility, **eye_work)
             # Pull the existing evaluated contact snapshot into the transaction.
             # Review reuses this exact endpoint only while its native identity
             # and the scene remain unchanged.
             guard_deadline(spec)
             after_scene = capture_contact()
             if offered is None:
-                after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual_visibility,
-                                                        **eye_work)
+                after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual_visibility, **eye_work)
             elif visible_trial.actual_matches(offered, after) and np.array_equal(planned, actual):
                 after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual,
                                                         allowance=offered["allowance"],

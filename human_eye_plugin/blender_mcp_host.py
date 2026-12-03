@@ -222,7 +222,7 @@ class BlenderMCPHost:
         if bilateral_change:
             names += ('local_refine_bilateral_change', 'local_refine_bilateral_saved')
         if eye_surface:
-            names += ('local_refine_eye_prior', 'local_refine_eye_surface')
+            names += ('local_refine_eye_prior', 'local_refine_eye_surface', 'local_refine_eye_dose')
         for name in (*names, *self._regional_modeling_sources, 'local_refine_native'):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
