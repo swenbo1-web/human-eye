@@ -55,7 +55,7 @@ def _same_layer(loop, scene, graph, obj, planes, points, vertices, polygon, face
     return True
 
 
-def _neighborhood(obj, data, points, planes, direction, reach, epsilon, scale):
+def _neighborhood(obj, data, points, planes, reach, epsilon, scale):
     face_centers = np.empty((len(obj.data.polygons),3))
     loop_polygon = np.full(len(data["loops"]),-1,dtype=int)
     for face in obj.data.polygons:
@@ -63,11 +63,19 @@ def _neighborhood(obj, data, points, planes, direction, reach, epsilon, scale):
         loop_polygon[list(face.loop_indices)] = face.index
     graph = bpy.context.evaluated_depsgraph_get()
     scene = bpy.context.scene
-    return {"points":points,"vertices":data["loops"],"polygon":loop_polygon,
-            "world_corner_mm":points[data["loops"]]*scale,"plane":planes[0],"view_frame":planes,
+    return {"points":points,"world_corner_mm":points[data["loops"]]*scale,"plane":planes[0],
             "visible":lambda loop:_same_layer(loop,scene,graph,obj,planes,points,data["loops"],loop_polygon,
-                                                   face_centers,epsilon,reach),"scale":scale,
-            "outward":direction}
+                                                   face_centers,epsilon,reach),"scale":scale}
+
+
+def _visible(rows, mesh, spec):
+    eligible = []
+    for number,row in enumerate(rows):
+        if number % 64 == 0:
+            native.guard_deadline(spec)
+        if mesh["visible"](int(row)):
+            eligible.append(number)
+    return np.asarray(eligible,dtype=int)
 
 
 def _candidate(nomination, data, ordinary, mesh, settings, spec):
@@ -83,7 +91,7 @@ def _candidate(nomination, data, ordinary, mesh, settings, spec):
     # The diagnostic reference comes only from simultaneously visible smooth skin of this material.
     eligible = data["smooth_corner"] & (data["corner_material"] == slot)
     samples = np.flatnonzero((lengths >= INNER_MM) & (lengths <= OUTER_MM) & eligible)
-    ring = np.asarray([int(i) for i in samples if mesh["visible"](int(i))],dtype=int)
+    ring = samples[_visible(samples,mesh,spec)]
     camera = mesh["plane"]
     sectors = (offsets[ring] @ camera.right >= 0).astype(int)+2*(offsets[ring] @ camera.up >= 0)
     counts = np.bincount(sectors,minlength=4)
@@ -106,7 +114,7 @@ def _candidate(nomination, data, ordinary, mesh, settings, spec):
     target = ordinary[search] @ _rotation(ordinary[ring],authored[ring])
     difference = shading._angles(target,authored[search])
     outliers = np.flatnonzero(difference>NORMAL_DEPARTURE_DEG)
-    chosen = [int(i) for i in outliers if mesh["visible"](int(search[i]))]
+    chosen = outliers[_visible(search[outliers],mesh,spec)].tolist()
     evidence["inside_angular_outliers"] = len(outliers)
     evidence["same_layer_outlier_count"] = len(chosen)
     if len(chosen)>MAX_CORNERS:
@@ -143,21 +151,28 @@ def discover(spec, obj, data):
     matrix = np.asarray(obj.matrix_world,dtype=float)
     world = data["points"] @ matrix[:3,:3].T + matrix[:3,3]
     gram = matrix[:3,:3].T @ matrix[:3,:3]
-    native.require(np.linalg.det(matrix[:3,:3])>0 and np.allclose(gram,np.eye(3)*np.trace(gram)/3,rtol=1e-6,atol=1e-10),
-                   "local_refine_shading_angle_transform_unverified")
+    comparable = np.linalg.det(matrix[:3,:3])>0 and np.allclose(gram,np.eye(3)*np.trace(gram)/3,rtol=1e-6,atol=1e-10)
     visible = coarse.capture(obj,config,guard=lambda:native.guard_deadline(spec))
     snapshot = visible["rank_input"]
     native.require(np.array_equal(data["triangles"],snapshot["triangles"]),"local_refine_shading_coarse_source_unverified")
     ranked = rank.rank_prepared(rank.prepare_eye(snapshot))
-    detached = _uncustomized(obj,len(data["loops"]))
-    planes = tuple(coarse.Camera(config["cameras"][role]) for role in ("front","oblique"))
-    scale = 1000*config["units_m"]
-    reach = min(.45, .5*spec["registration"]["visibility_ray"]["max_distance_world"])
-    surface = _neighborhood(obj,data,world,planes,planes[0].back,reach,FIRST_LAYER_ERROR_MM/scale,scale)
+    if comparable:
+        detached = _uncustomized(obj,len(data["loops"]))
+        planes = tuple(coarse.Camera(config["cameras"][role]) for role in ("front","oblique"))
+        scale = 1000*config["units_m"]
+        reach = min(.45,.5*spec["registration"]["visibility_ray"]["max_distance_world"])
+        surface = _neighborhood(obj,data,world,planes,reach,FIRST_LAYER_ERROR_MM/scale,scale)
     evidence,patches = [],{}
     for nomination in ranked["candidates"]:
         native.guard_deadline(spec)
-        row,patch = _candidate(nomination,data,detached,surface,settings,spec)
+        if comparable:
+            row,patch = _candidate(nomination,data,detached,surface,settings,spec)
+        else:
+            row = {"source_triangle":nomination["source_triangle"],"source_polygon":nomination["source_polygon"],
+                   "screen_side":nomination["side"],"proposed_readonly_corners":[],"ring_p90_deg":None,
+                   "status":"angle_transform_unverified","write_permission":False,
+                   "permission_intersection_corner_count":0}
+            patch = None
         row["native_source_read"] = coarse._read_action(spec,obj.name,nomination["source_triangle"])
         evidence.append(row)
         if patch:
