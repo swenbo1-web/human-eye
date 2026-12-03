@@ -139,14 +139,14 @@ def replay(fixture, identity, mode):
     return dict(mode=mode, reducer_ns=total, classes=classes, pair_signatures=measured)
 
 
-def continuation(fixture, identity):
+def continuation(fixture, identity, limits=(0,1,17,512)):
     from human_eye_plugin.scene_cache import SpatialSceneCache
     from human_eye_plugin.surface_scan import surface_scan_result
     packet,dependencies,original,audit=fixture
     progress={}
     cache=SpatialSceneCache(max_bytes=2*1024*1024)
     rows=[]
-    for limit in (0,1,17,512):
+    for limit in limits:
         signature=hashlib.sha256()
         def checkpoint(stage):
             signature.update(stage.encode()+b'\0')
@@ -158,7 +158,7 @@ def continuation(fixture, identity):
         rows.append(dict(limit=limit,status=result['status'],coverage=result['coverage'],
                          result_sha256=digest(summarized),checkpoints_sha256=signature.hexdigest(),
                          new_calls=diagnostics['kernel_calls'],continuation_hits=diagnostics['continuation_hits']))
-    check([r['status'] for r in rows]==['partial']*3+['complete'] and
+    check([r['status'] for r in rows]==['partial']*(len(limits)-1)+['complete'] and
           result['matches']==original['matches'] and result['coverage']==original['coverage']
           and sum(r['new_calls'] for r in rows)==audit['kernel_calls'],'partial through completion')
     return rows

@@ -11,7 +11,8 @@ from run_bvh_live_051 import check, equivalent, installed, save
 
 
 @contextmanager
-def client(release, native, folder, *, observe_gc=False, validate_answer=None, region_measurement=False):
+def client(release, native, folder, *, observe_gc=False, validate_answer=None, region_measurement=False,
+           timing_observer=None):
     folder.mkdir()
     entry, binding = installed(release)
     identity = binding['identity']
@@ -25,6 +26,8 @@ def client(release, native, folder, *, observe_gc=False, validate_answer=None, r
         cmd = [binding['dependency_python'], '-I', '-B']
         if observe_gc:
             cmd.extend([str(Path(__file__).with_name('gc_observer.py')), str(folder/'gc.json')])
+        if timing_observer is not None:
+            cmd.extend([str(timing_observer), str(folder/'timed_functions.json')])
         cmd.extend([str(entry), 'serve', '--config', str(config)])
         if region_measurement:
             cmd.append('--source-region-measurement')
