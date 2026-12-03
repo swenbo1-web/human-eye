@@ -45,12 +45,13 @@ def validate(options):
 
 def skin_components(mesh, allowed_indices):
     """Keep native vertex-connected material islands separate during every fit."""
-    parent=list(range(len(mesh.vertices)))
+    parent={index:list(range(len(mesh.vertices))) for index in allowed_indices}
 
-    def root(i):
-        while parent[i]!=i:
-            parent[i]=parent[parent[i]]
-            i=parent[i]
+    def root(i,material):
+        group=parent[material]
+        while group[i]!=i:
+            group[i]=group[group[i]]
+            i=group[i]
         return i
 
     support={}
@@ -58,11 +59,12 @@ def skin_components(mesh, allowed_indices):
         if poly.material_index not in allowed_indices:
             continue
         vertices=list(poly.vertices)
-        anchor=root(vertices[0])
+        material=poly.material_index
+        anchor=root(vertices[0],material)
         for vertex in vertices[1:]:
-            parent[root(vertex)]=anchor
-        support[poly.index]=vertices[0]
-    return {index:root(vertex) for index,vertex in support.items()}
+            parent[material][root(vertex,material)]=anchor
+        support[poly.index]=(vertices[0],material)
+    return {index:root(vertex,material)+material*len(mesh.vertices) for index,(vertex,material) in support.items()}
 
 
 def sample_blender(spec,obj,settings,matrix,size,crop,units):
