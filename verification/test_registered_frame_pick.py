@@ -255,6 +255,48 @@ class RegisteredFramePickTests(unittest.TestCase):
         self.assertIsNone(unknown['hit'])
         self.assertIsNone(unknown['region_ref'])
 
+    def test_rgba_native_receipt_preserves_original_and_refuses_nonopaque_bytes(self):
+        capture = self.host.data
+        header = dict(capture_state=copy.deepcopy(capture['capture_state']),
+                      source_revision=capture['revision'], host_identity=copy.deepcopy(capture['host_identity']),
+                      display_sha256=capture['display_snapshot']['sha256'],
+                      visible_host_ids=[capture['meshes'][0]['object_id']], opacity='opaque_only',
+                      color_mode='RGBA', camera=dict(projection='orthographic', size_px=[80, 60]))
+        def image(alpha):
+            stream = BytesIO()
+            metadata = PngImagePlugin.PngInfo()
+            metadata.add_text('Software', 'Blender')
+            Image.new('RGBA', (80, 60), (21, 50, 79, alpha)).save(stream, format='PNG', pnginfo=metadata)
+            return stream.getvalue()
+
+        issued_png = image(255)
+        def rendering(png, identity, binding=header):
+            return dict(binding=binding, native_frame_id=identity, image_base64=base64.b64encode(png).decode(),
+                        image_sha256=hashlib.sha256(png).hexdigest(), render_restored=True,
+                        capture_state_before=binding['capture_state'], render_elapsed_ns=1)
+
+        self.host.render_native_appearance = lambda _: rendering(issued_png, 'a' * 32)
+        reply, original = self.call({'mode': 'native_appearance'})
+        self.assertFalse(reply['isError'], original)
+        registration, = original['registered_frame_pick']
+        self.assertEqual(original['facts']['native_appearance']['color_mode'], 'RGBA')
+        self.assertEqual(base64.b64decode(reply['content'][registration['native_content_block_index']]['data']), issued_png)
+        original_path = Path(original['frames'][0]['image_path'])
+        self.assertEqual(original_path.read_bytes(), issued_png)
+
+        self.host.render_native_appearance = lambda _: rendering(image(254), 'b' * 32)
+        failed, failure = self.call({'mode': 'native_appearance'})
+        self.assertTrue(failed['isError'], failure)
+        self.assertEqual([item['type'] for item in failed['content']], ['text'])
+        self.assertIn('native_appearance_rgba_opaque_png_required', json.dumps(failure))
+
+        rgb_only = {key: value for key, value in header.items() if key != 'color_mode'}
+        self.host.render_native_appearance = lambda _: rendering(issued_png, 'c' * 32, rgb_only)
+        failed, failure = self.call({'mode': 'native_appearance'})
+        self.assertTrue(failed['isError'], failure)
+        self.assertEqual([item['type'] for item in failed['content']], ['text'])
+        self.assertEqual(list(original_path.parent.glob('*.png')), [original_path])
+
     def test_native_original_pick_and_geometry_continuation(self):
         stream = BytesIO()
         text = PngImagePlugin.PngInfo()

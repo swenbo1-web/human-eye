@@ -1,9 +1,9 @@
 """Native context camera and restoration contracts without starting Blender."""
-from pathlib import Path
-import struct
 import time
 from types import SimpleNamespace
 import unittest
+
+from PIL import Image
 
 from human_eye_plugin.blender_host import BlenderSceneHost
 from human_eye_plugin.native_appearance import native_context_window
@@ -41,9 +41,8 @@ class ContextHost(Host):
         self._revision += 1
         self.before_render()
         size = self.scene.render.resolution_x, self.scene.render.resolution_y
-        Path(self.scene.render.filepath).write_bytes(
-            b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR' + struct.pack('>II', *size)
-        )
+        settings = self.scene.render
+        Image.new(settings.image_settings.color_mode, size, 'white').save(settings.filepath, format='PNG')
         return {'FINISHED'}
 
 

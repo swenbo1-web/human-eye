@@ -14,6 +14,7 @@ import numpy as np
 
 from .active_observation_images import OWNER_SCHEMA, TRIANGLE_ID_SCOPE
 from .active_observation_host import fingerprint
+from .native_appearance import verify_native_png
 from .read_context import capture_key
 from .source_region import _source_ref, display_state, ordered_geometry_identity
 
@@ -142,6 +143,7 @@ def prepare_native_appearance(reply, capture, binding, directory, *, source=None
     if (digest != reply['image_sha256'] or len(size) != 2 or list(size) != pose['size_px']
             or not all(2 <= v <= _MAX_SIZE for v in size) or not 0 < len(png) <= _MAX_PNG_BYTES):
         raise ValueError('native_appearance_png_mismatch')
+    verify_native_png(png, size, header.get('color_mode', 'RGB'))
     identity = fingerprint((frame_id, header, digest))
     token = dict(image_ref='native-appearance-image:' + identity, image_sha256=digest, frame_identity=identity)
     directory = directory.resolve()

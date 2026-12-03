@@ -10,6 +10,7 @@ import struct
 import tempfile
 import time
 import uuid
+import zlib
 
 
 def require(ok, code):
@@ -102,11 +103,12 @@ def _header(host, capture, deadline):
         require(not any(node.inputs['Volume'].is_linked for node in scene.world.node_tree.nodes
                         if node.type == 'OUTPUT_WORLD'), 'native_appearance_world_volume_unsupported')
     camera = scene.camera
+    color_mode = render.image_settings.color_mode
     require(camera is not None and camera.data.type == 'ORTHO'
             and not camera.data.dof.use_dof
             and render.image_settings.file_format == 'PNG'
             and render.image_settings.color_depth == '8'
-            and render.image_settings.color_mode == 'RGB',
+            and color_mode in ('RGB', 'RGBA'),
             'native_appearance_orthographic_rgb_camera_required')
     w = render.resolution_x * render.resolution_percentage // 100
     h = render.resolution_y * render.resolution_percentage // 100
@@ -163,7 +165,10 @@ def _header(host, capture, deadline):
         host_identity=capture['host_identity'], display_sha256=display['sha256'],
         camera=pose, visible_host_ids=visible, engine=render.engine,
         appearance_domain_sha256=digest(materials), frame_number=scene.frame_current,
-        opacity='opaque_only')
+        opacity='opaque_only',
+        # Older RGB bindings have no channel field. Preserve that exact domain;
+        # RGBA must carry its own current output setting in the frame identity.
+        **({'color_mode': color_mode} if color_mode == 'RGBA' else {}))
 
 
 def _camera_pose(host, graph, camera, w, h):
@@ -230,13 +235,84 @@ def _render_file(host, deadline_ns):
         os.unlink(temporary)
 
 
-def _read_png(path, size):
+def _verify_opaque_rgba(png, size):
+    reason = 'native_appearance_rgba_opaque_png_required'
+    width, height = size
+    require(2 <= width <= 2048 and 2 <= height <= 2048 and width * height <= 1_048_576,
+            reason)
+    require(png[8:16] == b'\x00\x00\x00\x0dIHDR' and png[26:29] == b'\x00\x00\x00', reason)
+    source = memoryview(png)
+    cursor = 8
+    compressed = bytearray()
+    saw_data = False
+    data_closed = False
+    saw_palette = False
+    saw_end = False
+    while cursor + 12 <= len(png):
+        length, kind = struct.unpack_from('>I4s', source, cursor)
+        end = cursor + 8 + length
+        require(end + 4 <= len(png) and kind.isalpha() and kind[2:3].isupper(), reason)
+        require(zlib.crc32(source[cursor + 4:end]) == struct.unpack_from('>I', source, end)[0], reason)
+        if kind == b'IEND':
+            require(length == 0 and end + 4 == len(png) and compressed, reason)
+            saw_end = True
+            break
+        if kind == b'IDAT':
+            require(not data_closed, reason)
+            saw_data = True
+            compressed.extend(source[cursor + 8:end])
+        else:
+            if kind == b'IHDR':
+                require(cursor == 8, reason)
+            elif kind == b'PLTE':
+                require(not saw_palette and not saw_data and 0 < length <= 768 and length % 3 == 0,
+                        reason)
+                saw_palette = True
+            else:
+                require(kind[:1].islower() and kind not in (b'tRNS', b'acTL', b'fcTL', b'fdAT'), reason)
+            data_closed = saw_data
+        cursor = end + 4
+    require(saw_end, reason)
+    stride = 1 + 4 * width
+    decoded_size = stride * height
+    inflater = zlib.decompressobj()
+    try:
+        scanlines = inflater.decompress(compressed, decoded_size + 1)
+    except zlib.error as error:
+        raise ValueError(reason) from error
+    require(len(scanlines) == decoded_size and inflater.eof
+            and not inflater.unused_data and not inflater.unconsumed_tail, reason)
+
+    # The PNG predictor for alpha depends only on other alpha samples. Given
+    # the preceding samples all proved 255, each filter has exactly one
+    # possible encoded alpha pattern. RGB samples are never transformed.
+    first_row = ((255, 255), (255, 0), (255, 255), (255, 128), (255, 0))
+    other_rows = ((255, 255), (255, 0), (0, 0), (128, 0), (0, 0))
+    patterns = {value: bytes([value]) * (width - 1) for value in (0, 128, 255)}
+    for offset in range(0, decoded_size, stride):
+        filter_type = scanlines[offset]
+        require(filter_type < len(first_row), reason)
+        first_alpha, rest_alpha = (other_rows if offset else first_row)[filter_type]
+        alphas = scanlines[offset + 4:offset + stride:4]
+        require(alphas[0] == first_alpha and alphas[1:] == patterns[rest_alpha], reason)
+
+
+def verify_native_png(png, size, color_mode='RGB'):
+    reason = ('native_appearance_rgba_opaque_png_required' if color_mode == 'RGBA'
+              else 'native_appearance_original_png_unavailable')
+    require(color_mode in ('RGB', 'RGBA') and len(png) >= 29 and
+            png[:8] == b'\x89PNG\r\n\x1a\n' and png[12:16] == b'IHDR'
+            and struct.unpack_from('>II', png, 16) == tuple(size)
+            and png[24:26] == (b'\x08\x06' if color_mode == 'RGBA' else b'\x08\x02'), reason)
+    if color_mode == 'RGBA':
+        _verify_opaque_rgba(png, size)
+
+
+def _read_png(path, size, color_mode):
     with open(path, 'rb') as stream:
         png = stream.read(8 * 1024 * 1024 + 1)
-    require(24 <= len(png) <= 8 * 1024 * 1024 and png[:8] == b'\x89PNG\r\n\x1a\n'
-            and png[12:16] == b'IHDR'
-            and list(struct.unpack('>II', png[16:24])) == size,
-            'native_appearance_original_png_unavailable')
+    require(len(png) <= 8 * 1024 * 1024, 'native_appearance_original_png_unavailable')
+    verify_native_png(png, size, color_mode)
     return png
 
 
@@ -269,7 +345,8 @@ def render(host, deadline_ns):
             after = _header(host, _capture(host), deadline_ns)
             require(_stable_after_render(before, after) and settings.filepath == filepath,
                     'native_appearance_scene_changed_during_render')
-            png = _read_png(temporary, after['camera']['size_px'])
+            png = _read_png(temporary, after['camera']['size_px'], after.get('color_mode', 'RGB'))
+            checkpoint(deadline_ns)
         return _issue(host, after, before, png, elapsed)
 
 
@@ -368,14 +445,14 @@ def render_context(host, native_frame_id, pixel, deadline_ns):
                     rendered = _header(host, _capture(host), deadline_ns)
                     require(_stable_after_render(active, rendered),
                             'native_appearance_context_source_changed')
-                    png = _read_png(temporary, child_pose['size_px'])
+                    png = _read_png(temporary, child_pose['size_px'], active.get('color_mode', 'RGB'))
                 checkpoint(deadline_ns)
             finally:
                 data.ortho_scale, data.shift_x, data.shift_y = original
         except Exception as exc:
             known = ('native_appearance_deadline', 'native_appearance_context_projection_mismatch',
                      'native_appearance_context_source_changed', 'native_appearance_render_failed',
-                     'native_appearance_original_png_unavailable')
+                     'native_appearance_original_png_unavailable', 'native_appearance_rgba_opaque_png_required')
             failure = str(exc) if type(exc) is ValueError and str(exc) in known else 'native_appearance_context_failed'
         # Cleanup and the restoration proof run under the lock even when the
         # requested render has been cancelled or has exceeded its deadline.

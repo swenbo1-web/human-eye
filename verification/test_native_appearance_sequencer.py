@@ -1,9 +1,9 @@
 """The stock host only signs native pixels when the whole sequencer is empty."""
-from pathlib import Path
-import struct
 import time
 from types import SimpleNamespace
 import unittest
+
+from PIL import Image
 
 from human_eye_plugin.blender_host import BlenderSceneHost
 
@@ -97,9 +97,8 @@ class Host:
     def render(self, **kwargs):
         self.render_calls += 1
         self.before_render()
-        Path(self.scene.render.filepath).write_bytes(
-            b'\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR' + struct.pack('>II', 32, 32)
-        )
+        settings = self.scene.render
+        Image.new(settings.image_settings.color_mode, (32, 32), 'white').save(settings.filepath, format='PNG')
         return {'FINISHED'}
 
 
