@@ -28,7 +28,7 @@ def public(proof, detail=False):
         "status", "reason", "fixed_vertices", "suppressed_vertices", "retained_moved_vertex_count",
         "retained_face_count", "registered_center", "target_depth_mm", "support_geometry_sha256",
         "plan_ref", "scope_ref", "basis_preview_ref", "strength", "preview_ref",
-        "before_geometry_sha256", "evaluated_geometry_sha256") if key in proof}
+        "before_geometry_sha256", "evaluated_geometry_sha256", "center_nose_balance") if key in proof}
     if "frozen_pairs" in proof:
         result["frozen_pair_count"] = len(proof["frozen_pairs"])
     for endpoint in ("before", "forecast", "selected_basis"):
@@ -87,6 +87,11 @@ def plan(spec, scope, obj):
             return refusal(scope, "local_refine_visible_lift_selected_draft_support_unverified", proof)
         proof["selected_basis"] = current["after"]
     delta[np.asarray(proof["fixed_vertices"], dtype=np.intp)] = 0
+    if "center_preview_ref" in spec:
+        from .local_refine_balance_route import balance_offer
+
+        delta, masked = balance_offer(spec, scope, obj, live, delta, root, masked, proof, allowance)
+        moving = np.any(masked != root, axis=1)
     a, b = scope["edges"].T
     slope = float(np.max(np.linalg.norm(delta[a]-delta[b], axis=1) * scale / np.maximum(scope["lengths"], 1e-12)))
     if slope > n.MAX_SLOPE:
@@ -166,6 +171,11 @@ def revert_previous(spec, scope, obj):
 
     saved, target = scope["visible_lift_previous"]
     live = n.verify_unchanged_context(scope, obj, spec)
+    retired = None
+    if spec.get("center_nose_balance") is True:
+        from .local_refine_balance_route import comparison_draft
+
+        retired = comparison_draft(scope, live, saved)
     key = n.owned_key_live(scope, obj)
     current = n.coordinates(key.data, "co", 3, np.float32)
     def write(values):
@@ -194,6 +204,8 @@ def revert_previous(spec, scope, obj):
     for name in ("visible_lift_support", "visible_lift_measurement"):
         if name not in saved:
             scope.pop(name, None)
+    if retired is not None:
+        scope["retired_center_draft"] = retired
     return {"status":"reverted", "preview_ref":spec["preview_ref"], "owned_key_removed":False,
             "restored_selected_preview_ref":scope["active"], "selected_draft_restored_exactly":True,
             "scope_ref":scope["ref"],

@@ -160,7 +160,7 @@ class LocalRefinement:
                                                                 "sparse_targets", "guided_actions", "partial_light",
                                                                 "regional_permission", "center_permission", "regional_visual",
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
-                                                                "transition_guide", "opposite_eye"}):
+                                                                "transition_guide", "opposite_eye", "center_nose_balance"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -307,6 +307,12 @@ class LocalRefinement:
             self.spec["opposite_eye_ref"] = self.opposite_eye_ref
         self._ordinary_guidance = (self.review_file is None and self.sparse_targets is None
                                    and self.selected_permission is None)
+        self.center_nose_balance = settings.get("center_nose_balance", False)
+        if (type(self.center_nose_balance) is not bool or self.center_nose_balance
+                and not (self._ordinary_guidance and self.opposite_eye_live and self.visual is not None)):
+            raise ValueError("local_refine_center_nose_balance_requires_registered_live_lift")
+        if self.center_nose_balance:
+            self.spec["center_nose_balance"] = True
         self._ordinary_observation = None
         self._ordinary_scope = None
         self._ordinary_draft = None
@@ -343,7 +349,9 @@ class LocalRefinement:
             raise ValueError("local_refine_required_regional_visual_review_needs_owned_delivery")
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
-        if self.opposite_eye_ref:
+        if self.center_nose_balance:
+            service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=True, center_nose_balance=True)
+        elif self.opposite_eye_ref:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=self.opposite_eye_live)
         else:
             service.host.enable_local_refine()
@@ -368,6 +376,12 @@ class LocalRefinement:
             tool["description"] += (" plan_visible_lift is a read-only optional assessment for a bound fixed lift. "
                                     "Use its explicit plan reference on preview only if the user permits leaving "
                                     "the listed obscured boundary fixed. Otherwise ordinary preview remains strict.")
+            if self.center_nose_balance:
+                schema["properties"]["center_preview_ref"] = {"type": "string", "description": (
+                    "On a light plan only, use the light preview you just reverted as the center and endpoint target.")}
+                schema["properties"]["nose_preview_ref"] = {"type": "string", "description": (
+                    "Supply with center_preview_ref. Use the currently restored subtle preview as the nasal target. "
+                    "Both references must belong to this edit scope.")}
         if self.center_permission is None:
             for op in _TRANSITION_OPS:
                 schema["properties"]["op"]["enum"].remove(op)
@@ -1265,6 +1279,11 @@ class LocalRefinement:
             optional = optional | {"profile_detail"}
         if self.ordinary_guidance and op in {"plan_visible_lift", "review"}:
             optional = optional | {"support_detail"}
+        if self.center_nose_balance and op == "plan_visible_lift":
+            targets = {"center_preview_ref", "nose_preview_ref"}
+            optional = optional | targets
+            if fields & targets and not targets <= fields:
+                raise ValueError("local_refine_center_nose_balance_requires_both_drafts")
         if self.ordinary_guidance and op == "preview" and args.get("edit") == "lift_dent":
             optional = optional | {"visible_lift_plan_ref"}
         if "support_detail" in args and args["support_detail"] != "faces":
@@ -1360,6 +1379,8 @@ class LocalRefinement:
                 raise ValueError("local_refine_preview_intent_direction_or_strength_unsupported")
         elif op == "plan_visible_lift" and args["strength"] not in _STRENGTHS:
             raise ValueError("local_refine_visible_lift_strength_unsupported")
+        elif op == "plan_visible_lift" and "center_preview_ref" in args and args["strength"] != "light":
+            raise ValueError("local_refine_center_nose_balance_requires_light_cap")
         elif op == "commit" and (not TOKEN.fullmatch(args["operation_id"])
                                  or args["delivery"] != "save_copy_and_reopen"):
             raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")

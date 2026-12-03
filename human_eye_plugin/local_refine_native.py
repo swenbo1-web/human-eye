@@ -1761,6 +1761,7 @@ def revert(spec, scope, obj):
     scope.pop("deformation_mask", None)
     scope.pop("visible_lift_support", None)
     scope.pop("visible_lift_plan", None)
+    scope.pop("retired_center_draft", None)
     if not exact:
         scope["dirty"] = True
     return {"status": "reverted", "preview_ref": spec["preview_ref"], "owned_key_removed": True,
