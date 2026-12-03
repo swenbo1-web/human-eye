@@ -51,7 +51,7 @@ def _marks(points, scope, live):
                 low, high = actual["remaining_target_interval_mm"]
                 mark.update(authored_outward_interval_mm=actual["interval_mm"],
                             actual_remaining_to_authored_interval_mm=[low, high],
-                            lower_endpoint_within_arrival_tolerance=abs(low) <= ARRIVAL_TOLERANCE_MM,
+                            lower_endpoint_within_arrival_tolerance=bool(abs(low) <= ARRIVAL_TOLERANCE_MM),
                             whole_interval_within_arrival_tolerance=actual["target_interval_within_arrival_tolerance"])
         marks.append(mark)
     return marks

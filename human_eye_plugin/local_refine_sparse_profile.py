@@ -95,7 +95,7 @@ def target_residuals(points, before, after, direction, metres):
         if "interval_mm" in point:
             remaining = [bound - axial_mm for bound in point["interval_mm"]]
             measured.update(remaining_target_interval_mm=remaining,
-                            target_interval_within_arrival_tolerance=(
+                            target_interval_within_arrival_tolerance=bool(
                                 max(abs(v) for v in remaining) <= ARRIVAL_TOLERANCE_MM))
         result.append(measured)
     return result
