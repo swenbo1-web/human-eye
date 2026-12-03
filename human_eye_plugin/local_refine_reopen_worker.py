@@ -62,14 +62,22 @@ def _read_shading(req, target, source):
     spec = spec_from_file_location("local_refine_shading_delivery", Path(__file__).with_name("local_refine_shading_native.py"))
     layer = module_from_spec(spec)
     spec.loader.exec_module(layer)
-    modifier = target.modifiers.get(req["layer"])
-    if modifier is None or not layer.is_layer(modifier):
-        raise ValueError("independent_shading_control_missing")
     expected = req["shading"]
+    mechanism = expected.get("mechanism")
+    if mechanism == "authored_corner_rows":
+        info = layer.stroke_info(target)
+        if (not info or info["name"] != req["layer"] or not info["enabled"]
+                or info["corners"] != len(expected["loops"])):
+            raise ValueError("independent_persisted_corner_stroke_missing")
+        handle = req["layer"]
+    else:
+        handle = target.modifiers.get(req["layer"])
+        if handle is None or not layer.is_layer(handle):
+            raise ValueError("independent_shading_control_missing")
     checked = np.asarray(expected["loops"], dtype=np.int64)
 
     def endpoint(enabled):
-        layer.toggle(target, modifier, enabled)
+        layer.toggle(target, handle, enabled)
         return layer.signature(target), layer.snapshot(target)
 
     def bounded(before, after):
@@ -77,7 +85,8 @@ def _read_shading(req, target, source):
             return False
         outside = np.ones(len(before["normals"]), dtype=bool)
         outside[checked] = False
-        return (np.array_equal(before["raw"][outside], after["raw"][outside])
+        return (np.array_equal(before["base_raw"][outside], after["base_raw"][outside])
+                and np.array_equal(before["raw"][outside], after["raw"][outside])
                 and np.array_equal(before["normals"][outside], after["normals"][outside]))
 
     initial, on = layer.signature(target), layer.snapshot(target)
@@ -120,7 +129,8 @@ def _read_shading(req, target, source):
     return {"pid": os.getpid(), "blender": bpy.app.version_string, "path": str(source), "object": target.name,
             "layer": req["layer"], "checks": checks,
             "shading": {"baseline": off, "selected": initial, "restored": restored, "cross_toggle": cross,
-                        "geometry_key_available": key is not None, "authorized_loops": expected["loops"]}}
+                        "geometry_key_available": key is not None, "authorized_loops": expected["loops"],
+                        "mechanism": mechanism, "amount": expected.get("amount")}}
 
 
 def _measure(req, obj, geometry_sha):

@@ -13,6 +13,7 @@ from . import local_refine_native as native
 from . import local_refine_occlusion as occlusion
 from . import local_refine_shading_native as layer
 from . import local_refine_visual as visual
+from .local_refine_shading_config import AMOUNTS, chord_reading
 
 
 def _action(spec, op, **args):
@@ -72,7 +73,7 @@ def _depth(spec, obj, patch, anchor):
     direction = native.unit(spec["visual"]["views"]["front"]["back"])
     tangent = native.unit(patch["geometry_axis"])
     if abs(tangent @ direction) > 1e-4:
-        return {"status": "unknown", "reason": "section_axis_unverified", "target_depth_mm": None}
+        return chord_reading({"status": "unknown", "reason": "section_axis_unverified", "target_depth_mm": None})
     scene, graph = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
     scale = spec["registration"]["units_m"] * 1000
     half = patch["geometry_halfspan_mm"]
@@ -85,12 +86,13 @@ def _depth(spec, obj, patch, anchor):
                 or obj.data.polygons[polygon].material_index != patch["material_slot"]
                 or np.asarray(normal) @ direction < .2
                 or (step == 0. and polygon != patch["polygon"])):
-            return {"status": "unknown", "reason": "section_sample_first_skin_unverified", "target_depth_mm": None}
+            return chord_reading({"status": "unknown", "reason": "section_sample_first_skin_unverified",
+                                  "samples": coordinates, "target_depth_mm": None})
         coordinates.append({"lateral_mm": step, "outward_mm": float((np.asarray(point) - anchor) @ direction * scale),
                             "source_polygon": int(polygon)})
     sag = .5 * (coordinates[0]["outward_mm"] + coordinates[2]["outward_mm"]) - coordinates[1]["outward_mm"]
-    return {"status": "measured", "center_recess_mm": sag, "samples": coordinates, "target_depth_mm": None,
-            "basis": "center relative to the endpoint chord, three real skin samples, continuous interval unverified"}
+    return chord_reading({"status": "measured", "center_recess_mm": sag, "samples": coordinates, "target_depth_mm": None,
+                          "basis": "center relative to the endpoint chord, three real skin samples, continuous interval unverified"})
 
 
 def _bounded_surface(spec, obj, data, loops, anchor):
@@ -135,7 +137,9 @@ def _verify_registration(spec, host, patch, obj, data):
 
 
 def _assess(spec, host, store, original):
-    native.require(store.get("active") is None, "local_refine_shading_existing_draft_review_or_revert_first")
+    if store.get("active") is not None:
+        native.require("region_ref" not in spec, "local_refine_shading_existing_draft_review_or_revert_first")
+        return _read_active(spec, store["active"])
     store.pop("assessment", None)
     _frame(spec)
     native.require(native.file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
@@ -165,7 +169,8 @@ def _assess(spec, host, store, original):
               "authorized_shading_corners": len(patch["permission"]["loops"]) if patch["permission"] else 0}
     if not all(row["first_layer"] == "same_registered_skin" for row in visible.values()):
         return _keep("registered_skin_covered_or_unverified", **common,
-                     shape={"status": "unknown", "target_depth_mm": None}, shading={"status": "unknown"})
+                     shape=chord_reading({"status": "unknown", "target_depth_mm": None}),
+                     shading={"status": "unknown"})
     shape = _depth(spec, obj, patch, anchor)
     ref, permission = patch["reference"], patch["permission"]
     directions = {} if ref is None else {row["loop"]: row["normal"] for row in ref["directions"]}
@@ -187,21 +192,24 @@ def _assess(spec, host, store, original):
     protection = spec["registration"]["hard_regions"]
     hard = sorted(set().union(*protection.values()))
     try:
-        planned = layer.plan(obj, patch["triangle"], directions, spec["registration"]["transition_vertices"], hard,
-                             [patch["material_slot"]], allowed_loops=permission["loops"], baseline=baseline)
+        plans = {name: layer.plan(obj, patch["triangle"], directions, spec["registration"]["transition_vertices"], hard,
+                                  [patch["material_slot"]], allowed_loops=permission["loops"], baseline=baseline, dose=dose)
+                 for name, dose in AMOUNTS.items()}
     except ValueError as error:
         return _keep(str(error), **common, shape=shape, shading=shading)
-    coverage = _bounded_surface(spec, obj, baseline, planned["loops"], anchor)
+    coverage = _bounded_surface(spec, obj, baseline, tuple(sorted({corner for plan in plans.values()
+                                                                  for corner in plan["loops"]})), anchor)
     if coverage["status"] != "clear":
         return _keep("authorized_surface_not_visible_in_both_registered_views", **common, shape=shape,
                      shading=shading, surface_visibility=coverage)
     identity = _snapshot_context(obj)
     assessment = native.token("shading-assessment")
-    store["assessment"] = {"ref": assessment, "patch": patch, "plan": planned, "baseline": baseline, "context": identity,
-                           "obj": obj.name, "obj_uid": str(obj.session_uid), "anchor": anchor, "shape": shape}
+    store["assessment"] = {"ref": assessment, "patch": patch, "plans": plans, "baseline": baseline, "context": identity,
+                           "obj": obj.name, "obj_uid": str(obj.session_uid), "anchor": anchor, "shape": shape, "shading": shading}
     return {"status": "assessed", **common, "shape": shape, "shading": shading, "assessment_ref": assessment,
             "base_sha256": identity[0]["state_sha256"],
             "surface_visibility": coverage, "safe_to_preview": True,
+            "available_amounts": list(plans),
             "next_requests": {"try_shading": _action(spec, "preview_shading", assessment_ref=assessment,
                                                      reference_id=ref["id"])}}
 
@@ -227,11 +235,47 @@ def _current(spec, obj, checked, receipt, active):
     return coverage
 
 
+def _draft_actions(spec, ref):
+    return {"look": _action(spec, "view_preview", preview_ref=ref, view_set="complete"),
+            "look_close": _action(spec, "view_preview", preview_ref=ref, view_set="closeup"),
+            "review": _action(spec, "review", preview_ref=ref),
+            "revert": _action(spec, "revert", preview_ref=ref)}
+
+
+def _angles_to_approved(data, rows):
+    ids = [row["loop"] for row in rows]
+    target = np.asarray([row["normal"] for row in rows], dtype=float)
+    normal = data["normals"][ids].astype(float)
+    angles = np.degrees(np.arctan2(np.linalg.norm(np.cross(normal, target), axis=1),
+                                   np.einsum("ij,ij->i", normal, target)))
+    return {"median_deg": float(np.median(angles)), "maximum_deg": float(angles.max()), "source_corners": len(ids)}
+
+
+def _read_active(spec, draft):
+    source = draft["source"]
+    obj = bpy.context.scene.objects.get(source["obj"])
+    native.require(obj is not None, "local_refine_shading_subject_unavailable")
+    _current(spec, obj, source, draft["identity"], True)
+    proof = layer.verify(obj, source["baseline"], source["plan"], active=True)
+    return {"status": "current_shading_trial", "preview_ref": draft["ref"], "amount": draft["amount"],
+            "source_triangle": source["patch"]["triangle"], "read_only": True, "writes": 0,
+            "pose_frame": spec["registration"]["frame"], "geometry_repaired": False,
+            "shape": source["shape"], "shading": {**source["shading"], "selected_preview": proof,
+                "current_error_to_approved_reference": _angles_to_approved(
+                    layer.snapshot(obj), source["patch"]["reference"]["directions"]),
+                "preview_target_is_interpolated": draft["amount"] == "half"},
+            "base_sha256": source["context"][0]["state_sha256"],
+            "current_shading_sha256": draft["identity"][0]["state_sha256"],
+            "next_requests": _draft_actions(spec, draft["ref"])}
+
+
 def _preview(spec, store, original, root):
     checked = store.get("assessment")
     native.require(checked is not None and checked["ref"] == spec["assessment_ref"]
                    and checked["patch"]["reference"]["id"] == spec["reference_id"] and store.get("active") is None,
                    "local_refine_shading_assessment_expired_or_unauthorized")
+    amount = spec.get("amount", "full")
+    checked = {**checked, "plan": checked["plans"][amount]}
     obj = bpy.context.scene.objects.get(checked["obj"])
     native.require(obj is not None, "local_refine_shading_subject_unavailable")
     _current(spec, obj, checked, checked["context"], False)
@@ -240,24 +284,23 @@ def _preview(spec, store, original, root):
     roles = ("front", "target_angle", "portrait", "closeup")
     before, worker = _capture_views(spec, obj, checked["context"], directory / "before", roles)
     native.guard_deadline(spec)
-    modifier = layer.install(obj, checked["plan"])
+    installed = layer.install(obj, checked["plan"])
     try:
         identity = _snapshot_context(obj)
         coverage = _current(spec, obj, checked, identity, True)
         proof = layer.verify(obj, checked["baseline"], checked["plan"], active=True)
         native.guard_deadline(spec)
     except BaseException:
-        layer.remove(obj, modifier)
+        layer.remove(obj, installed.name)
         native.require(_snapshot_context(obj) == checked["context"], "local_refine_shading_rollback_unverified")
         raise
     ref = native.token("shading-preview")
-    store["active"] = {"ref": ref, "source": checked, "modifier": modifier.name, "identity": identity, "root": directory,
+    store["active"] = {"ref": ref, "source": checked, "layer": installed.name, "identity": identity, "root": directory,
+                       "amount": amount,
                        "review": None, "before": before, "before_worker": worker, "photos": {}}
-    return {"status": "previewed", "preview_ref": ref, "layer": modifier.name, "shape": checked["shape"],
+    return {"status": "previewed", "preview_ref": ref, "layer": installed.name, "amount": amount, "shape": checked["shape"],
             "geometry_repaired": False, "checks": proof, "surface_visibility": coverage,
-            "next_requests": {"look": _action(spec, "view_preview", preview_ref=ref, view_set="complete"),
-                              "look_close": _action(spec, "view_preview", preview_ref=ref, view_set="closeup"),
-                              "revert": _action(spec, "revert", preview_ref=ref)}}
+            "next_requests": _draft_actions(spec, ref)}
 
 
 def _look(spec, obj, draft):
@@ -282,7 +325,7 @@ def _look(spec, obj, draft):
             "view_set": spec["view_set"], "initial_view": initial, "images": images,
             "base_geometry_sha256": draft["source"]["context"][0]["state_sha256"],
             "evaluated_geometry_sha256": draft["identity"][0]["state_sha256"], "geometry_repaired": False,
-            "shape_unchanged_by_shading": True, "shape": draft["source"]["shape"],
+            "shape_unchanged_by_shading": True, "shape": draft["source"]["shape"], "amount": draft["amount"],
             "preview_render_state_sha256": native.fingerprint(draft["identity"]),
             "side_guide": config.get("sides", {}), "render_process": worker}
 
@@ -304,12 +347,13 @@ def _commit(spec, store, obj, draft, root, original, path, receipt):
         selected = draft["identity"][0]
         baseline = draft["source"]["context"][0]
         result = {"status": "saved", "preview_ref": draft["ref"], "review_ref": draft["review"],
-                  "operation_id": spec["operation_id"], "layer": draft["modifier"], "object": obj.name,
+                  "operation_id": spec["operation_id"], "layer": draft["layer"], "object": obj.name,
                   "saved_host_pid": os.getpid(), "path": str(path), "saved_sha256": native.file_hash(stage),
                   "bytes": stage.stat().st_size, "reopen": "verification_pending",
                   "base_geometry_sha256": baseline["state_sha256"], "evaluated_geometry_sha256": selected["state_sha256"],
                   "shape_key_coordinate_sha256": selected["shape_key_sha256"], "native_setter_reapplied_on_commit": False,
-                  "shading_delivery": {"baseline": baseline, "selected": selected,
+                  "shading_delivery": {"baseline": baseline, "selected": selected, "mechanism": "authored_corner_rows",
+                                       "amount": draft["amount"],
                                        "loops": list(draft["source"]["plan"]["loops"])},
                   "next_requests": {"verify_saved": _action(spec, "verify_delivery", operation_id=spec["operation_id"])}}
         with stage_receipt.open("x", encoding="utf-8") as stream:
@@ -353,7 +397,7 @@ def dispatch(spec, host):
     native.require(obj is not None and str(obj.session_uid) == checked["obj_uid"],
                    "local_refine_shading_subject_unavailable")
     if op == "revert":
-        layer.remove(obj, obj.modifiers[draft["modifier"]])
+        layer.remove(obj, draft["layer"])
         restored = _snapshot_context(obj) == checked["context"]
         store["active"] = None
         if not restored:

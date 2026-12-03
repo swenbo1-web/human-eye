@@ -1,7 +1,8 @@
-"""Blender-native reversible, selective corner-normal overlays for a qualified mesh."""
+"""Reversible, selective authored-corner shading on an editable Blender mesh."""
 
 from hashlib import sha256
 import json
+from types import SimpleNamespace
 
 import bpy
 import numpy as np
@@ -13,6 +14,7 @@ ENCODING_ERROR_DEG = .02
 LAYER_NAME = "Human Eye · Local Shading"
 SWITCH_NAME = "Local Shading"
 _BINDING = "_human_eye_scoped_corner_overlay_v1"
+_STROKE = "_human_eye_local_shading_v2"
 
 
 def _require(condition, reason):
@@ -84,12 +86,13 @@ def is_layer(modifier):
             and modifier.node_group.get(_BINDING) is not None)
 
 
-def _object(obj, *, allow_layer=True):
+def _object(obj, *, allow_deform=False, allow_layer=True):
     _require(obj.type == "MESH" and obj.mode == "OBJECT" and obj.library is None
              and obj.data.library is None and obj.data.users == 1 and not obj.show_only_shape_key
              and all(slot.link == "DATA" for slot in obj.material_slots)
              and (obj.data.shape_keys is None or obj.data.shape_keys.use_relative)
-             and (not obj.modifiers or (allow_layer and len(obj.modifiers) == 1 and is_layer(obj.modifiers[0]))),
+             and (not obj.modifiers or allow_deform
+                  or (allow_layer and len(obj.modifiers) == 1 and is_layer(obj.modifiers[0]))),
              "shading_native_custody_unqualified")
 
 
@@ -116,9 +119,9 @@ def _corner_state(mesh):
     }
 
 
-def snapshot(obj):
+def snapshot(obj, *, allow_deform=False):
     """Capture authored and actual evaluated fields without changing scene data."""
-    _object(obj)
+    _object(obj, allow_deform=allow_deform or is_stroke(obj))
     bpy.context.view_layer.update()
     depsgraph = bpy.context.evaluated_depsgraph_get()
     evaluated = obj.evaluated_get(depsgraph)
@@ -127,16 +130,15 @@ def snapshot(obj):
     try:
         data = _corner_state(evaluated_mesh)
         base_state = _corner_state(base)
-        basis_identity = ("loops", "polygon_map", "triangles", "triangle_loops",
-                          "corner_material", "smooth_corner", "face_layout")
+        basis_identity = ("loops", "corner_material", "smooth_corner", "face_layout")
         _require(all(np.array_equal(base_state[key], data[key]) for key in basis_identity),
                  "shading_native_corner_mapping_changed")
         data["base_raw"] = base_state["raw"]
         data["shape_key_sha256"] = _stamp(_shape_state(base))
         data["static_sha256"] = _stamp(obj.name_full, base.name_full, _mesh_invariants(base),
                                        _mesh_invariants(evaluated_mesh), data["shape_key_sha256"],
-                                       np.asarray(evaluated.matrix_world, dtype=np.float64), data["base_raw"])
-        data["state_sha256"] = _stamp(data["static_sha256"], data["raw"], data["normals"])
+                                       np.asarray(evaluated.matrix_world, dtype=np.float64))
+        data["state_sha256"] = _stamp(data["static_sha256"], data["base_raw"], data["raw"], data["normals"])
         return data
     finally:
         evaluated.to_mesh_clear()
@@ -196,9 +198,11 @@ def _encode(obj, baseline, selection, direction):
 
 
 def plan(obj, triangle, corner_normals, allowed_vertices, protected_vertices, skin_slots, *,
-         allowed_loops, baseline=None):
+         allowed_loops, baseline=None, dose=1.):
     """Use pre-authorized face-corner identities and trusted directions from the native caller."""
     _object(obj, allow_layer=False)
+    _require(not is_stroke(obj), "shading_existing_editable_stroke_requires_restore")
+    _require(type(dose) in (int, float) and dose in (.5, 1.), "shading_supported_dose_is_half_or_full")
     current = snapshot(obj)
     _require(baseline is None or current["state_sha256"] == baseline["state_sha256"],
              "shading_bound_state_changed")
@@ -227,40 +231,100 @@ def plan(obj, triangle, corner_normals, allowed_vertices, protected_vertices, sk
     length = np.linalg.norm(direction, axis=1)
     _require(np.isfinite(length).all() and np.all(length > 0), "shading_target_direction_invalid")
     direction /= length[:, None]
-    before = _angles(baseline["normals"][selection], direction)
-    _require(np.isfinite(before).all() and float(before.max()) <= MAX_DIRECTION_CHANGE_DEG,
+    current_directions = baseline["normals"][selection].astype(np.float64)
+    current_directions /= np.linalg.norm(current_directions, axis=1)[:, None]
+    reference_error = _angles(current_directions, direction)
+    _require(np.isfinite(reference_error).all() and float(reference_error.max()) <= MAX_DIRECTION_CHANGE_DEG,
              "shading_requested_direction_outside_bound")
+    if dose == .5:
+        # The normalized sum is the geodesic midpoint for the bounded directions.
+        direction = current_directions + direction
+        direction /= np.linalg.norm(direction, axis=1)[:, None]
+    before = _angles(current_directions, direction)
     encoded, after = _encode(obj, baseline, selection, direction)
     _require(np.any(encoded != baseline["raw"][selection]) and float(before.max()) > ENCODING_ERROR_DEG
              and float(after.max()) < float(before.max()), "shading_already_within_reference_error")
     return {"loops": loops, "encoded": encoded.tolist(), "target_normals": direction.tolist(),
             "source_triangle": triangle, "baseline_sha256": baseline["state_sha256"],
             "static_sha256": baseline["static_sha256"], "summary": {
-                "selected_corners": len(loops), "max_requested_degrees": float(before.max()),
+                "selected_corners": len(loops), "dose": dose, "max_requested_degrees": float(before.max()),
+                "initial_max_reference_error_degrees": float(reference_error.max()),
                 "detached_encoding_max_error_degrees": float(after.max()),
                 "max_allowed_degrees": MAX_DIRECTION_CHANGE_DEG, "target_source_slot": anchor_material}}
 
 
-def _drive_shape(obj, donor):
-    source = obj.data.shape_keys
-    if source is None:
-        return
-    keys = donor.data.shape_keys
-    _require(keys is not None and keys != source, "shading_donor_shape_keys_not_independent")
-    keys.animation_data_clear()
-    for block in keys.key_blocks:
-        if block == keys.reference_key:
-            continue
-        old = source.key_blocks[block.name]
-        for property_name in ("value", "mute"):
-            driver = block.driver_add(property_name).driver
-            driver.type = "AVERAGE"
-            var = driver.variables.new()
-            var.type = "SINGLE_PROP"
-            target = var.targets[0]
-            target.id_type = "KEY"
-            target.id = source
-            target.data_path = old.path_from_id(property_name)
+def _stroke_topology(mesh):
+    return _stamp(len(mesh.vertices), _column(mesh.edges, "vertices", 2, np.int32),
+                  _column(mesh.edges, "use_edge_sharp", 1, np.bool_),
+                  _column(mesh.loops, "vertex_index", 1, np.int32),
+                  _column(mesh.loops, "edge_index", 1, np.int32),
+                  _column(mesh.polygons, "loop_start", 1, np.int32),
+                  _column(mesh.polygons, "loop_total", 1, np.int32),
+                  _column(mesh.polygons, "use_smooth", 1, np.bool_),
+                  _column(mesh.polygons, "material_index", 1, np.int32))
+
+
+def is_stroke(obj):
+    return obj is not None and obj.type == "MESH" and _STROKE in obj.data
+
+
+def _record(obj):
+    serialized = obj.data.get(_STROKE)
+    _require(type(serialized) is str and 0 < len(serialized) <= MAX_CORNERS * 72 + 256,
+             "shading_editable_stroke_record_missing_or_invalid")
+    row = json.loads(serialized)
+    _require(type(row) is dict and set(row) == {"topology", "loops", "before", "after", "enabled"}
+             and type(row["enabled"]) is bool and type(row["topology"]) is str
+             and row["topology"] == _stroke_topology(obj.data), "shading_editable_stroke_topology_changed")
+    loops = row["loops"]
+    _require(type(loops) is list and 0 < len(loops) <= MAX_CORNERS
+             and all(type(index) is int and 0 <= index < len(obj.data.loops) for index in loops)
+             and loops == sorted(set(loops))
+             and all(type(row[key]) is list and len(row[key]) == len(loops)
+                     and all(type(pair) is list and len(pair) == 2
+                             and all(type(value) is int and -32768 <= value <= 32767 for value in pair)
+                             for pair in row[key]) for key in ("before", "after")),
+             "shading_editable_stroke_corner_records_invalid")
+    return row
+
+
+def stroke_info(obj):
+    """Expose the persistent editable control without relying on a modifier name."""
+    row = _record(obj)
+    return {"name": LAYER_NAME, "enabled": row["enabled"], "corners": len(row["loops"])}
+
+
+def _write_record(obj, row):
+    obj.data[_STROKE] = json.dumps(row, ensure_ascii=True, separators=(",", ":"))
+
+
+def _bounded(before, after, rows, unsigned):
+    outside = np.ones(len(before["normals"]), dtype=np.bool_)
+    outside[rows] = False
+    return (before["static_sha256"] == after["static_sha256"]
+            and after["raw"] is not None and after["base_raw"] is not None
+            and np.array_equal(before["raw"][outside], after["raw"][outside])
+            and np.array_equal(before["base_raw"][outside], after["base_raw"][outside])
+            and np.array_equal(before["normals"][outside], after["normals"][outside])
+            and np.array_equal(after["base_raw"][rows], unsigned)
+            and np.array_equal(after["raw"][rows], unsigned))
+
+
+def _apply_rows(obj, before, loops, from_rows, to_rows):
+    selection = np.asarray(loops, dtype=np.int64)
+    expected, selected = (np.asarray(value, dtype=np.int16) for value in (from_rows, to_rows))
+    _require(before["base_raw"] is not None and before["raw"] is not None
+             and np.array_equal(before["base_raw"][selection], expected)
+             and np.array_equal(before["raw"][selection], expected), "shading_editable_stroke_corner_conflict")
+    _set_rows(obj.data, loops, selected)
+    try:
+        after = snapshot(obj, allow_deform=True)
+        _require(_bounded(before, after, selection, selected), "shading_editable_stroke_outside_or_geometry_changed")
+    except BaseException:
+        _set_rows(obj.data, loops, expected)
+        _require(snapshot(obj, allow_deform=True)["state_sha256"] == before["state_sha256"],
+                 "shading_editable_stroke_rollback_unverified")
+        raise
 
 
 def _clean_data(group, donor, mesh):
@@ -273,49 +337,24 @@ def _clean_data(group, donor, mesh):
 
 
 def install(obj, plan):
-    """Add a native switch. Its internally referenced mesh carrier is never a scene object."""
+    """Write only the registered authored rows and persist the reversible stroke."""
     _object(obj, allow_layer=False)
+    _require(not is_stroke(obj), "shading_editable_stroke_already_installed")
     baseline = snapshot(obj)
     _require(plan["baseline_sha256"] == baseline["state_sha256"], "shading_bound_state_changed")
-    modifiers, groups = obj.modifiers, bpy.data.node_groups
-    modifier = group = donor = copied = None
+    loops = plan["loops"]
+    row = {"topology": _stroke_topology(obj.data), "loops": loops,
+           "before": baseline["base_raw"][loops].tolist(), "after": plan["encoded"], "enabled": True}
+    _apply_rows(obj, baseline, loops, row["before"], row["after"])
     try:
-        copied = obj.data.copy()
-        donor = bpy.data.objects.new("Human Eye private shading surface", copied)
-        for item in obj.vertex_groups:
-            donor.vertex_groups.new(name=item.name)
-        donor.hide_viewport = False
-        donor.hide_render = True
-        _drive_shape(obj, donor)
-        _set_rows(copied, plan["loops"], plan["encoded"])
-        group = groups.new(LAYER_NAME, "GeometryNodeTree")
-        group[_BINDING] = obj.name_full
-        group.interface.new_socket(name="Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-        group.interface.new_socket(name="Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
-        switch_socket = group.interface.new_socket(name=SWITCH_NAME, in_out="INPUT", socket_type="NodeSocketBool")
-        switch_socket.default_value = True
-        in_node = group.nodes.new("NodeGroupInput")
-        out = group.nodes.new("NodeGroupOutput")
-        receive = group.nodes.new("GeometryNodeObjectInfo")
-        choose = group.nodes.new("GeometryNodeSwitch")
-        choose.input_type = "GEOMETRY"
-        receive.inputs["Object"].default_value = donor
-        receive.transform_space = "ORIGINAL"
-        group.links.new(in_node.outputs["Geometry"], choose.inputs["False"])
-        group.links.new(in_node.outputs[SWITCH_NAME], choose.inputs["Switch"])
-        group.links.new(receive.outputs["Geometry"], choose.inputs["True"])
-        group.links.new(choose.outputs["Output"], out.inputs["Geometry"])
-        modifier = modifiers.new(LAYER_NAME, "NODES")
-        modifier.node_group = group
-        switch_input = getattr(modifier.properties.inputs, switch_socket.identifier)
-        switch_input.value = True
+        _write_record(obj, row)
         verify(obj, baseline, plan)
-        return modifier
     except BaseException:
-        if modifier is not None:
-            modifiers.remove(modifier)
-        _clean_data(group, donor, copied)
+        _apply_rows(obj, snapshot(obj), loops, row["after"], row["before"])
+        if is_stroke(obj):
+            del obj.data[_STROKE]
         raise
+    return SimpleNamespace(name=LAYER_NAME)
 
 
 def _layer(obj, installed):
@@ -333,9 +372,25 @@ def _layer(obj, installed):
 
 
 def toggle(obj, installed, enabled):
-    """Set the same native modifier checkbox used in the viewport and final render."""
-    modifier, group, _ = _layer(obj, installed)
+    """Apply or undo our own corner changes without reverting any other edit."""
     _require(type(enabled) is bool, "shading_toggle_type_invalid")
+    if is_stroke(obj):
+        name = installed if isinstance(installed, str) else installed.name
+        _require(name == LAYER_NAME and not any(is_layer(modifier) for modifier in obj.modifiers),
+                 "shading_editable_stroke_identity_changed")
+        _object(obj, allow_deform=True)
+        row = _record(obj)
+        current = row["after"] if row["enabled"] else row["before"]
+        wanted = row["after"] if enabled else row["before"]
+        original = snapshot(obj, allow_deform=True)
+        _apply_rows(obj, original, row["loops"], current, wanted)
+        try:
+            _write_record(obj, {**row, "enabled": enabled})
+        except BaseException:
+            _apply_rows(obj, snapshot(obj, allow_deform=True), row["loops"], wanted, current)
+            raise
+        return
+    modifier, group, _ = _layer(obj, installed)
     socket = group.interface.items_tree.get(SWITCH_NAME)
     _require(socket is not None and socket.socket_type == "NodeSocketBool", "shading_layer_switch_missing")
     switch_input = getattr(modifier.properties.inputs, socket.identifier)
@@ -345,6 +400,10 @@ def toggle(obj, installed, enabled):
 
 
 def remove(obj, installed):
+    if is_stroke(obj):
+        toggle(obj, installed, False)
+        del obj.data[_STROKE]
+        return
     modifier, group, donor = _layer(obj, installed)
     mesh = donor.data
     _require(group.users == 1 and donor.users == 1 and mesh.users == 1, "shading_overlay_shared")
@@ -364,7 +423,10 @@ def verify(obj, baseline, plan, active=True):
     outside[loops] = False
     _require(latest["raw"] is not None and np.array_equal(latest["raw"][outside], baseline["raw"][outside])
              and np.array_equal(latest["normals"][outside], baseline["normals"][outside])
-             and np.array_equal(latest["raw"][loops], np.asarray(plan["encoded"], dtype=np.int16)),
+             and np.array_equal(latest["raw"][loops], np.asarray(plan["encoded"], dtype=np.int16))
+             and (np.array_equal(latest["base_raw"], baseline["base_raw"]) if not is_stroke(obj)
+                  else np.array_equal(latest["base_raw"][outside], baseline["base_raw"][outside])
+                  and np.array_equal(latest["base_raw"][loops], np.asarray(plan["encoded"], dtype=np.int16))),
              "shading_evaluated_corner_protection_failed")
     angles = _angles(latest["normals"][loops], np.asarray(plan["target_normals"]))
     _require(np.isfinite(angles).all() and float(angles.max()) <= ENCODING_ERROR_DEG,

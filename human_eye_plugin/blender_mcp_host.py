@@ -227,7 +227,7 @@ class BlenderMCPHost:
             names += ('local_refine_eye_guide',)
         tail = ('local_refine_native',)
         if eye_shading:
-            tail += ('local_refine_shading_native', 'local_refine_shading')
+            tail += ('local_refine_shading_config', 'local_refine_shading_native', 'local_refine_shading')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
