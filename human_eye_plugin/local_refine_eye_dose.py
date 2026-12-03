@@ -22,7 +22,12 @@ def propose(spec, scope, obj, live, amount):
     native.require(scope["active"] is None and "eye_surface" in spec,
                    "local_refine_eye_surface_requires_original_live_scope")
     work = {"allowance": occlusion._Allowance(), "prefilter": True}
-    delta, estimate = reconstruct_delta(spec, scope, obj, amount)
+    if "eye_transition_guide" in spec:
+        from .local_refine_eye_guide import reconstruct_guided_delta
+
+        delta, estimate = reconstruct_guided_delta(spec, scope, obj, amount)
+    else:
+        delta, estimate = reconstruct_delta(spec, scope, obj, amount)
     if delta is None:
         return delta, estimate, work, None
     scale = scope["metres"]
@@ -74,9 +79,11 @@ def assess(spec):
     native.isolated_file(spec)
     state = bpy.app.driver_namespace.get(native.STORE, {"scope": None})
     scope, obj = native.bound_scope(state, spec)
-    native.require(spec.get("eye_damage_discrimination") is True and scope["goal"] == "reconstruct_eye"
+    armed = ("eye_transition_guide" in spec if spec["op"] == "assess_eye_transition"
+             else spec.get("eye_damage_discrimination") is True)
+    native.require(armed and scope["goal"] == "reconstruct_eye"
                    and scope["ref"] == spec["scope_ref"] and scope["active"] is None,
-                   "local_refine_eye_damage_requires_current_original_scope")
+                   "local_refine_eye_assessment_requires_current_original_scope")
     strength = spec["strength"]
     limits = spec.get("trial_limits", {"strengths": native.STRENGTH_FRACTIONS})
     native.require(strength in limits["strengths"] and strength in native.STRENGTH_FRACTIONS,

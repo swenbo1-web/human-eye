@@ -2159,7 +2159,7 @@ def dispatch(spec, host=None):
     if isinstance(spec, dict) and spec.get("op") == "regional_modeling_diagnose":
         from .regional_modeling_native import dispatch as diagnose_region
         return diagnose_region(spec)
-    if isinstance(spec, dict) and spec.get("op") == "assess_eye_damage":
+    if isinstance(spec, dict) and spec.get("op") in {"assess_eye_damage", "assess_eye_transition"}:
         from .local_refine_eye_dose import assess
         return assess(spec)
     require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",

@@ -25,6 +25,7 @@ _FIELDS = {
     "preview": {"scope_ref", "edit", "strength"},
     "plan_visible_lift": {"scope_ref", "strength"},
     "assess_eye_damage": {"scope_ref", "strength"},
+    "assess_eye_transition": {"scope_ref", "strength"},
     "review": {"preview_ref"},
     "revert": {"preview_ref"},
     "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
@@ -164,7 +165,7 @@ class LocalRefinement:
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
-                                                                "eye_damage_discrimination"}):
+                                                                "eye_damage_discrimination", "eye_transition_guide"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -378,6 +379,9 @@ class LocalRefinement:
         if (type(self.eye_damage_discrimination) is not bool or
                 self.eye_damage_discrimination and not self.eye_surface_enabled):
             raise ValueError("local_refine_eye_damage_requires_owned_reconstruction")
+        self.eye_transition_enabled = "eye_transition_guide" in settings
+        if self.eye_transition_enabled and (not self.eye_surface_enabled or self.eye_damage_discrimination):
+            raise ValueError("local_refine_eye_transition_requires_separate_owned_reconstruction")
         if self.eye_surface_enabled:
             from .local_refine_eye_surface import validate_eye_surface
 
@@ -391,7 +395,17 @@ class LocalRefinement:
                 self.spec["eye_damage_discrimination"] = True
             if visible_only:
                 self.spec["eye_surface_visible_only"] = True
-            service.host.enable_local_refine(eye_surface=True)
+            if self.eye_transition_enabled:
+                from .local_refine_eye_guide import validate_eye_guide
+
+                guide = settings["eye_transition_guide"]
+                if len(json.dumps(guide, allow_nan=False, separators=(",", ":")).encode("utf8")) > 16384:
+                    raise ValueError("local_refine_eye_transition_sparse_registration_limit")
+                validate_eye_guide(guide)
+                self.spec["eye_transition_guide"] = deepcopy(guide)
+                service.host.enable_local_refine(eye_surface=True, eye_transition=True)
+            else:
+                service.host.enable_local_refine(eye_surface=True)
         elif self.center_nose_balance:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=True, center_nose_balance=True)
         elif self.opposite_eye_change:
@@ -423,6 +437,8 @@ class LocalRefinement:
         schema["properties"]["session_id"]["const"] = self.session_id
         if not getattr(self, "eye_damage_discrimination", False):
             schema["properties"]["op"]["enum"].remove("assess_eye_damage")
+        if not getattr(self, "eye_transition_enabled", False):
+            schema["properties"]["op"]["enum"].remove("assess_eye_transition")
         if not self.ordinary_guidance:
             schema["properties"]["op"]["enum"].remove("plan_visible_lift")
         else:
@@ -692,6 +708,13 @@ class LocalRefinement:
             if getattr(self, "eye_damage_discrimination", False):
                 tool["description"] += (" Run assess_eye_damage first with the current scope_ref and authorized strength. "
                     "It is read-only and reports continuous support, known and unknown positions and estimated error.")
+            if getattr(self, "eye_transition_enabled", False):
+                tool["description"] = (
+                    "Inspect the registered sparse shape reference on the current skin. Bind reconstruct_eye from "
+                    "the current source region, then run assess_eye_transition with its scope_ref and authorized strength. "
+                    "This only measures. Explicitly preview on the reversible shape-key layer to try a continuous "
+                    "transition within the registered protection. Review the exact draft and its matched images before "
+                    "selecting, saving or reverting. Verify any saved copy by independently reopening it.")
         return tool
 
     def _action(self, op, **args):
@@ -1217,6 +1240,9 @@ class LocalRefinement:
             if intent == _EYE_SURFACE_INTENT and getattr(self, "eye_damage_discrimination", False):
                 actions.update({f"assess_{strength}": self._action("assess_eye_damage", scope_ref=scope,
                                 strength=strength) for strength in strengths if strength in permitted})
+            if intent == _EYE_SURFACE_INTENT and getattr(self, "eye_transition_enabled", False):
+                actions.update({f"assess_{strength}": self._action("assess_eye_transition", scope_ref=scope,
+                                strength=strength) for strength in strengths if strength in permitted})
             return {**value, "guided_refine": {
                         "confirmed": "current_shape_key_scope",
                         "decision": "Binding moved no points. Only send an explicitly authorized trial."},
@@ -1428,6 +1454,8 @@ class LocalRefinement:
             raise ValueError("local_refine_visible_lift_requires_ordinary_armed_session")
         if op == "assess_eye_damage" and not getattr(self, "eye_damage_discrimination", False):
             raise ValueError("local_refine_eye_damage_requires_owned_reconstruction")
+        if op == "assess_eye_transition" and not getattr(self, "eye_transition_enabled", False):
+            raise ValueError("local_refine_eye_transition_requires_owned_reconstruction")
         fields = set(args) - {"op", "session_id"}
         if op == "measure_sparse" and args.get("preview_ref") == "current":
             if fields != {"preview_ref", "measurement_detail"} or args["measurement_detail"] != "points":
