@@ -165,7 +165,7 @@ class LocalRefinement:
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
-                                                                "eye_damage_discrimination", "eye_transition_guide"}):
+                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -372,6 +372,19 @@ class LocalRefinement:
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
         self.eye_surface_enabled = "eye_surface" in settings
+        self.eye_shading = "eye_shading" in settings
+        if self.eye_shading:
+            from .local_refine_shading_config import validate
+
+            if (self.visual is None or "closeup" not in self.visual or self.reopen is None
+                    or self.review_file is not None or self.eye_surface_enabled
+                    or self.regional_permission is not None or self.center_permission is not None
+                    or self.guided_actions or self.ordinary_guidance or self.opposite_eye_ref is not None):
+                raise ValueError("local_refine_require_dedicated_owned_shading_session")
+            self.spec["eye_shading"] = validate(settings["eye_shading"])
+            self._shading_published = None
+            service.host.enable_local_refine(eye_shading=True)
+            return
         visible_only = settings.get("eye_surface_visible_only", False)
         if type(visible_only) is not bool or (visible_only and not self.eye_surface_enabled):
             raise ValueError("local_refine_eye_surface_visible_only_requires_owned_reconstruction")
@@ -435,6 +448,10 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if getattr(self, "eye_shading", False):
+            from .local_refine_shading_config import tool_schema
+
+            return tool_schema(tool)
         if not getattr(self, "eye_damage_discrimination", False):
             schema["properties"]["op"]["enum"].remove("assess_eye_damage")
         if not getattr(self, "eye_transition_enabled", False):
@@ -1341,6 +1358,8 @@ class LocalRefinement:
         valid_status = "impact_view" if args.get("view_set") == "impact" else "preview_view"
         if value["status"] != valid_status:
             return value, []
+        if getattr(self, "eye_shading", False):
+            args = {**args, "view_set": args.get("view_set", "complete")}
         rows = value["images"]
         view_set = args.get("view_set")
         if view_set is None:
@@ -1432,6 +1451,8 @@ class LocalRefinement:
                 raise ValueError("local_refine_originals_saved_draft_identity_unverified")
             self.service._check_request_budget("before_local_refine_original_delivery")
             value = {**value, "originals_delivery": deliver(self.review_originals_root, saved, originals)}
+        if getattr(self, "eye_shading", False):
+            hints = {"review": hints["review"]}
         return {**value, "images": metadata, "next_requests": hints}, blocks
 
     def _request(self, args, default_session):
@@ -1663,6 +1684,8 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if getattr(self, "eye_shading", False):
+            return self._execute_shading(args, default_session)
         if (type(args) is dict and args.get("op") == "review"
                 and args.get("profile_detail") in ("opposite_eye", "opposite_eye_change")):
             return self._review_opposite_eye(args, default_session)
@@ -1722,3 +1745,52 @@ class LocalRefinement:
             if self.ordinary_guidance:
                 self._ordinary_observation = None
             raise
+
+    def _execute_shading(self, args, default_session):
+        from .local_refine_shading_config import request
+
+        args = request(args, default_session, self.session_id)
+        service = self.service
+        if not service.config.get("enabled", True):
+            raise ValueError("local_refine_service_disabled")
+        rejected, _ = service._read_source_identity()
+        if rejected is not None:
+            raise ValueError("local_refine_source_identity_unverified")
+        spec = {**args, **self.spec}
+        if args["op"] == "verify_delivery":
+            from .local_refine_delivery import verify_delivery
+
+            deadline = self._deadline()
+            return verify_delivery({**spec, "deadline_ns": deadline},
+                                   self.reopen["blender_path"], self.reopen["blender_sha256"])
+        with service.host.transaction():
+            service._check_request_budget("before_local_refine_shading")
+            if args["op"] == "assess_shading" and "region_ref" in args:
+                capture = service.host.capture_scene()
+                binding = source_binding(capture)
+                validate_region_ref(capture, spec["region_ref"], service._check_request_budget, _binding=binding)
+                if binding["capture_state"] is None:
+                    raise ValueError("local_refine_current_capture_generation_required")
+                spec["capture_revision"] = capture["revision"]
+            if args["op"] == "commit":
+                spec["shading_published"] = self._shading_published
+            return service.host.local_refine({**spec, "deadline_ns": self._deadline()})
+
+    def record_shading_publication(self, args, default_session, result):
+        if args.get("op") != "view_preview" or args.get("session_id", default_session) != self.session_id:
+            return
+        content = result.get("content")
+        if not content or content[0].get("type") != "text":
+            return
+        public = json.loads(content[0]["text"])
+        if public.get("status") != "preview_view" or public.get("preview_ref") != args.get("preview_ref"):
+            return
+        if public.get("view_set") not in ("detail", "complete", "closeup"):
+            return
+        tag = [public["preview_ref"], public["preview_render_state_sha256"]]
+        if self._shading_published is None or self._shading_published["tag"] != tag:
+            self._shading_published = {"tag": tag, "views": []}
+        rows = public["images"]
+        if len(content) == 1 + len(rows) and all(block.get("type") == "image" for block in content[1:]):
+            self._shading_published["views"] = sorted(set(self._shading_published["views"]) |
+                                                      {row["view"] for row in rows})

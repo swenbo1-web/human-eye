@@ -26,6 +26,10 @@ _LAST_STROKE_STATES = {"1/0": "accepted_draft", "1/1": "selected_last_stroke", "
 _LAST_STROKE_CHECKS = {"last_stroke_relative_to_accepted", "accepted_key_coordinates",
                        "stroke_off_exact_accepted_draft", "other_shape_keys_unchanged",
                        "connected_resource_paths_unchanged"}
+_SHADING_HELPER = _REOPEN_WORKER.with_name("local_refine_shading_native.py")
+_SHADING_CHECKS = {"independent_blender_process", "same_registered_pose", "same_selected_shading",
+                   "only_registered_corners_changed", "shading_off_exact_baseline",
+                   "shading_restored_exact", "independent_existing_geometry_key"}
 
 
 def _require(value, message):
@@ -113,6 +117,8 @@ def _bind_saved(spec, root):
                  and row.get("weights_to_state") == _LAST_STROKE_STATES
                  and all(type(row.get(key)) is str and _SHA.fullmatch(row[key]) for key in digests),
                  "delivery_last_stroke_receipt_invalid")
+    if ("shading_delivery" in saved) != ("eye_shading" in spec):
+        raise ValueError("delivery_shading_session_mismatch")
     identity = [spec["session_id"], op, saved["preview_ref"], saved["review_ref"], "save_copy_and_reopen"]
     _require(sha256(_canonical(identity)).hexdigest() == receipt["identity"], "delivery_operation_session_mismatch")
     return path, saved, {"receipt_file": str(record), "receipt_sha256": sha256(data).hexdigest(),
@@ -139,6 +145,9 @@ def _inspect(path, saved, spec, executable, worker, folder):
     last_stroke = saved.get("last_stroke")
     if last_stroke is not None:
         requested.update(last_stroke=last_stroke, selected_geometry_sha256=saved["selected_geometry_sha256"])
+    shading = saved.get("shading_delivery")
+    if shading is not None:
+        requested["shading"] = shading
     if "measurement" in spec:
         requested.update(measurement=spec["measurement"], registration=spec["registration"])
     output = folder / "READBACK.json"
@@ -181,6 +190,8 @@ def _inspect(path, saved, spec, executable, worker, folder):
                        "restored_weight_exact_candidate"}
     if last_stroke is not None:
         expected_checks |= _LAST_STROKE_CHECKS
+    if shading is not None:
+        expected_checks = _SHADING_CHECKS
     _require(out.get("pid") == child.pid and child.pid != saved["saved_host_pid"]
              and out.get("object") == saved["object"] and out.get("layer") == saved["layer"]
              and out.get("path") == str(path) and type(out.get("checks")) is dict
@@ -236,6 +247,8 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
         bind = {"schema": _SCHEMA, "receipt": receipt, "file_content_sha256": saved["saved_sha256"],
                 "blender_sha256": blender_sha256, "worker_sha256": worker_hash,
                 "registration": {key: spec["registration"][key] for key in ("frame", "units_m", "object_name")}}
+        if "shading_delivery" in saved:
+            bind["shading_helper_sha256"] = _file_pin(_SHADING_HELPER, _MAX_RECORD_BYTES)["sha256"]
         measurement_issue = None
         if "measurement" in spec:
             from . import local_refine_measure
@@ -265,6 +278,9 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
                     outcome.update(status="verification_failed", reason="delivery_changed_during_verification")
                 _require(_file_pin(worker, _MAX_RECORD_BYTES)["sha256"] == worker_hash,
                          "delivery_worker_source_changed")
+                if "shading_helper_sha256" in bind:
+                    _require(_file_pin(_SHADING_HELPER, _MAX_RECORD_BYTES)["sha256"] == bind["shading_helper_sha256"],
+                             "delivery_shading_helper_source_changed")
                 if "measurement" in spec:
                     _require(_file_pin(module, _MAX_RECORD_BYTES)["sha256"] == measure_hash,
                              "delivery_measurement_source_changed")

@@ -190,12 +190,13 @@ def _attributes(mesh):
     return layers
 
 
-def context(source, subject, geometry_sha):
+def context(source, subject, geometry_sha, *, verified_shading=False):
     meshes, rows = [], []
     for obj in sorted(source.objects, key=lambda o: o.name_full):
         if obj.hide_render or obj.type in NO_GEOMETRY:
             continue
-        if (len(meshes) >= 16 or obj.type != "MESH" or obj.library or obj.modifiers
+        if (len(meshes) >= 16 or obj.type != "MESH" or obj.library
+                or (obj.modifiers and not (verified_shading and obj == subject))
                 or obj.data.library or (obj != subject and obj.data.shape_keys)):
             raise ValueError("local_refine_visual_render_source_unqualified")
         mesh = obj.data
@@ -480,7 +481,7 @@ def _file_pin(path):
     return {"bytes": path.stat().st_size, "sha256": digest}
 
 
-def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles, deadline_ns):
+def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles, deadline_ns, *, native_identity=None):
     """Render from an actual current copy without scheduling a live graph render."""
     began = perf_counter_ns()
     original, full = Path(bpy.data.filepath).resolve(strict=True), folder / "render_snapshot.blend"
@@ -492,7 +493,8 @@ def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles
     pinned = _file_pin(full)
     snapshot_ns = perf_counter_ns() - began
     facts, worker = _independent_render(config, full, pinned, obj.name, geometry_sha, appearance,
-                                        folder, roles, deadline_ns, snapshot_ns=snapshot_ns)
+                                        folder, roles, deadline_ns, snapshot_ns=snapshot_ns,
+                                        native_identity=native_identity)
     return facts["frames"], worker
 
 
@@ -672,12 +674,21 @@ def _worker(request_path):
         if bpy.ops.object.mode_set(mode="OBJECT") != {"FINISHED"}:
             raise ValueError("local_refine_visual_archive_mode_not_available")
     bpy.context.view_layer.update()
-    mesh = native.mesh_read(obj)
-    geometry = mesh.geometry()
-    meshes, appearance, _ = context(source, obj, geometry)
+    identity = job["native_identity"]
+    shading = isinstance(identity, dict) and set(identity) == {"local_shading"}
+    if shading:
+        layer = importlib.import_module(package.__name__ + ".local_refine_shading_native")
+        actual = layer.signature(obj)
+        if actual != identity["local_shading"]:
+            raise ValueError("local_refine_visual_independent_shading_state_mismatch")
+        geometry = actual["state_sha256"]
+    else:
+        mesh = native.mesh_read(obj)
+        geometry = mesh.geometry()
+    meshes, appearance, _ = context(source, obj, geometry, verified_shading=shading)
     wanted = job["expected_geometry_sha256"]
     if ((wanted is not None and geometry != wanted) or appearance != job["appearance_sha256"]
-            or (job["native_identity"] is not None and archive_identity(source, mesh) != job["native_identity"])):
+            or (identity is not None and not shading and archive_identity(source, mesh) != identity)):
         raise ValueError("local_refine_visual_independent_state_not_verified")
 
     def guard():
@@ -685,24 +696,26 @@ def _worker(request_path):
             raise ValueError("local_refine_visual_background_deadline")
 
     frames = _render(config, source, meshes, folder, roles, guard)
-    regional_marks = "target_angle" in roles and "regional_sampling" in config
-    if "closeup" in roles or regional_marks:
+    regional_marks = not shading and "target_angle" in roles and "regional_sampling" in config
+    closeup_marks = not shading and "closeup" in roles
+    if closeup_marks or regional_marks:
         sparse = importlib.import_module(package.__name__ + ".local_refine_sparse")
-    if "closeup" in roles:
+    if closeup_marks:
         _mark_closeup(source, obj, mesh, meshes, config, frames["closeup"], sparse, guard)
     if regional_marks:
         frame = frames["target_angle"]
         camera = frame["camera"]
         frame["regional_marker_sampling"] = _mark_source_samples(
             source, obj, mesh, meshes, config["regional_sampling"], camera, camera, sparse, guard)
-    if "portrait" in roles:
+    if "portrait" in roles and not shading:
         impact = importlib.import_module(package.__name__ + ".local_refine_impact")
         sidecar = impact.snapshot(mesh, meshes, obj, folder)
         if sidecar["status"] == "available":
             sidecar["pin"] = _file_pin(Path(sidecar["path"]))
         frames["portrait"]["impact_geometry"] = sidecar
     bpy.context.view_layer.update()
-    if (native.mesh_read(obj).geometry() != geometry or context(source, obj, geometry)[1] != appearance
+    current = layer.signature(obj) == actual if shading else native.mesh_read(obj).geometry() == geometry
+    if (not current or context(source, obj, geometry, verified_shading=shading)[1] != appearance
             or _file_pin(original) != job["snapshot"]):
         raise ValueError("local_refine_visual_independent_state_changed")
     _json_write(folder / "RENDER_RESULT.json",

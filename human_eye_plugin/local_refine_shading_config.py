@@ -1,0 +1,113 @@
+"""Trusted skin-shading registration and its ordinary public operations."""
+from copy import deepcopy
+from math import isfinite
+import re
+
+
+FIELDS = {
+    "assess_shading": set(),
+    "preview_shading": {"assessment_ref", "reference_id"},
+    "view_preview": {"preview_ref"},
+    "review": {"preview_ref"},
+    "revert": {"preview_ref"},
+    "commit": {"preview_ref", "review_ref", "operation_id", "delivery"},
+    "verify_delivery": {"operation_id"},
+}
+VIEWS = ("detail", "portrait", "complete", "closeup")
+TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+SHA = re.compile(r"[a-f0-9]{64}\Z")
+
+
+def vector(value):
+    return (type(value) is list and len(value) == 3
+            and all(type(v) in (int, float) and isfinite(v) for v in value))
+
+
+def indices(values, size):
+    return (type(values) is list and 0 < len(values) <= size
+            and all(type(v) is int and 0 <= v < 1_000_000 for v in values)
+            and len(set(values)) == len(values))
+
+
+def validate(settings):
+    if (type(settings) is not dict or set(settings) != {"patches"}
+            or type(settings["patches"]) is not list or not 1 <= len(settings["patches"]) <= 4):
+        raise ValueError("local_refine_shading_registered_patches_required")
+    source_ids = set()
+    keys = {"triangle", "polygon", "corners", "anchor_loops", "barycentric", "material_slot",
+            "geometry_axis", "geometry_halfspan_mm", "reference", "permission"}
+    for patch in settings["patches"]:
+        if (type(patch) is not dict or set(patch) != keys
+                or any(type(patch[key]) is not int or patch[key] < 0 for key in ("triangle", "polygon", "material_slot"))
+                or patch["triangle"] in source_ids
+                or any(not indices(patch[key], 3) or len(patch[key]) != 3 for key in ("corners", "anchor_loops"))
+                or not vector(patch["barycentric"]) or min(patch["barycentric"]) < 0
+                or abs(sum(patch["barycentric"]) - 1.) > 1e-5 or not vector(patch["geometry_axis"])
+                or type(patch["geometry_halfspan_mm"]) not in (int, float)
+                or not .5 <= patch["geometry_halfspan_mm"] <= 5.):
+            raise ValueError("local_refine_shading_native_patch_invalid")
+        source_ids.add(patch["triangle"])
+        reference, permission = patch["reference"], patch["permission"]
+        if reference is not None:
+            if (type(reference) is not dict or set(reference) != {"id", "source_sha256", "kind", "directions"}
+                    or type(reference["id"]) is not str or not TOKEN.fullmatch(reference["id"])
+                    or type(reference["source_sha256"]) is not str or not SHA.fullmatch(reference["source_sha256"])
+                    or reference["kind"] not in ("historical_same_skin", "approved_same_pose")
+                    or type(reference["directions"]) is not list or len(reference["directions"]) > 32
+                    or not all(type(row) is dict and set(row) == {"loop", "normal"}
+                               and type(row["loop"]) is int and 0 <= row["loop"] < 1_000_000
+                               and vector(row["normal"]) and .98 <= sum(v*v for v in row["normal"]) <= 1.02
+                               for row in reference["directions"])
+                    or len({row["loop"] for row in reference["directions"]}) != len(reference["directions"])):
+                raise ValueError("local_refine_shading_reference_invalid")
+        if permission is not None:
+            if (type(permission) is not dict or set(permission) != {"id", "loops"}
+                    or type(permission["id"]) is not str or not TOKEN.fullmatch(permission["id"])
+                    or not indices(permission["loops"], 32)):
+                raise ValueError("local_refine_shading_permission_invalid")
+            if reference is not None and not {row["loop"] for row in reference["directions"]} <= set(permission["loops"]):
+                raise ValueError("local_refine_shading_reference_scope_mismatch")
+    return deepcopy(settings)
+
+
+def tool_schema(tool):
+    properties = tool["inputSchema"]["properties"]
+    keys = {field for names in FIELDS.values() for field in names} | {"op", "session_id", "view_set", "region_ref"}
+    for key in set(properties) - keys:
+        del properties[key]
+    properties["op"]["enum"] = list(FIELDS)
+    properties["view_set"] = {"enum": list(VIEWS)}
+    properties["assessment_ref"] = {"type": "string", "description": "Use the current assess_shading receipt."}
+    properties["reference_id"] = {"type": "string", "description": "Use the reference explicitly approved for this skin."}
+    tool["description"] = (
+        "Inspect or preview a skin shading adjustment in this editable Blender copy. Call assess_shading to locate "
+        "the already registered patch if you have no active region. Use the returned scene_observe request to obtain "
+        "the current full region_ref, then assess_shading to distinguish remaining geometry depth, material and "
+        "visibility limits, and a supported difference in surface shading direction. An assessment never edits. "
+        "Only if this task permits a shading preview, follow the returned preview_shading request. It preserves "
+        "eye shape. View the exact draft, review, and select commit or revert. Protected or occluded skin stays fixed."
+    )
+    return tool
+
+
+def request(args, default_session, session):
+    if type(args) is not dict or type(args.get("op")) is not str or args["op"] not in FIELDS:
+        raise ValueError("local_refine_choose_registered_shading_operation")
+    if args.get("session_id", default_session) != session:
+        raise ValueError("local_refine_session_is_not_editable")
+    op = args["op"]
+    names = set(args) - {"op", "session_id"}
+    optional = {"view_preview": {"view_set"}, "assess_shading": {"region_ref"}}.get(op, set())
+    if not FIELDS[op] <= names or names - FIELDS[op] - optional:
+        raise ValueError("local_refine_operation_arguments_invalid")
+    for key in names - {"region_ref", "view_set"}:
+        if type(args[key]) is not str or not args[key].strip() or len(args[key].encode("utf8")) > 256:
+            raise ValueError("local_refine_shading_argument_invalid")
+    if op == "assess_shading" and "region_ref" in args and type(args["region_ref"]) is not dict:
+        raise ValueError("local_refine_current_region_reference_required")
+    if op == "view_preview" and args.get("view_set", "complete") not in VIEWS:
+        raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
+    if ("operation_id" in args and not TOKEN.fullmatch(args["operation_id"])
+            or op == "commit" and args["delivery"] != "save_copy_and_reopen"):
+        raise ValueError("local_refine_commit_requires_operation_identity_and_delivery")
+    return {**args, **({"view_set": args.get("view_set", "complete")} if op == "view_preview" else {})}

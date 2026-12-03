@@ -3092,6 +3092,9 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                             if getattr(editor, 'ordinary_guidance', False):
                                 editor.record_visible_lift_publication(
                                     params.get('arguments', {}), server.default_session_id, response.get('result', {}))
+                            if getattr(editor, 'eye_shading', False):
+                                editor.record_shading_publication(
+                                    params.get('arguments', {}), server.default_session_id, response.get('result', {}))
             except Exception as exc:
                 # Handler/encoder/trace failures belong to this request. A
                 # completed write must never get a second response or dispatch.

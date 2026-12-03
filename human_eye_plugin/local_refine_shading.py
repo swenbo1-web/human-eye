@@ -1,0 +1,373 @@
+"""Transactional, pose-bound review and selective shading in the ordinary Blender host."""
+import json
+import os
+from pathlib import Path
+from time import perf_counter_ns
+from uuid import uuid4
+
+import bpy
+from mathutils import Vector
+import numpy as np
+
+from . import local_refine_native as native
+from . import local_refine_occlusion as occlusion
+from . import local_refine_shading_native as layer
+from . import local_refine_visual as visual
+
+
+def _action(spec, op, **args):
+    return {"op": op, "session_id": spec["session_id"], **args}
+
+
+def _keep(reason, **facts):
+    return {"status": "kept", "reason": reason, "writes": 0, "geometry_repaired": False, **facts}
+
+
+def _lights(scene):
+    return native.fingerprint([(
+        obj.name_full, obj.hide_render, obj.hide_get(), [list(row) for row in obj.matrix_world],
+        obj.data.type, obj.data.energy, tuple(obj.data.color), obj.data.use_nodes)
+        for obj in sorted(scene.objects, key=lambda obj: obj.name_full) if obj.type == "LIGHT"])
+
+
+def _snapshot_context(obj, reading=None):
+    state = layer.signature(obj) if reading is None else reading
+    scene = bpy.context.scene
+    _, appearance, _ = visual.context(scene, obj, state["state_sha256"], verified_shading=True)
+    return state, appearance, _lights(scene)
+
+
+def _frame(spec):
+    scene = bpy.context.scene
+    proof = spec["registration"]
+    native.require([scene.frame_current, scene.frame_subframe] == proof["frame"]
+                   and scene.unit_settings.scale_length == proof["units_m"],
+                   "local_refine_shading_registered_pose_or_units_changed")
+
+
+def _first(scene, graph, point, outward, reach):
+    return scene.ray_cast(graph, Vector(point + outward * reach), Vector(-outward), distance=reach * 2)
+
+
+def _anchor_views(spec, obj, anchor, polygon):
+    scene, graph = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
+    reach = float(spec["registration"]["visibility_ray"]["max_distance_world"])
+    epsilon = native.POSITION_TOLERANCE_M / spec["registration"]["units_m"]
+    findings = {}
+    for view in ("front", "target_angle"):
+        direction = native.unit(spec["visual"]["views"][view]["back"])
+        hit, position, normal, first_polygon, owner, _ = _first(scene, graph, anchor, direction, reach)
+        valid = bool(hit and owner.original == obj and first_polygon == polygon
+                     and np.linalg.norm(np.asarray(position) - anchor) <= epsilon
+                     and np.asarray(normal) @ direction >= .2)
+        findings[view] = {"first_layer": "same_registered_skin" if valid else "unknown",
+                          "first_native_polygon": int(first_polygon) if hit else None,
+                          "first_object": owner.name if hit else None}
+    native.guard_deadline(spec)
+    return findings
+
+
+def _depth(spec, obj, patch, anchor):
+    """Measure the explicit two endpoints and center without extrapolating the skin between rays."""
+    direction = native.unit(spec["visual"]["views"]["front"]["back"])
+    tangent = native.unit(patch["geometry_axis"])
+    if abs(tangent @ direction) > 1e-4:
+        return {"status": "unknown", "reason": "section_axis_unverified", "target_depth_mm": None}
+    scene, graph = bpy.context.scene, bpy.context.evaluated_depsgraph_get()
+    scale = spec["registration"]["units_m"] * 1000
+    half = patch["geometry_halfspan_mm"]
+    reach = float(spec["registration"]["visibility_ray"]["max_distance_world"])
+    coordinates = []
+    for step in (-half, 0., half):
+        hit, point, normal, polygon, owner, _ = _first(scene, graph, anchor + tangent * (step / scale),
+                                                       direction, reach)
+        if (not hit or owner.original != obj or not 0 <= polygon < len(obj.data.polygons)
+                or obj.data.polygons[polygon].material_index != patch["material_slot"]
+                or np.asarray(normal) @ direction < .2
+                or (step == 0. and polygon != patch["polygon"])):
+            return {"status": "unknown", "reason": "section_sample_first_skin_unverified", "target_depth_mm": None}
+        coordinates.append({"lateral_mm": step, "outward_mm": float((np.asarray(point) - anchor) @ direction * scale),
+                            "source_polygon": int(polygon)})
+    sag = .5 * (coordinates[0]["outward_mm"] + coordinates[2]["outward_mm"]) - coordinates[1]["outward_mm"]
+    return {"status": "measured", "center_recess_mm": sag, "samples": coordinates, "target_depth_mm": None,
+            "basis": "center relative to the endpoint chord, three real skin samples, continuous interval unverified"}
+
+
+def _bounded_surface(spec, obj, data, loops, anchor):
+    row_mask = np.isin(data["triangle_loops"], loops).any(axis=1)
+    rows = np.flatnonzero(row_mask).tolist()
+    snapshot = native.capture_contact()
+    item = snapshot.get("meshes", {}).get(("object", obj.name_full))
+    if item is None or not (np.array_equal(item["points"], data["points"])
+                            and np.array_equal(item["triangles"], data["triangles"])
+                            and np.array_equal(item["loops"], data["triangle_loops"])):
+        return {"status": "unknown", "reason": "shading_surface_source_mismatch"}
+    ray = spec["registration"]["visibility_ray"]
+    units_m = spec["registration"]["units_m"]
+    findings = {}
+    for view in ("front", "target_angle"):
+        outward = native.unit(spec["visual"]["views"][view]["back"])
+        reach = float(ray["max_distance_world"])
+        findings[view] = occlusion.check(snapshot, ("object", obj.name_full),
+            np.zeros(len(data["points"]), dtype=bool), origin=(anchor + outward * reach).tolist(),
+            direction=-outward, reach=reach * 2., tolerance=native.POSITION_TOLERANCE_M / units_m,
+            metres=units_m, guard=lambda: native.guard_deadline(spec), prefilter=True, surface_rows=rows)
+    status = "clear" if all(value["status"] == "clear" for value in findings.values()) else "unknown"
+    return {"status": status, "source_triangle_rows": rows, "views": findings}
+
+
+def _verify_registration(spec, host, patch, obj, data):
+    region = spec["region_ref"]
+    capture = native.ref_target(region, host, spec["capture_revision"])
+    face = patch["triangle"]
+    matrix = np.asarray(obj.matrix_world, dtype=np.float64)
+    points = data["points"] @ matrix[:3, :3].T + matrix[:3, 3]
+    native.require(capture["name"] == obj.name and obj.visible_get() and face < len(data["triangles"])
+                   and data["triangles"][face].tolist() == patch["corners"]
+                   and data["triangle_loops"][face].tolist() == patch["anchor_loops"]
+                   and int(data["polygon_map"][face]) == patch["polygon"]
+                   and data["corner_material"][patch["anchor_loops"]].tolist() == [patch["material_slot"]] * 3
+                   and np.array_equal(data["triangles"], np.asarray(capture["faces"]))
+                   and tuple(np.shape(capture["vertices"])) == points.shape
+                   and np.max(np.abs(points * spec["registration"]["units_m"] - capture["vertices"]))
+                   <= native.POSITION_TOLERANCE_M, "local_refine_shading_registration_or_native_mapping_unverified")
+    return np.asarray(patch["barycentric"], dtype=float) @ points[patch["corners"]]
+
+
+def _assess(spec, host, store, original):
+    native.require(store.get("active") is None, "local_refine_shading_existing_draft_review_or_revert_first")
+    store.pop("assessment", None)
+    _frame(spec)
+    native.require(native.file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
+    if "region_ref" not in spec:
+        selection = []
+        subject = spec["registration"]["object_name"]
+        for patch in spec["eye_shading"]["patches"]:
+            observe = {"session_id": spec["session_id"], "response_detail": "full", "include_image": False,
+                       "query": {"mode": "source_region", "region": {"object": {"name": subject},
+                                 "source_triangle_indices": [patch["triangle"]]},
+                                 "reference": {"name": subject}, "requested_facts": ["surface_proximity"]}}
+            selection.append({"tool": "human_eye_scene_observe", "arguments": observe,
+                              "role": "shading_patch" if patch["permission"] else "protected_observation"})
+        return _keep("registered_material_surface_observation_required", next_observations=selection)
+    selected = spec["region_ref"]["source_triangle_indices"]
+    patch = next((row for row in spec["eye_shading"]["patches"] if selected == [row["triangle"]]), None)
+    if patch is None:
+        return _keep("choose_one_registered_skin_patch")
+    obj = bpy.context.scene.objects.get(spec["registration"]["object_name"])
+    native.require(obj is not None and not obj.modifiers, "local_refine_shading_unqualified_current_skin")
+    baseline = layer.snapshot(obj)
+    anchor = _verify_registration(spec, host, patch, obj, baseline)
+    visible = _anchor_views(spec, obj, anchor, patch["polygon"])
+    common = {"source_triangle": patch["triangle"], "source_polygon": patch["polygon"],
+              "pose_frame": spec["registration"]["frame"], "read_only": True, "writes": 0,
+              "anchor_visibility": visible, "geometry_repaired": False, "material_slot": patch["material_slot"],
+              "authorized_shading_corners": len(patch["permission"]["loops"]) if patch["permission"] else 0}
+    if not all(row["first_layer"] == "same_registered_skin" for row in visible.values()):
+        return _keep("registered_skin_covered_or_unverified", **common,
+                     shape={"status": "unknown", "target_depth_mm": None}, shading={"status": "unknown"})
+    shape = _depth(spec, obj, patch, anchor)
+    ref, permission = patch["reference"], patch["permission"]
+    directions = {} if ref is None else {row["loop"]: row["normal"] for row in ref["directions"]}
+    if not directions or max(directions) >= len(baseline["normals"]):
+        return _keep("same_skin_appearance_reference_missing", **common, shape=shape, shading={"status": "unknown"})
+    current = baseline["normals"][list(directions)]
+    assigned = np.asarray(list(directions.values()))
+    assigned /= np.linalg.norm(assigned, axis=1)[:, None]
+    angles = np.degrees(np.arctan2(np.linalg.norm(np.cross(current, assigned), axis=1),
+                                   np.einsum("ij,ij->i", current, assigned)))
+    shading = {"status": "normal_difference_measured", "registered_directions": len(angles),
+               "reference_kind": ref["kind"], "reference_id": ref["id"], "reference_source_sha256": ref["source_sha256"],
+               "angular_error_median_deg": float(np.median(angles)), "angular_error_max_deg": float(angles.max()),
+               "lighting_cause": "unknown_from_current_shape_and_direction_alone"}
+    if permission is None:
+        return _keep("protection_allows_observation_only", **common, shape=shape, shading=shading)
+    if angles.max() <= .1:
+        return _keep("registered_shading_already_matches_reference", **common, shape=shape, shading=shading)
+    protection = spec["registration"]["hard_regions"]
+    hard = sorted(set().union(*protection.values()))
+    try:
+        planned = layer.plan(obj, patch["triangle"], directions, spec["registration"]["transition_vertices"], hard,
+                             [patch["material_slot"]], allowed_loops=permission["loops"], baseline=baseline)
+    except ValueError as error:
+        return _keep(str(error), **common, shape=shape, shading=shading)
+    coverage = _bounded_surface(spec, obj, baseline, planned["loops"], anchor)
+    if coverage["status"] != "clear":
+        return _keep("authorized_surface_not_visible_in_both_registered_views", **common, shape=shape,
+                     shading=shading, surface_visibility=coverage)
+    identity = _snapshot_context(obj)
+    assessment = native.token("shading-assessment")
+    store["assessment"] = {"ref": assessment, "patch": patch, "plan": planned, "baseline": baseline, "context": identity,
+                           "obj": obj.name, "obj_uid": str(obj.session_uid), "anchor": anchor, "shape": shape}
+    return {"status": "assessed", **common, "shape": shape, "shading": shading, "assessment_ref": assessment,
+            "base_sha256": identity[0]["state_sha256"],
+            "surface_visibility": coverage, "safe_to_preview": True,
+            "next_requests": {"try_shading": _action(spec, "preview_shading", assessment_ref=assessment,
+                                                     reference_id=ref["id"])}}
+
+
+def _capture_views(spec, obj, checked, directory, roles):
+    identity, appearance, _ = checked
+    directory.mkdir()
+    return visual._owned_snapshot(visual.validate(spec["visual"]), bpy.context.scene, obj, identity["state_sha256"],
+                                  appearance, directory, roles, spec["deadline_ns"],
+                                  native_identity={"local_shading": identity})
+
+
+def _current(spec, obj, checked, receipt, active):
+    _frame(spec)
+    native.require(receipt == _snapshot_context(obj) and str(obj.session_uid) == checked["obj_uid"],
+                   "local_refine_shading_scene_or_draft_changed_reobserve_or_revert")
+    baseline = layer.snapshot(obj)
+    coverage = _bounded_surface(spec, obj, baseline, checked["plan"]["loops"], checked["anchor"])
+    native.require(coverage["status"] == "clear", "local_refine_shading_current_surface_visibility_unverified")
+    if active:
+        proof = layer.verify(obj, checked["baseline"], checked["plan"], active=True)
+        native.require(proof["status"] == "pass", "local_refine_shading_active_protection_unverified")
+    return coverage
+
+
+def _preview(spec, store, original, root):
+    checked = store.get("assessment")
+    native.require(checked is not None and checked["ref"] == spec["assessment_ref"]
+                   and checked["patch"]["reference"]["id"] == spec["reference_id"] and store.get("active") is None,
+                   "local_refine_shading_assessment_expired_or_unauthorized")
+    obj = bpy.context.scene.objects.get(checked["obj"])
+    native.require(obj is not None, "local_refine_shading_subject_unavailable")
+    _current(spec, obj, checked, checked["context"], False)
+    native.require(native.file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
+    directory = visual._visual_root(root)
+    roles = ("front", "target_angle", "portrait", "closeup")
+    before, worker = _capture_views(spec, obj, checked["context"], directory / "before", roles)
+    native.guard_deadline(spec)
+    modifier = layer.install(obj, checked["plan"])
+    try:
+        identity = _snapshot_context(obj)
+        coverage = _current(spec, obj, checked, identity, True)
+        proof = layer.verify(obj, checked["baseline"], checked["plan"], active=True)
+        native.guard_deadline(spec)
+    except BaseException:
+        layer.remove(obj, modifier)
+        native.require(_snapshot_context(obj) == checked["context"], "local_refine_shading_rollback_unverified")
+        raise
+    ref = native.token("shading-preview")
+    store["active"] = {"ref": ref, "source": checked, "modifier": modifier.name, "identity": identity, "root": directory,
+                       "review": None, "before": before, "before_worker": worker, "photos": {}}
+    return {"status": "previewed", "preview_ref": ref, "layer": modifier.name, "shape": checked["shape"],
+            "geometry_repaired": False, "checks": proof, "surface_visibility": coverage,
+            "next_requests": {"look": _action(spec, "view_preview", preview_ref=ref, view_set="complete"),
+                              "look_close": _action(spec, "view_preview", preview_ref=ref, view_set="closeup"),
+                              "revert": _action(spec, "revert", preview_ref=ref)}}
+
+
+def _look(spec, obj, draft):
+    config = spec["visual"]
+    roles = visual.VIEW_SETS[spec["view_set"]]
+    initial = not draft["photos"]
+    needed = tuple(role for role in roles if role not in draft["photos"])
+    worker = None
+    if needed:
+        frames, worker = _capture_views(spec, obj, draft["identity"], draft["root"] / uuid4().hex, needed)
+        draft["photos"].update(frames)
+    images = []
+    for role in roles:
+        for state, frames, identity in (("before", draft["before"], draft["source"]["context"]),
+                                         ("preview", draft["photos"], draft["identity"])):
+            image = frames[role]
+            native.require(all(image[key] == value for key, value in visual.image_pin(Path(image["path"])).items()),
+                           "local_refine_shading_original_pixels_changed")
+            images.append({**image, "view": role, "state": state, "role": f"{role}_{state}", "preview_ref": draft["ref"],
+                           "evaluated_geometry_sha256": identity[0]["state_sha256"]})
+    return {"status": "preview_view", "preview_ref": draft["ref"], "scope_ref": draft["source"]["ref"],
+            "view_set": spec["view_set"], "initial_view": initial, "images": images,
+            "base_geometry_sha256": draft["source"]["context"][0]["state_sha256"],
+            "evaluated_geometry_sha256": draft["identity"][0]["state_sha256"], "geometry_repaired": False,
+            "shape_unchanged_by_shading": True, "shape": draft["source"]["shape"],
+            "preview_render_state_sha256": native.fingerprint(draft["identity"]),
+            "side_guide": config.get("sides", {}), "render_process": worker}
+
+
+def _commit(spec, store, obj, draft, root, original, path, receipt):
+    native.require(draft["review"] is not None and spec["review_ref"] == draft["review"],
+                   "local_refine_shading_review_for_exact_preview_required")
+    shown = spec.get("shading_published")
+    native.require(type(shown) is dict and shown["tag"] == [draft["ref"], native.fingerprint(draft["identity"])]
+                   and {"target_angle", "closeup"} <= set(shown["views"]),
+                   "local_refine_shading_reviewed_oblique_and_closeup_not_delivered")
+    native.require(native.file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
+    stage = root / ("." + uuid4().hex + ".blend")
+    stage_receipt = stage.with_suffix(".json")
+    identity = native.result_identity(spec)
+    try:
+        native.guard_deadline(spec)
+        native.save_staged_blend(stage, original)
+        selected = draft["identity"][0]
+        baseline = draft["source"]["context"][0]
+        result = {"status": "saved", "preview_ref": draft["ref"], "review_ref": draft["review"],
+                  "operation_id": spec["operation_id"], "layer": draft["modifier"], "object": obj.name,
+                  "saved_host_pid": os.getpid(), "path": str(path), "saved_sha256": native.file_hash(stage),
+                  "bytes": stage.stat().st_size, "reopen": "verification_pending",
+                  "base_geometry_sha256": baseline["state_sha256"], "evaluated_geometry_sha256": selected["state_sha256"],
+                  "shape_key_coordinate_sha256": selected["shape_key_sha256"], "native_setter_reapplied_on_commit": False,
+                  "shading_delivery": {"baseline": baseline, "selected": selected,
+                                       "loops": list(draft["source"]["plan"]["loops"])},
+                  "next_requests": {"verify_saved": _action(spec, "verify_delivery", operation_id=spec["operation_id"])}}
+        with stage_receipt.open("x", encoding="utf-8") as stream:
+            json.dump({"identity": identity, "result": result}, stream, allow_nan=False, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        native.guard_deadline(spec)
+        os.link(stage, path)
+        try:
+            os.link(stage_receipt, receipt)
+        except OSError:
+            if path.samefile(stage):
+                path.unlink()
+            raise
+        store["commits"][spec["operation_id"]] = (identity, result)
+        store.update(active=None, assessment=None)
+        return result
+    finally:
+        stage.unlink(missing_ok=True)
+        stage_receipt.unlink(missing_ok=True)
+
+
+def dispatch(spec, host):
+    native.guard_deadline(spec)
+    original, root = native.isolated_file(spec)
+    storage = bpy.app.driver_namespace.setdefault("human_eye_shading_transaction_v1", {})
+    store = storage.setdefault(spec["session_id"], {"commits": {}})
+    op = spec["op"]
+    if op == "assess_shading":
+        return _assess(spec, host, store, original)
+    if op == "preview_shading":
+        return _preview(spec, store, original, root)
+    if op == "commit":
+        path, receipt, returned = native.prior_commit(store, spec, root)
+        if returned is not None:
+            return returned
+    draft = store.get("active")
+    native.require(draft is not None and spec.get("preview_ref") == draft["ref"], "local_refine_shading_preview_expired")
+    checked = draft["source"]
+    obj = bpy.context.scene.objects.get(checked["obj"])
+    native.require(obj is not None and str(obj.session_uid) == checked["obj_uid"],
+                   "local_refine_shading_subject_unavailable")
+    if op == "revert":
+        layer.remove(obj, obj.modifiers[draft["modifier"]])
+        restored = _snapshot_context(obj) == checked["context"]
+        store["active"] = None
+        if not restored:
+            store["assessment"] = None
+        return {"status": "reverted", "preview_ref": draft["ref"], "exact_baseline_restored": restored,
+                "external_reobserve_required": not restored, "geometry_repaired": False}
+    coverage = _current(spec, obj, checked, draft["identity"], True)
+    if op == "view_preview":
+        return _look(spec, obj, draft)
+    if op == "review":
+        draft["review"] = native.token("shading-review")
+        proof = layer.verify(obj, checked["baseline"], checked["plan"], active=True)
+        return {"status": "reviewed", "preview_ref": draft["ref"], "review_ref": draft["review"], "checks": proof,
+                "shape": checked["shape"], "geometry_repaired": False, "surface_visibility": coverage}
+    if op == "commit":
+        return _commit(spec, store, obj, draft, root, original, path, receipt)
+    raise ValueError("local_refine_shading_operation_invalid")

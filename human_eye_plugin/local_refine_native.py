@@ -2156,6 +2156,9 @@ def _lift_draft_identity(op, result, scope):
 
 def dispatch(spec, host=None):
     """Handle a finite request from the fixed, armed normal BlenderMCP host."""
+    if isinstance(spec, dict) and "eye_shading" in spec:
+        from .local_refine_shading import dispatch as shade
+        return shade(spec, host)
     if isinstance(spec, dict) and spec.get("op") == "regional_modeling_diagnose":
         from .regional_modeling_native import dispatch as diagnose_region
         return diagnose_region(spec)

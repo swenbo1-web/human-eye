@@ -275,7 +275,7 @@ def _target_envelope_blockers(boxes, subject, target_rows, work, guard):
 
 
 def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, metres, guard,
-          allowance=None, prefilter=False, _collect=False, _registered_row=None):
+          allowance=None, prefilter=False, _collect=False, _registered_row=None, surface_rows=None):
     """Prove first-layer coverage on all triangles incident to moved vertices at one endpoint.
 
     The plane through the registered origin is translated parallel to itself for
@@ -322,6 +322,12 @@ def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, me
     if getattr(changed, "dtype", None) != np.dtype(np.bool_) or changed.shape != (len(mesh["points"]),):
         return result("unknown", "occlusion_native_moved_support_identity_unverified")
     targets = changed[mesh["triangles"]].any(axis=1)
+    if surface_rows is not None:
+        if (np.any(changed) or not surface_rows or any(type(row) is not int or not 0 <= row < len(targets)
+                                                       for row in surface_rows)):
+            return result("unknown", "occlusion_registered_surface_rows_unverified")
+        targets[surface_rows] = True
+        coverage["scope"] = "whole_closed_projection_of_registered_surface_triangles"
     if _registered_row is not None:
         if type(_registered_row) is not int or not 0 <= _registered_row < len(targets):
             return result("unknown", "occlusion_registered_face_identity_unverified")

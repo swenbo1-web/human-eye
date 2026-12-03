@@ -58,6 +58,71 @@ def _fingerprint(value):
     return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode("utf8")).hexdigest()
 
 
+def _read_shading(req, target, source):
+    spec = spec_from_file_location("local_refine_shading_delivery", Path(__file__).with_name("local_refine_shading_native.py"))
+    layer = module_from_spec(spec)
+    spec.loader.exec_module(layer)
+    modifier = target.modifiers.get(req["layer"])
+    if modifier is None or not layer.is_layer(modifier):
+        raise ValueError("independent_shading_control_missing")
+    expected = req["shading"]
+    checked = np.asarray(expected["loops"], dtype=np.int64)
+
+    def endpoint(enabled):
+        layer.toggle(target, modifier, enabled)
+        return layer.signature(target), layer.snapshot(target)
+
+    def bounded(before, after):
+        if before["static_sha256"] != after["static_sha256"]:
+            return False
+        outside = np.ones(len(before["normals"]), dtype=bool)
+        outside[checked] = False
+        return (np.array_equal(before["raw"][outside], after["raw"][outside])
+                and np.array_equal(before["normals"][outside], after["normals"][outside]))
+
+    initial, on = layer.signature(target), layer.snapshot(target)
+    off, restored, cross = None, None, None
+    geometry_check = True
+    keys = target.data.shape_keys
+    key = keys.key_blocks.get("Human Eye · Local Lift") if keys else None
+    try:
+        off, before = endpoint(False)
+        enabled, after = endpoint(True)
+        if key is not None:
+            weight = key.value
+            if weight != 1 or key.mute:
+                raise ValueError("independent_shading_geometry_key_pose_mismatch")
+            try:
+                key.value = 0.
+                target.data.update()
+                bpy.context.view_layer.update()
+                key_off_shading_off, key_off_before = endpoint(False)
+                key_off_shading_on, key_off_after = endpoint(True)
+                geometry_check = (not np.array_equal(on["points"], key_off_after["points"])
+                                  and np.array_equal(key_off_before["points"], key_off_after["points"])
+                                  and bounded(key_off_before, key_off_after))
+                cross = {"geometry_off_shading_on": key_off_shading_on, "geometry_off_shading_off": key_off_shading_off}
+            finally:
+                key.value = weight
+                target.data.update()
+                bpy.context.view_layer.update()
+    finally:
+        restored, _ = endpoint(True)
+    scene = bpy.context.scene
+    checks = {"independent_blender_process": os.getpid() != req["saved_host_pid"],
+              "same_registered_pose": [scene.frame_current, scene.frame_subframe] == req["frame"]
+                  and scene.unit_settings.scale_length == req["units_m"],
+              "same_selected_shading": initial == enabled == expected["selected"],
+              "only_registered_corners_changed": bounded(before, on) and bounded(before, after),
+              "shading_off_exact_baseline": off == expected["baseline"],
+              "shading_restored_exact": restored == initial,
+              "independent_existing_geometry_key": geometry_check}
+    return {"pid": os.getpid(), "blender": bpy.app.version_string, "path": str(source), "object": target.name,
+            "layer": req["layer"], "checks": checks,
+            "shading": {"baseline": off, "selected": initial, "restored": restored, "cross_toggle": cross,
+                        "geometry_key_available": key is not None, "authorized_loops": expected["loops"]}}
+
+
 def _measure(req, obj, geometry_sha):
     product_source = Path(__file__).with_name("local_refine_measure.py")
     loader = spec_from_file_location("local_refine_measure_delivery", product_source)
@@ -152,6 +217,12 @@ def run(job, output):
     target = scene.objects.get(req["object"])
     if target is None or target.type != "MESH":
         raise ValueError("delivery_worker_named_mesh_missing")
+    if "shading" in req:
+        facts = _read_shading(req, target, source)
+        facts["wall_ns"] = perf_counter_ns() - started
+        with output.open("x", encoding="utf-8") as handle:
+            json.dump(facts, handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return
     if target.mode != "OBJECT" or target.library or target.data.library or target.modifiers:
         raise ValueError("delivery_worker_named_editable_mesh_unavailable")
     bpy.context.view_layer.update()
