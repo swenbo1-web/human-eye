@@ -2788,9 +2788,11 @@ class LiveSpatialMCPServer:
         if name == 'human_eye_regional_modeling':
             if self.spatial_task_only or getattr(self.service, 'regional_modeling_reader', None) is None:
                 raise ValueError('regional_modeling_not_enabled')
-            if type(arguments) is not dict or arguments.keys() != {'session_id', 'case_id'}:
+            if (type(arguments) is not dict or not {'session_id', 'case_id'} <= arguments.keys()
+                    or arguments.keys() - {'session_id', 'case_id', 'response_detail'}):
                 raise ValueError('regional_modeling_requires_session_and_case')
-            return _tool_result(self.service.regional_modeling(arguments['session_id'], arguments['case_id']))
+            return _tool_result(self.service.regional_modeling(
+                arguments['session_id'], arguments['case_id'], arguments.get('response_detail', 'brief')))
         if name == 'human_eye_local_refine':
             if self.spatial_task_only or editor is None:
                 raise ValueError('local_refine_not_enabled')

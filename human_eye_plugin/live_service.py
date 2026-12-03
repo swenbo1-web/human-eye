@@ -369,12 +369,12 @@ class LiveSpatialService:
         return self.local_refinement.execute(arguments, default_session_id)
 
     @_request('regional_modeling')
-    def regional_modeling(self, session_id, case_id):
+    def regional_modeling(self, session_id, case_id, response_detail="brief"):
         if self.regional_modeling_reader is None:
             raise ValueError('regional_modeling_not_enabled')
         if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
             raise ValueError('regional_modeling_loaded_configuration_or_identity_changed')
-        return self.regional_modeling_reader.diagnose(session_id, case_id)
+        return self.regional_modeling_reader.diagnose(session_id, case_id, response_detail)
 
     def _read_source_identity(self):
         generation = (self._identity['source_sha256'], id(self.host), self.production_mode)

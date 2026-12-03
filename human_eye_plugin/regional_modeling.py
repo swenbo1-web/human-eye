@@ -50,14 +50,17 @@ class RegionalModeling:
         return {"name": TOOL_NAME,
                 "description": ("Read a configured broad modeling region in the current Blender scene. "
                                 "Returns localized candidates, evidence for the source layer, and what remains "
-                                "uncertain before any geometry edit."),
+                                "uncertain before any geometry edit. Use response_detail=full for every ranked witness."),
                 "inputSchema": {"type": "object", "required": ["session_id", "case_id"], "additionalProperties": False,
                                 "properties": {"session_id": {"const": self.session_id},
-                                               "case_id": {"enum": list(self.cases)}}}}
+                                               "case_id": {"enum": list(self.cases)},
+                                               "response_detail": {"enum": ["brief", "full"], "default": "brief"}}}}
 
-    def diagnose(self, session_id, case_id):
+    def diagnose(self, session_id, case_id, response_detail):
         if session_id != self.session_id or type(case_id) is not str or case_id not in self.cases:
             raise ValueError("regional_modeling_case_or_session_not_authorized")
+        if response_detail not in ("brief", "full"):
+            raise ValueError("regional_modeling_unknown_response_detail")
         service = self.service
         if not service.config.get("enabled", True):
             raise ValueError("regional_modeling_live_service_disabled")
@@ -69,4 +72,27 @@ class RegionalModeling:
                     "deadline_ns": perf_counter_ns() + int(seconds * 1e9), **self.source}
             result = service.host.local_refine(spec)
             service._check_request_budget("before_regional_modeling_result")
-            return result
+            return result if response_detail == "full" else self._brief(result, self.cases[case_id]["kind"])
+
+    @staticmethod
+    def _brief(value, kind):
+        result = dict(value)
+        if kind == "sock":
+            rows = result["geometric_boundary_candidates"]
+            result["geometric_boundary_candidates"] = [
+                {key: column for key, column in row.items()
+                 if key not in {"native_incident_triangles", "exact_position_cluster_rows"}}
+                for row in rows[:6]
+            ]
+            result["omitted_boundary_candidates"] = len(rows[6:])
+            result.pop("split_edge_samples", None)
+        elif kind == "fold":
+            result["both_knees"] = {
+                side: {**knee, "candidates": knee["candidates"][:3], "omitted_candidates": len(knee["candidates"][3:])}
+                for side, knee in result["both_knees"].items()
+            }
+        elif kind == "face":
+            result["omitted_candidates"] = len(result["candidates"][4:])
+            result["candidates"] = result["candidates"][:4]
+            result.pop("angle_exclusion_examples", None)
+        return result
