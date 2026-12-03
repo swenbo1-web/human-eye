@@ -39,12 +39,13 @@ def validate_frame_token(frame):
 def validate_query(query):
     fields = {'mode', 'frame', 'pixel'}
     intent = query.get('view_intent')
-    with_intent = set(query) == fields | {'view_intent'} and intent in ('alternate_oblique', 'local_native_context')
+    with_intent = set(query) == fields | {'view_intent'} and intent in (
+        'alternate_oblique', 'alternate_oblique_native', 'local_native_context')
     if set(query) != fields and not with_intent:
         raise ValueError('registered_frame_pick requires the issued original frame token')
     frame = validate_frame_token(query['frame'])
     if with_intent and not frame['image_ref'].startswith('native-appearance-image:'):
-        reason = ('native_point_oblique_requires_registered_native_frame' if intent == 'alternate_oblique'
+        reason = ('native_point_oblique_requires_registered_native_frame' if intent != 'local_native_context'
                   else 'local_native_context_requires_registered_native_frame')
         raise ValueError(reason)
     pixel = query['pixel']

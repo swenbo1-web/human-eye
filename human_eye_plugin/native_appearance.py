@@ -215,7 +215,7 @@ def _store(host):
 
 
 @contextmanager
-def _render_file(host, deadline_ns):
+def _render_file(host, deadline_ns, before_render=None):
     scene = host.scene
     settings = scene.render
     filepath = settings.filepath
@@ -226,6 +226,8 @@ def _render_file(host, deadline_ns):
             settings.filepath = temporary
             checkpoint(deadline_ns)
             started = time.perf_counter_ns()
+            if before_render is not None:
+                before_render()
             result = host.bpy.ops.render.render(write_still=True, scene=scene.name)
             elapsed = time.perf_counter_ns() - started
         finally:
@@ -487,6 +489,310 @@ def _tree(capture, visible):
     return BVHTree.FromPolygons(vertices, faces, all_triangles=True), (offsets, owners)
 
 
+
+def _v_dot(left, right):
+    return math.fsum(a * b for a, b in zip(left, right))
+
+
+def _v_cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _valid_three(row):
+    return (type(row) is list and len(row) == 3
+            and all(type(value) in (int, float) and math.isfinite(value) for value in row))
+
+
+def _axes_angle(camera_axes, prior_axis):
+    require(type(camera_axes) is list and len(camera_axes) == 3 and
+            all(_valid_three(row) for row in camera_axes), 'native_oblique_invalid_camera_axes')
+    for i, row in enumerate(camera_axes):
+        for j, other in enumerate(camera_axes):
+            require(abs(_v_dot(row, other) - float(i == j)) <= 2e-6, 'native_oblique_invalid_camera_axes')
+    require(_v_dot(_v_cross(*camera_axes[:2]), camera_axes[2]) > 1 - 2e-6,
+            'native_oblique_invalid_camera_axes')
+    cosine = _v_dot(camera_axes[2], prior_axis) / math.sqrt(
+        _v_dot(camera_axes[2], camera_axes[2]) * _v_dot(prior_axis, prior_axis))
+    angle = math.degrees(math.acos(min(1., max(-1., cosine))))
+    require(25 <= angle <= 75, 'native_oblique_angle_out_of_scope')
+    return angle
+
+
+def _ray_at(tree, mapping, pose, rc):
+    # Real native images use pixel edges [0, width] x [0, height].
+    # Orthographic rays can also be cast at a continuous projected address.
+    from mathutils import Matrix, Vector
+    w, h = pose['size_px']
+    view = Matrix(pose['view_matrix'])
+    inverse = (Matrix(pose['projection_matrix']) @ view).inverted()
+    x, y = 2 * (rc[1] + .5) / w - 1, 1 - 2 * (rc[0] + .5) / h
+    start = (inverse @ Vector((x, y, -1., 1.))).to_3d()
+    end = (inverse @ Vector((x, y, 1., 1.))).to_3d()
+    direction = end - start
+    point, _, idx, _ = tree.ray_cast(start, direction.normalized(), direction.length)
+    if point is None:
+        return None, 'background_pixel'
+    offsets, owners = mapping
+    segment = bisect_right(offsets, idx) - 1
+    depth = -(view @ Vector((*point, 1.))).z
+    require(0 < depth and pose['clip_start_m'] - 1e-6 <= depth <= pose['clip_end_m'] + 1e-6,
+            'native_appearance_invalid_ray_depth')
+    tolerance = max(1e-7, max(abs(v) for v in point) * 2**-22)
+    if any(other[2] != idx for other in tree.find_nearest_range(point, tolerance)):
+        return None, 'ambiguous_opaque_surface'
+    return dict(object_index=owners[segment], source_triangle_index=idx-offsets[segment],
+                depth_m=depth, point_world_m=list(point)), None
+
+
+def _same_camera_point(hit, target, ownership):
+    if hit is None or (hit['object_index'], hit['source_triangle_index']) != ownership:
+        return False
+    tolerance = max(1., hit['depth_m'], *(abs(v) for v in target)) * 2**-20
+    return math.dist(hit['point_world_m'], target) <= tolerance
+
+
+def _project_native(pose, point):
+    view, projection = pose['view_matrix'], pose['projection_matrix']
+    camera = [_v_dot(row, [*point, 1.]) for row in view[:3]]
+    x, y = [_v_dot(row, [*camera, 1.]) for row in projection[:2]]
+    w, h = pose['size_px']
+    return [(1 - y) * h / 2 - .5, (1 + x) * w / 2 - .5], -camera[2]
+
+
+def _visible_vertices(capture, visible_host_ids):
+    visible = set(visible_host_ids)
+    return [point for mesh in capture['meshes'] if mesh['object_id'] in visible for point in mesh['vertices']]
+
+
+def _camera_depth_parameters(points, point, axis, clip_start, scale, ortho_scale):
+    # Aim along the proved direction and fit depth to the entire displayed
+    # geometry, including any foreground outside the local photo window.
+    target_offset = _v_dot(axis, point)
+    offsets = [_v_dot(axis, value) - target_offset for value in points]
+    require(offsets and all(math.isfinite(value) for value in offsets),
+            'native_oblique_complete_depth_unproved')
+    margin = max(.02, clip_start, ortho_scale * scale, max(abs(value) for value in offsets) * 2**-17)
+    distance = max(2 * margin, max(offsets) + clip_start + margin)
+    far = distance - min(offsets) + margin
+    require(0 < clip_start < far and math.isfinite(far), 'native_oblique_complete_depth_unproved')
+    eye = [(value + axis[k] * distance) / scale for k, value in enumerate(point)]
+    return eye, far / scale
+
+
+def _complete_depth(pose, points):
+    axis = pose['view_matrix'][2][:3]
+    translation = pose['view_matrix'][2][3]
+    depths = [-(_v_dot(axis, point) + translation) for point in points]
+    near, far = pose['clip_start_m'], pose['clip_end_m']
+    require(depths and all(math.isfinite(value) for value in depths)
+            and min(depths) > near + max(1e-7, abs(near)*2**-20)
+            and max(depths) < far - max(1e-7, abs(far)*2**-20),
+            'native_oblique_complete_depth_unproved')
+    return dict(nearest_world_depth_m=min(depths), farthest_world_depth_m=max(depths),
+                visible_vertices_checked=len(depths))
+
+
+@contextmanager
+def _temporary_camera(host, original):
+    # Operate on a private copy of camera data, and leave both original RNA
+    # and any camera parent, driver or shared datablock untouched.
+    cameras, objects = host.bpy.data.cameras, host.bpy.data.objects
+    camera_data = original.data.copy()
+    camera = None
+    try:
+        require(camera_data.animation_data is None, 'native_oblique_camera_unsupported')
+        camera = objects.new('Human Eye native oblique', camera_data)
+        host.scene.collection.objects.link(camera)
+        host.scene.camera = camera
+        yield camera
+    finally:
+        host.scene.camera = original
+        try:
+            if camera is not None:
+                objects.remove(camera, do_unlink=True)
+        finally:
+            cameras.remove(camera_data, do_unlink=True)
+
+
+def _center_native_pixel(camera, pose, point, scale):
+    coord, _ = _project_native(pose, point)
+    w, h = pose['size_px']
+    row, col = h // 2, w // 2
+    # Move the point less than one pixel from the view center to an actual
+    # pixel center, retaining the whole local frame and untouched resolution.
+    require(abs(coord[0] - row) < 1 and abs(coord[1] - col) < 1, 'native_oblique_aim_unproved')
+    data = camera.data
+    span = data.ortho_scale * scale
+    p = pose['projection_matrix']
+    denom_x, denom_y = p[0][0] * span, p[1][1] * span
+    require(denom_x > 0 and denom_y > 0, 'native_oblique_aim_unproved')
+    data.shift_x -= (2 * (col - coord[1]) / w) / denom_x
+    data.shift_y -= (2 * (coord[0] - row) / h) / denom_y
+    return row, col
+
+
+def _native_side_proof(pose, points, tree, mapping, point, center, ownership, prior_axis):
+    extent = _complete_depth(pose, points)
+    coord, depth = _project_native(pose, point)
+    w, h = pose['size_px']
+    require(0 <= center[0] < h and 0 <= center[1] < w
+            and all(abs(actual - chosen) < .1 for actual, chosen in zip(coord, center)),
+            'native_oblique_aim_unproved')
+    axes = [row[:3] for row in pose['view_matrix'][:3]]
+    angle = _axes_angle(axes, prior_axis)
+    continuous, _ = _ray_at(tree, mapping, pose, coord)
+    discrete, _ = _ray_at(tree, mapping, pose, center)
+    require(_same_camera_point(continuous, point, ownership) and discrete is not None
+            and (discrete['object_index'], discrete['source_triangle_index']) == ownership,
+            'native_oblique_same_front_surface_unproved')
+    require(abs(continuous['depth_m'] - depth) <= max(1., abs(depth)) * 2**-20,
+            'native_oblique_same_front_surface_unproved')
+    return dict(pixel=dict(row=center[0], column=center[1], width=w, height=h),
+                continuous_pixel_rc=coord, point_world_m=point, object_index=ownership[0],
+                source_triangle_index=ownership[1], angle_degrees=angle,
+                continuous_camera_depth_m=continuous['depth_m'],
+                pixel_camera_depth_m=discrete['depth_m']), extent
+
+
+def _reproduction(host, camera, size):
+    scene, render = host.scene, host.scene.render
+    graph = host._depsgraph()
+    evaluated = camera.evaluated_get(graph)
+    view = scene.view_settings
+    record = {
+        'camera': {'matrix_world': [list(row) for row in evaluated.matrix_world],
+                   'dof_enabled': evaluated.data.dof.use_dof, **{key: getattr(evaluated.data, key) for key in
+                       ('type', 'ortho_scale', 'clip_start', 'clip_end', 'shift_x', 'shift_y',
+                        'sensor_fit', 'sensor_width', 'sensor_height', 'lens')}},
+        'render': {**{key: getattr(render, key) for key in
+                      ('engine', 'resolution_x', 'resolution_y', 'resolution_percentage',
+                       'pixel_aspect_x', 'pixel_aspect_y', 'film_transparent', 'use_border', 'use_crop_to_border')},
+                   **{key: getattr(render.image_settings, key) for key in ('file_format','color_mode','color_depth')}},
+        'color_management': {'display_device': scene.display_settings.display_device,
+                             **{key: getattr(view, key) for key in
+                                ('view_transform', 'look', 'exposure', 'gamma', 'use_curve_mapping')},
+                             'sequencer_color_space': getattr(scene.sequencer_colorspace_settings, 'name', None)},
+        'scene': {'frame_number': scene.frame_current, 'frame_subframe': scene.frame_subframe,
+                  'unit_scale_m': host._scale(), 'output_window_rc': [0, 0, size[1], size[0]]},
+    }
+    # Reproduction carries public RNA values only. No paths, object names or
+    # material parameters are injected into the fixed renderer request.
+    digest(record)
+    return record
+
+
+def render_oblique(host, native_frame_id, pixel, camera_axes, source, deadline_ns):
+    host._main_thread()
+    with host._lock:
+        checkpoint(deadline_ns)
+        card = _frame_card(host, native_frame_id)
+        capture = _capture(host)
+        before = _header(host, capture, deadline_ns)
+        parent = card['binding']
+        require(before == card.get('parent_binding', parent), 'native_appearance_current_source_mismatch')
+        prior_pose = parent['camera']
+        _checked_pixel(prior_pose, pixel)
+        prior_axis = prior_pose['view_matrix'][2][:3]
+        _axes_angle(camera_axes, prior_axis)
+        require(type(source) is dict and set(source) == {'object_index','source_triangle_index','point_world_m'}
+                and type(source['object_index']) is int and type(source['source_triangle_index']) is int
+                and _valid_three(source['point_world_m']), 'native_oblique_invalid_source')
+        point = source['point_world_m']
+        ownership = source['object_index'], source['source_triangle_index']
+
+        if card['tree'] is None:
+            card['tree'], card['offsets'] = _tree(capture, set(before['visible_host_ids']))
+        tree, mapping = card['tree'], card['offsets']
+        original, _ = _ray_at(tree, mapping, prior_pose, (pixel['row'], pixel['column']))
+        require(_same_camera_point(original, point, ownership), 'native_oblique_prior_front_surface_unproved')
+
+        scene = host.scene
+        original_camera = scene.camera
+        filepath = scene.render.filepath
+        scale = host._scale()
+        root_pose = before['camera']
+        root_camera = original_camera.evaluated_get(host._depsgraph())
+        span = root_camera.data.ortho_scale / 3.
+        require(math.isfinite(span) and span > 0., 'native_oblique_camera_unsupported')
+        points = _visible_vertices(capture, before['visible_host_ids'])
+        eye, far = _camera_depth_parameters(points, point, camera_axes[2],
+                                             root_pose['clip_start_m'], scale, span)
+        pre = _reproduction(host, original_camera, root_pose['size_px'])
+        elapsed, attempts, failure = 0, 0, None
+
+        def count_render():
+            nonlocal attempts
+            attempts += 1
+
+        try:
+            checkpoint(deadline_ns)
+            from mathutils import Matrix
+            with _temporary_camera(host, original_camera) as camera:
+                matrix = [[camera_axes[j][i] for j in range(3)] + [eye[i]] for i in range(3)]
+                camera.matrix_world = Matrix([*matrix, [0., 0., 0., 1.]])
+                data = camera.data
+                data.ortho_scale, data.shift_x, data.shift_y = span, 0., 0.
+                data.clip_start, data.clip_end = root_pose['clip_start_m'] / scale, far
+                host.view_layer.update()
+                w, h = root_pose['size_px']
+                aim = _camera_pose(host, host._depsgraph(), camera, w, h)
+                center = _center_native_pixel(camera, aim, point, scale)
+                host.view_layer.update()
+                active = _header(host, _capture(host), deadline_ns)
+                require(scene.camera == camera and camera.data == data
+                        and _stable_after_render(before, {**active, 'camera': root_pose}),
+                        'native_oblique_source_changed')
+                actual_pose = active['camera']
+                proof, complete_depth = _native_side_proof(actual_pose, points, tree, mapping,
+                                                           point, center, ownership, prior_axis)
+                reproduction = _reproduction(host, camera, actual_pose['size_px'])
+                reproduction['complete_depth'] = complete_depth
+                # No appearance cache: unchanged geometry does not establish
+                # unchanged texture, lighting or shading.
+                checkpoint(deadline_ns)
+                with _render_file(host, deadline_ns, count_render) as (temporary, result, elapsed):
+                    require('FINISHED' in result, 'native_appearance_render_failed')
+                    rendered = _header(host, _capture(host), deadline_ns)
+                    require(scene.camera == camera and camera.data == data
+                            and _stable_after_render(active, rendered)
+                            and _reproduction(host, camera, actual_pose['size_px']) ==
+                                {k: v for k, v in reproduction.items() if k != 'complete_depth'},
+                            'native_oblique_source_changed')
+                    png = _read_png(temporary, actual_pose['size_px'], active.get('color_mode', 'RGB'))
+                checkpoint(deadline_ns)
+        except Exception as exc:
+            known = ('native_oblique_camera_unsupported', 'native_oblique_aim_unproved',
+                     'native_oblique_complete_depth_unproved', 'native_oblique_same_front_surface_unproved',
+                     'native_oblique_angle_out_of_scope', 'native_oblique_source_changed',
+                     'native_appearance_deadline', 'native_appearance_render_failed',
+                     'native_appearance_original_png_unavailable', 'native_appearance_rgba_opaque_png_required',
+                     'native_appearance_opacity_unproved', 'native_appearance_image_pipeline_unsupported')
+            failure = str(exc) if type(exc) is ValueError and str(exc) in known else 'native_oblique_render_failed'
+        # Recheck the untouched original camera, clipping, output, displayed
+        # source and original system rendering settings, even after timeout.
+        host.view_layer.update()
+        after = _header(host, _capture(host), None)
+        require(scene.camera == original_camera and scene.render.filepath == filepath
+                and _stable_after_render(before, after)
+                and _reproduction(host, original_camera, root_pose['size_px']) == pre,
+                'native_oblique_restore_mismatch')
+        if time.perf_counter_ns() >= deadline_ns:
+            failure = failure or 'native_appearance_deadline'
+        parent_after = {**after, 'camera': parent['camera']}
+        card['binding'] = parent_after
+        if 'parent_binding' in card:
+            card['parent_binding'] = after
+        receipt = dict(parent_native_frame_id=native_frame_id, parent_binding=parent_after,
+                       render_attempts=attempts)
+        if failure is not None:
+            return dict(receipt, oblique_error=failure, capture_state_before=before['capture_state'],
+                        render_elapsed_ns=elapsed, render_restored=True)
+        return dict(_issue(host, {**after, 'camera': actual_pose}, before, png, elapsed,
+                           parent_id=native_frame_id, parent_binding=after),
+                    **receipt, reproduction=reproduction, same_surface=proof)
+
+
 def pick(host, native_frame_id, pixel, deadline_ns):
     host._main_thread()
     with host._lock:
@@ -497,38 +803,13 @@ def pick(host, native_frame_id, pixel, deadline_ns):
         binding = card['binding']
         require(header == card.get('parent_binding', binding), 'native_appearance_current_source_mismatch')
         pose = binding['camera']
-        w, h = _checked_pixel(pose, pixel)
-        from mathutils import Matrix, Vector
+        _checked_pixel(pose, pixel)
         before = time.perf_counter_ns()
         built = card['tree'] is None
         if built:
             card['tree'], card['offsets'] = _tree(capture, set(header['visible_host_ids']))
         checkpoint(deadline_ns)
-        view = Matrix(pose['view_matrix'])
-        inverse = (Matrix(pose['projection_matrix']) @ view).inverted()
-        x,y = 2 * (pixel['column'] + .5)/w - 1, 1 - 2 * (pixel['row'] + .5)/h
-        start = (inverse @ Vector((x,y,-1,1))).to_3d()
-        end = (inverse @ Vector((x,y,1,1))).to_3d()
-        direction = end - start
-        point, _, idx, _ = card['tree'].ray_cast(start, direction.normalized(), direction.length)
-        hit = None
-        reason = 'background_pixel'
-        if point is not None:
-            offsets, owners = card['offsets']
-            segment = bisect_right(offsets, idx) - 1
-            depth = -(view @ Vector((*point, 1.0))).z
-            require(0 < depth and pose['clip_start_m'] - 1e-6 <= depth <= pose['clip_end_m'] + 1e-6,
-                    'native_appearance_invalid_ray_depth')
-            # The BVH chooses one row at coincident depths. Refuse to
-            # attribute a unique source when another triangle meets the same
-            # point within the single-precision ray's spatial resolution.
-            tolerance = max(1e-7, max(abs(v) for v in point) * 2**-22)
-            sources = card['tree'].find_nearest_range(point, tolerance)
-            if any(other[2] != idx for other in sources):
-                reason = 'ambiguous_opaque_surface'
-            else:
-                hit = dict(object_index=owners[segment], source_triangle_index=idx-offsets[segment],
-                           depth_m=depth, point_world_m=list(point))
+        hit, reason = _ray_at(card['tree'], card['offsets'], pose, (pixel['row'], pixel['column']))
         checkpoint(deadline_ns)
         return dict(native_frame_id=native_frame_id, binding=binding, hit=hit,
             reason=reason if hit is None else None, bvh_builds=int(built),

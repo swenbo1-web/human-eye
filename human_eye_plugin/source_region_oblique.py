@@ -280,10 +280,11 @@ def observe_oblique(prepared, prior_frame, prior_anchor, directory, *, construct
                             prior_anchor=prior_anchor)
 
 
-def observe_native_point_oblique(prepared, prior_frame, prior_pick, directory, *, construction_callback, check_budget):
+def observe_native_point_oblique(prepared, prior_frame, prior_pick, directory, *, construction_callback, check_budget,
+                                 proposal_only=False):
     """Trace just the delivered native pixel, using its own camera convention."""
     return _observe_oblique(prepared, prior_frame, directory, construction_callback, check_budget,
-                            prior_pick=prior_pick)
+                            prior_pick=prior_pick, proposal_only=proposal_only)
 
 
 def _native_anchor(scene, prepared, prior_pick):
@@ -306,7 +307,7 @@ def _native_anchor(scene, prepared, prior_pick):
 
 
 def _observe_oblique(prepared, prior_frame, directory, construction_callback, check_budget,
-                     *, prior_anchor=None, prior_pick=None):
+                     *, prior_anchor=None, prior_pick=None, proposal_only=False):
     result = observe_region(prepared, directory, include_image=False, check_budget=check_budget)
     work, stages = result['work'], result['stages']
     work.update(oblique_candidates_tested=0, oblique_primary_strictly_blocked=0,
@@ -414,6 +415,15 @@ def _observe_oblique(prepared, prior_frame, directory, construction_callback, ch
         return finish()
 
     cameras, angle, rows = chosen
+    if proposal_only:
+        # The stock renderer sets its own optical footprint and depth range.
+        # Carry forward the bounded directional witness without constructing a
+        # geometric image or treating its synthetic pixels as Blender pixels.
+        result['_native_oblique_proposal'] = {
+            'camera_axes': [axis[:3] for axis in cameras['views'][0]['view_matrix'][:3]],
+            'sample': primary,
+        }
+        return finish()
     alternate = _alternate(prepared, cameras)
     image_scope = alternate.binding['image_scope']
     alternate.images = _region_image_store(alternate, directory, image_scope)
@@ -442,3 +452,47 @@ def _observe_oblique(prepared, prior_frame, directory, construction_callback, ch
                     image_kind='original_geometric_raster',
                     scope='same_continuous_points_and_nearest_pixel_front_layer_samples')
     return finish()
+
+
+def verify_native_oblique_witness(prepared, proposal, parent, native, receipt, check_budget, work):
+    """Independently verify the actual stock projection against the full display."""
+    from .registered_frame_pick import NativeAppearanceFrame
+
+    if not isinstance(parent, NativeAppearanceFrame) or not isinstance(receipt, dict):
+        return None
+    view = np.asarray(native['view_matrix'], dtype=np.float64)
+    projection = np.asarray(native['projection_matrix'], dtype=np.float64)
+    if (native['projection'] != 'orthographic' or native['size_px'] != list(parent.size)
+            or not np.isfinite(view).all() or not np.isfinite(projection).all()
+            or view.shape != (4, 4) or projection.shape != (4, 4)
+            or not np.array_equal(view[3], [0, 0, 0, 1])
+            or not np.array_equal(projection[3], [0, 0, 0, 1])
+            or not np.allclose(view[:3, :3], proposal['camera_axes'], rtol=0, atol=2e-6)
+            or not 0 < native['clip_start_m'] < native['clip_end_m']):
+        return None
+    angle = _angle(_axis(parent.native_binding['camera']), _axis(native))
+    if not _MIN_ANGLE <= angle <= _MAX_ANGLE:
+        return None
+    scene = _ProjectedScene(prepared, work, check_budget)
+    scene.set_view(native, native=True)
+    # Do not let the camera create an apparent opening by clipping a foreground.
+    depths = scene.triangles[:, :, 2]
+    if not (float(depths.min()) > scene.near and float(depths.max()) < scene.far):
+        return None
+    match = _match(scene, prepared, proposal['sample'], parent.size, primary=True)
+    if (match is None or receipt.get('pixel') != match['new_pixel']
+            or receipt.get('object_index') != prepared.object_index
+            or receipt.get('source_triangle_index') != match['source_triangle_index']):
+        return None
+    for actual, expected in (
+        (receipt.get('continuous_pixel_rc'), [match['new_projected_pixel'][axis] for axis in ('row', 'column')]),
+        (receipt.get('point_world_m'), match['point_world_m']),
+        (receipt.get('angle_degrees'), angle),
+        (receipt.get('continuous_camera_depth_m'), match['continuous_camera_depth_m']),
+        (receipt.get('pixel_camera_depth_m'), match['new_pixel_camera_depth_m']),
+    ):
+        values = np.asarray(actual, dtype=np.float64)
+        if (values.shape != np.shape(expected) or not np.isfinite(values).all()
+                or not np.allclose(values, expected, rtol=2e-6, atol=2e-6)):
+            return None
+    return angle, match

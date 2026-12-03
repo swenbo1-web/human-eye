@@ -369,6 +369,132 @@ class RegisteredFramePickTests(unittest.TestCase):
         self.assertEqual(len(rays), 2)
 
 
+    def test_native_oblique_reuses_geometry_proof_and_renders_a_current_registered_photo(self):
+        capture = panel_capture()
+        self.host.data = capture
+        set_display(capture)
+        size = [81, 61]
+        parent_pose = dict(projection='orthographic', size_px=size, clip_start_m=0.1, clip_end_m=12.,
+            view_matrix=[[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, -4], [0, 0, 0, 1]],
+            projection_matrix=np.diag([.5, .5, 1, 1]).tolist())
+        parent_id = 'a' * 32
+        header = dict(capture_state=copy.deepcopy(capture['capture_state']), camera=parent_pose,
+            source_revision=capture['revision'], host_identity=capture['host_identity'],
+            display_sha256=capture['display_snapshot']['sha256'],
+            visible_host_ids=[capture['meshes'][0]['object_id']], opacity='opaque_only')
+        frames = {parent_id: header}
+        photos, requests, hit_by_frame = {}, [], {}
+
+        def image(frame_id, color):
+            stream = BytesIO()
+            Image.new('RGB', tuple(size), color).save(stream, format='PNG')
+            raw = photos[frame_id] = stream.getvalue()
+            return dict(image_base64=base64.b64encode(raw).decode(), image_sha256=hashlib.sha256(raw).hexdigest())
+
+        def render_initial(_):
+            return dict(image(parent_id, 'gray'), binding=header, native_frame_id=parent_id,
+                render_restored=True, capture_state_before=header['capture_state'], render_elapsed_ns=1)
+
+        def render_side(frame_id, pixel, axes, source, deadline):
+            self.assertEqual(frame_id, parent_id)
+            self.assertEqual(pixel, parent_query['pixel'])
+            self.assertGreater(deadline, 0)
+            self.assertEqual((source['object_index'], source['source_triangle_index']), (0, 0))
+            np.testing.assert_allclose(source['point_world_m'], material_point, rtol=0, atol=1e-12)
+            requests.append(source)
+            capture['capture_state']['revision'] += 1
+            restored = {**header, 'capture_state': copy.deepcopy(capture['capture_state'])}
+            receipt = dict(parent_native_frame_id=parent_id, parent_binding=restored,
+                capture_state_before=frames[parent_id]['capture_state'],
+                render_restored=True, render_elapsed_ns=10, render_attempts=1)
+            frames[parent_id] = restored
+            if len(requests) == 4:
+                return dict(receipt, oblique_error='native_oblique_unknown_test', render_attempts=0)
+            child_id = str(len(requests)) * 32
+            camera = np.eye(4)
+            camera[:3, :3] = axes
+            camera[:3, 3] = -camera[:3, :3] @ material_point - [0, 0, 4]
+            pose = {**parent_pose, 'view_matrix': camera.tolist(),
+                    'projection_matrix': np.diag([1.5, 1.5, 1, 1]).tolist()}
+            if len(requests) == 3:
+                # The point has depth four, but this plane also exposes closer
+                # displayed triangles. An altered near clip invalidates proof.
+                pose['clip_start_m'] = 3.99
+            frames[child_id] = {**restored, 'camera': pose}
+            hit_by_frame[child_id] = hit_by_frame[parent_id]
+            witness = dict(pixel=dict(row=30, column=40, width=81, height=61),
+                continuous_pixel_rc=[30, 40], point_world_m=material_point.tolist(),
+                object_index=0, source_triangle_index=0,
+                angle_degrees=float(np.degrees(np.arccos(camera[2, 2]))),
+                continuous_camera_depth_m=4., pixel_camera_depth_m=4.)
+            return dict(receipt, **image(child_id, 'red' if len(requests) == 1 else 'blue'),
+                native_frame_id=child_id, binding=frames[child_id],
+                same_surface=witness, reproduction={'orthographic_scale': 4 / 3})
+
+        def pick(frame_id, pixel, _):
+            return dict(native_frame_id=frame_id, binding=frames[frame_id],
+                hit=hit_by_frame[frame_id] if pixel['row'] else None, bvh_builds=0, ray_elapsed_ns=1)
+
+        self.host.render_native_appearance = render_initial
+        self.host.render_native_oblique = render_side
+        self.host.pick_native_appearance = pick
+        response, initial = self.call(dict(mode='native_appearance'))
+        self.assertFalse(response['isError'], initial)
+        parent, = initial['registered_frame_pick']
+        parent_query = self.pick(parent, 34, 47)
+        material_point = np.array([2 * (2 * 47.5 / 81 - 1), 2 * (1 - 2 * 34.5 / 61), 0.])
+        hit_by_frame[parent_id] = dict(object_index=0, source_triangle_index=0,
+            depth_m=4., point_world_m=material_point.tolist())
+        query = dict(parent_query, view_intent='alternate_oblique_native')
+        self.assertTrue(self.call(query)[0]['isError'])
+        bad = copy.deepcopy(query)
+        bad['frame']['image_sha256'] = 'f' * 64
+        self.assertTrue(self.call(bad, include_image=True)[0]['isError'])
+        self.assertEqual(requests, [])
+
+        prior_sha = parent['frame']['image_sha256']
+        for number in (1, 2):
+            response, issued = self.call(query, include_image=True, response_detail='brief')
+            self.assertFalse(response['isError'], issued)
+            proof = issued['oblique_observation']
+            self.assertEqual(proof['status'], 'observed_same_surface')
+            self.assertEqual(proof['prior_frame'], parent['frame'])
+            self.assertEqual(proof['image_kind'], 'original_native_appearance')
+            self.assertEqual(Path(proof['prior_local_image_path']).read_bytes(), photos[parent_id])
+            child, = issued['registered_frame_pick']
+            self.assertEqual(child['frame'], proof['new_frame'])
+            self.assertNotEqual(child['frame']['image_sha256'], prior_sha)
+            prior_sha = child['frame']['image_sha256']
+            self.assertEqual(proof['image_block_index'], child['native_content_block_index'])
+            self.assertEqual(base64.b64decode(response['content'][proof['image_block_index']]['data']),
+                             photos[str(number) * 32])
+            self.assertEqual(Path(proof['local_image_path']).read_bytes(), photos[str(number) * 32])
+            self.assertEqual((issued['work']['native_raster_attempts'], issued['work']['analytic_raster_attempts']),
+                             (1, 0))
+            sample, = proof['correspondences']
+            np.testing.assert_allclose(sample['point_world_m'], material_point, rtol=0, atol=1e-12)
+            repaint = dict(mode='registered_frame_pick', frame=child['frame'], pixel=sample['new_pixel'])
+            follow, picked = self.call(repaint)
+            self.assertFalse(follow['isError'], picked)
+            self.assertEqual(picked['region_ref'], issued['region_ref'])
+            region = dict(mode='source_region', region_ref=issued['region_ref'])
+            self.assertFalse(self.call(region, include_image=False)[0]['isError'])
+
+        for expected in ('native_oblique_actual_camera_first_layer_unproved', 'native_oblique_unknown_test'):
+            response, unknown = self.call(query, include_image=True)
+            self.assertFalse(response['isError'], unknown)
+            self.assertEqual(unknown['status'], 'unknown')
+            self.assertEqual(unknown['reason'], expected)
+            self.assertIsNotNone(unknown['hit'])
+            self.assertEqual(len(response['content']), 1)
+            self.assertNotIn('new_frame', unknown['oblique_observation'])
+        background = dict(query, pixel=dict(query['pixel'], row=0))
+        response, unknown = self.call(background, include_image=True)
+        self.assertFalse(response['isError'], unknown)
+        self.assertIsNone(unknown['hit'])
+        self.assertEqual(len(requests), 4)
+        self.assertFalse(self.call(parent_query)[0]['isError'])
+
     def test_local_native_context_registers_child_and_rechecks_restored_parent(self):
         from human_eye_plugin.native_appearance import native_context_window
 

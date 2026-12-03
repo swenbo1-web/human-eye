@@ -109,7 +109,7 @@ _QUERY_SCHEMA = {
                 "image_ref": {"type": "string", "pattern": "^source-region-image:[0-9a-f]{64}$"},
                 "frame_identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
                 "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
-        "view_intent": {"enum": ["alternate_oblique", "local_native_context"]},
+        "view_intent": {"enum": ["alternate_oblique", "alternate_oblique_native", "local_native_context"]},
         "pixel": {"type": "object", "required": ["row", "column", "width", "height"],
             "additionalProperties": False, "properties": {
                 "row": {"type": "integer", "minimum": 0},
@@ -316,6 +316,8 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "The default text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
             "On a registered native_appearance original, add query.view_intent=alternate_oblique and include_image=true "
             "to request an original geometric side view of that exact first-layer point, when it can be verified. "
+            "Use query.view_intent=alternate_oblique_native and include_image=true for a newly rendered "
+            "Blender side view with the scene's original materials and lighting. The new frame can be picked again. "
             "With a registered scene-camera original, use query.view_intent=local_native_context and include_image=true "
             "to render native detail around the pixel in the same direction. Use the new frame token to inspect any pixel in that image. "
             "Background, the layer behind the first surface and complete visibility remain unknown. "
@@ -674,7 +676,7 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
         if selected_query['mode'] == 'registered_frame_pick':
             intent = selected_query.get('view_intent')
             if intent is not None and arguments.get('include_image') is not True:
-                reason = ('native_point_oblique_requires_include_image_true' if intent == 'alternate_oblique'
+                reason = ('native_point_oblique_requires_include_image_true' if intent != 'local_native_context'
                           else 'local_native_context_requires_include_image_true')
                 raise ValueError(reason)
             if ((intent is None and arguments.get('include_image', False)) or arguments.get('task_instruction', '')
@@ -2347,6 +2349,55 @@ def _focus_locator_block(value, frame, image_root, audit):
         diagnostic['elapsed_ns'] = time.perf_counter_ns() - started
 
 
+def _native_appearance_oblique_reply(value, frames, image_root, is_error):
+    """Bind an actual native PNG block to the verified side ray and frame token."""
+    from .registered_frame_pick import NativeAppearanceFrame, validate_frame_token
+    from .source_region import _generation
+
+    proof = value['oblique_observation']
+    prior = validate_frame_token(proof['prior_frame'])
+    new = validate_frame_token(proof['new_frame'])
+    card = value.get('_registered_pick_source')
+    if (is_error or value['status'] != 'complete' or proof['status'] != 'observed_same_surface'
+            or proof['image_kind'] != 'original_native_appearance' or len(frames) != 1
+            or image_root is None or not isinstance(card, NativeAppearanceFrame) or card.token != new
+            or not all(token['image_ref'].startswith('native-appearance-image:') for token in (prior, new))
+            or any(prior[key] == new[key] for key in ('frame_identity', 'image_ref'))
+            or any(frames[0].get(key) != item for key, item in new.items())
+            or type(proof.get('angle_degrees')) not in (int, float) or not 25 <= proof['angle_degrees'] <= 75
+            or type(proof.get('correspondences')) is not list or len(proof['correspondences']) != 1):
+        raise ValueError('native_oblique_requires_verified_native_frame_and_witness')
+    point = proof['correspondences'][0]
+    picked = proof['prior_pick']
+    selected = value['region_ref']
+    proposed = point.get('new_projected_pixel')
+    pixel = point.get('new_pixel')
+    row = point.get('source_triangle_index')
+    if (type(row) is not int or row != picked['hit']['source_triangle_index']
+            or selected['source_triangle_indices'] != [row]
+            or any(selected[key] != picked['region_ref'][key] for key in (
+                'schema', 'host_id', 'instance_id', 'document_epoch', 'ordered_geometry_sha256'))
+            or point.get('prior_pixel') != picked['pixel']
+            or type(proposed) is not dict or set(proposed) != {'row', 'column'}
+            or not all(type(v) in (float, int) and math.isfinite(v) for v in proposed.values())
+            or type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
+            or any(type(v) is not int for v in pixel.values())
+            or (pixel['width'], pixel['height']) != card.size
+            or not 0 <= pixel['row'] < card.size[1] or not 0 <= pixel['column'] < card.size[0]
+            or any(pixel[axis] != round(proposed[axis]) for axis in ('row', 'column'))):
+        raise ValueError('native_oblique_witness_source_or_pixel_mismatch')
+    appearance = value['facts']['native_appearance']
+    path = Path(frames[0]['image_path'])
+    if (path != card.png_path or path.parent != image_root.resolve(strict=True)
+            or path.name != new['frame_identity'] + '.png'
+            or str(path.resolve(strict=True)) != str(path)
+            or appearance['camera'] != card.native_binding['camera']
+            or appearance['capture_state'] != card.source_binding['capture_state']
+            or selected['capture_generation'] != _generation(card.source_binding)):
+        raise ValueError('native_oblique_original_image_binding_mismatch')
+    return {**proof, 'local_image_path': str(path), 'image_block_index': 1}
+
+
 def _source_region_sample_image_path(value, frame, image_root, lookup_sample_path):
     """Expose the authored path of the single-view source sample already encoded."""
     if (image_root is None or not callable(lookup_sample_path)
@@ -2592,6 +2643,10 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             if 'oblique_observation' in value:
                 oblique = _source_region_oblique_reply(value, frames, source_region_image_root, is_error)
         else:
+            if native_appearance and 'oblique_observation' in value:
+                oblique = _native_appearance_oblique_reply(value, frames, target_observation_image_root, is_error)
+                metadata['region_ref'] = copy.deepcopy(value['region_ref'])
+                metadata['oblique_observation'] = oblique
             metadata['frames'] = [{key: copy.deepcopy(frame[key]) for key in (
                 'scene_identity', 'candidate_identity', 'view_name', 'image_ref',
                 'image_path', 'image_sha256', 'PNG_bytes', 'arrays_path', 'arrays_sha256',
@@ -3271,6 +3326,8 @@ class LiveSpatialMCPServer:
                                  and query.get('view_intent') == 'alternate_oblique')
             native_oblique = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
                               and query.get('view_intent') == 'alternate_oblique')
+            native_appearance_oblique = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
+                                         and query.get('view_intent') == 'alternate_oblique_native')
             local_context_requested = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
                                        and query.get('view_intent') == 'local_native_context')
             local_context = value.get('local_native_context')
@@ -3282,7 +3339,28 @@ class LiveSpatialMCPServer:
                     or local_context.get('parent_pixel') != query['pixel']
                     or value.get('hit') is not None or value.get('region_ref') is not None):
                 raise ValueError('local_native_context_response_does_not_match_request')
-            if native_oblique and not is_error:
+            if native_appearance_oblique and not is_error:
+                proof = value.get('oblique_observation')
+                if (not isinstance(proof, dict) or proof.get('prior_frame') != query['frame']
+                        or proof.get('prior_pixel') != query['pixel']):
+                    raise ValueError('native_appearance_oblique_response_does_not_match_request')
+                picked = proof.get('prior_pick')
+                if picked is not None and (
+                        not isinstance(picked, dict) or picked.get('status') != 'observed'
+                        or picked.get('frame') != query['frame'] or picked.get('pixel') != query['pixel']
+                        or picked.get('hit') is None or picked.get('region_ref') is None):
+                    raise ValueError('native_appearance_oblique_parent_pick_mismatch')
+                if (kind != 'active_observation' or value.get('observation_status') != 'native_appearance'
+                        or proof.get('status') != 'observed_same_surface' or picked is None):
+                    if (kind != 'registered_frame_pick' or value.get('status') != 'unknown'
+                            or value.get('frame') != query['frame'] or value.get('pixel') != query['pixel']
+                            or value.get('frames') or ('new_frame' in proof or 'local_image_path' in proof)
+                            or proof.get('status') != 'unknown' or proof.get('correspondences') != []
+                            or (value.get('hit') is None) != (value.get('region_ref') is None)
+                            or (picked is None) != (value.get('hit') is None)
+                            or picked is not None and value['hit'] != picked['hit']):
+                        raise ValueError('native_appearance_oblique_response_does_not_match_request')
+            elif native_oblique and not is_error:
                 proof = value.get('oblique_observation')
                 if not isinstance(proof, dict) or proof.get('prior_frame') != query['frame']:
                     raise ValueError('native_point_oblique_response_does_not_match_request')
@@ -3326,6 +3404,7 @@ class LiveSpatialMCPServer:
                     if kind == 'source_region':
                         image_root = state_path.with_name(state_path.name + '.source_region')
                     elif (value.get('observation_status') == 'directed_focus'
+                          or native_appearance_oblique and value.get('observation_status') == 'native_appearance'
                           or isinstance(value.get('binding'), dict) and value['binding'].get(
                               'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
