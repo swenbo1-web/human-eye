@@ -1,5 +1,6 @@
 """Private caller-side scheduling of reads on independently owned, ready documents."""
 from collections import OrderedDict, deque
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from ipaddress import ip_address
@@ -7,7 +8,7 @@ import json
 import os
 from pathlib import Path
 from statistics import median
-from threading import Condition, Thread
+from threading import Condition, Thread, current_thread
 from time import perf_counter_ns
 
 
@@ -17,7 +18,7 @@ class Endpoint:
     host: str
     port: int
     state_file: Path
-    observe: object
+    observe: Callable[[dict], tuple[dict, int]]
 
     def bindings(self):
         address = ip_address(self.host)
@@ -92,6 +93,7 @@ class Read:
     source: str = ''
     confirmed: bool = False
     busy_companion: bool = False
+    last_foreground_ns: int = 0
     decisions: dict = field(default_factory=dict)
 
 
@@ -100,8 +102,8 @@ class SupersededRead(Exception):
 
 
 class DocumentQueue:
-    def __init__(self, endpoints, model, resources, mode='adaptive'):
-        if mode not in ('fifo', 'shadow', 'two', 'adaptive', 'confirmed'):
+    def __init__(self, endpoints, model, resources, mode='foreground'):
+        if mode not in ('fifo', 'shadow', 'two', 'adaptive', 'confirmed', 'foreground'):
             raise ValueError(mode)
         self.endpoints = dict(endpoints)
         self.owners = owner_groups(self.endpoints)
@@ -150,6 +152,8 @@ class DocumentQueue:
         with self.cv:
             self.closing = True
             self.cv.notify()
+        if current_thread() is self.dispatcher:
+            return
         self.dispatcher.join()
         self.pool.shutdown()
 
@@ -185,10 +189,16 @@ class DocumentQueue:
                        and not running.busy_companion and running.epoch == self.epochs[running.owner]
                        and not running.future.done()
                        and now-self.history[running.endpoint].last_ns <= self.model['max_age_s'] * 1e9)
-        if saturated and not quiet_reads:
+        elapsed = max(0, (now-running.start_ns)/1e6)
+        age = self.model['aging_ms']
+        foreground = (self.mode == 'foreground' and job.interactive and not running.interactive
+                      and not running.future.done() and running.epoch == self.epochs[running.owner]
+                      and now-job.submitted_ns >= age*1e6 and elapsed-running.prior_ms >= max(age, job.prior_ms)
+                      and now-running.last_foreground_ns >= age*1e6)
+        if saturated and not (quiet_reads or foreground):
             return False, 'cpu_busy', sample
 
-        remaining = max(0, running.prior_ms - (now - running.start_ns) / 1e6)
+        remaining = max(0, running.prior_ms - elapsed)
         # An edit can turn a predicted hit into a long read. An interactive arrival
         # may bypass an overdue background read without guessing its residual work.
         overdue = remaining == 0 and job.interactive and not running.interactive
@@ -197,6 +207,8 @@ class DocumentQueue:
         sample.update(remaining_ms=remaining, extra_ms=extra)
         if (job.prior_ms + extra) * 1.2 >= (job.deadline_ns - now) / 1e6:
             return False, 'deadline', sample
+        if saturated and foreground:
+            return True, 'overdue_foreground', sample
         if running.interactive and not job.interactive and (
                 extra > max(5, 0.1 * running.prior_ms) or
                 (remaining + extra) * 1.2 >= (running.deadline_ns - now) / 1e6):
@@ -218,6 +230,7 @@ class DocumentQueue:
                 job.confirmed = (job.phase == 'repeat' and history.repeat_count >= self.model['min_repeats']
                                  and now-history.last_ns <= self.model['max_age_s'] * 1e9)
             companion = None
+            foreground_peer = None
             if self.active:
                 if self.mode == 'fifo':
                     return
@@ -229,6 +242,8 @@ class DocumentQueue:
                         return
                     if reason == 'confirmed_hot_overlap':
                         companion = running
+                    if reason == 'overdue_foreground':
+                        foreground_peer = running
             self.pending.remove(job)
             if not job.future.set_running_or_notify_cancel():
                 continue
@@ -237,6 +252,8 @@ class DocumentQueue:
                 # This request has also used its one overlapping peer under saturation.
                 job.busy_companion = True
             job.start_ns = perf_counter_ns()
+            if foreground_peer is not None:
+                foreground_peer.last_foreground_ns = job.start_ns
             job.epoch = self.epochs[job.owner]
             self.active[job.owner] = job
             self.pool.submit(self._call, job)
@@ -245,11 +262,10 @@ class DocumentQueue:
         try:
             if perf_counter_ns() >= job.deadline_ns:
                 raise TimeoutError('queue deadline')
-            answer, rpc_ns = self.endpoints[job.endpoint].observe(json.loads(job.key))
-            revision = answer['binding']['scene_revision']
-            outcome = (answer, rpc_ns, revision, None)
+            receipt = self.endpoints[job.endpoint].observe(json.loads(job.key))
+            outcome = (receipt, receipt[0]['binding']['scene_revision'], None)
         except BaseException as error:
-            outcome = (None, None, None, error)
+            outcome = (None, None, error)
         with self.cv:
             job.end_ns = perf_counter_ns()
             self.completed.append((job, *outcome))
@@ -258,7 +274,7 @@ class DocumentQueue:
     def _collect(self, now):
         deliveries = []
         while self.completed:
-            job, answer, rpc_ns, revision, error = self.completed.popleft()
+            job, receipt, revision, error = self.completed.popleft()
             del self.active[job.owner]
             if job.future.done():
                 self.history[job.endpoint].repeat_count = 0
@@ -267,24 +283,20 @@ class DocumentQueue:
                 error = TimeoutError('receipt deadline')
             if job.epoch != self.epochs[job.owner]:
                 error = SupersededRead()
-            if error is None:
-                self.history[job.endpoint].observe(job.key, revision, (job.end_ns - job.start_ns) / 1e6, job.end_ns)
-            else:
-                self.history[job.endpoint].repeat_count = 0
-            deliveries.append((job, (answer, rpc_ns), error))
+            deliveries.append((job, receipt, revision, error))
         for job in list(self.pending):
             if job.future.cancelled():
                 self.pending.remove(job)
             elif now >= job.deadline_ns:
                 self.pending.remove(job)
                 if job.future.set_running_or_notify_cancel():
-                    deliveries.append((job, None, TimeoutError('queue deadline')))
+                    deliveries.append((job, None, None, TimeoutError('queue deadline')))
         for job in self.active.values():
             if not job.future.done():
                 if job.epoch != self.epochs[job.owner]:
-                    deliveries.append((job, None, SupersededRead()))
+                    deliveries.append((job, None, None, SupersededRead()))
                 elif now >= job.deadline_ns:
-                    deliveries.append((job, None, TimeoutError('receipt deadline')))
+                    deliveries.append((job, None, None, TimeoutError('receipt deadline')))
         return deliveries
 
     def _run(self):
@@ -292,19 +304,30 @@ class DocumentQueue:
             with self.cv:
                 now = perf_counter_ns()
                 deliveries = self._collect(now)
-                self._dispatch(now)
                 if not deliveries:
+                    self._dispatch(now)
                     if self.closing and not self.pending and not self.active:
+                        self.pool.shutdown(wait=False)
                         return
                     due = [job.deadline_ns for job in (*self.pending, *self.active.values())
                            if not job.future.done()]
-                    if self.pending and self.active and self.mode in ('adaptive', 'confirmed', 'shadow'):
+                    if self.pending and self.active and self.mode in ('adaptive', 'confirmed', 'foreground', 'shadow'):
                         due.append(now + 100_000_000)
                     timeout = max(0, (min(due) - perf_counter_ns()) / 1e9) if due else None
                     self.cv.wait(timeout)
             # User callbacks may submit another request. Release the queue lock before publication.
-            for job, value, error in deliveries:
-                job.published_ns = perf_counter_ns()
+            for job, value, revision, error in deliveries:
+                with self.cv:
+                    job.published_ns = perf_counter_ns()
+                    if error is None:
+                        if job.published_ns >= job.deadline_ns:
+                            error = TimeoutError('receipt deadline')
+                        elif job.epoch != self.epochs[job.owner]:
+                            error = SupersededRead()
+                    if error is None:
+                        self.history[job.endpoint].observe(job.key, revision, (job.end_ns-job.start_ns)/1e6, job.end_ns)
+                    elif job.start_ns:
+                        self.history[job.endpoint].repeat_count = 0
                 if error is None:
                     job.future.set_result(value)
                 else:

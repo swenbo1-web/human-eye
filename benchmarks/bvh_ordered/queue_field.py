@@ -152,6 +152,67 @@ def prepare_followup(root):
     write(target, plan)
 
 
+def prepare_replication(root):
+    target = root/'REPLICATION.json'
+    if target.exists():
+        return
+    original = read(root/'PLAN.json')
+    followup = read(root/'FOLLOWUP.json')
+    plan = dict(followup, documents=original['documents'])
+    plan['followup_sha256'] = digest(followup)
+    events = original['cases']['restricted']['phases'][0]['events']
+    plan['cases'] = {'replication':dict(limited=True, documents=['B','C'], phases=[
+        dict(name=name, load=True, events=events) for name in ('loaded_new','original_hot','mature_hot')])}
+    plan['gate'] = ('Repeat the exact original four-arrival stream on previously unseen services, then repeat it '
+                    'a second time after two further genuine receipts per document. Identical model, arms, '
+                    'CPU load, geometry, arrival times and eight-window gates as in the follow-up. '
+                    'Report original_hot and mature_hot separately, including failures.')
+    write(target, plan)
+
+
+def prepare_foreground(root):
+    target = root/'FOREGROUND.json'
+    if target.exists():
+        return
+    parent = read(root/'PLAN.json')
+    trigger = read(root/'ordinary'/'2'/'accepted.json')['sha256']
+    plan = dict(parent, parent_plan_sha256=digest(parent), trigger_window=trigger,
+                arms=['fifo','two','adaptive','foreground'])
+    arrivals = [[0,'A',0],[15,'C',1],[45,'C',1],[90,'A',0]]
+    plan['cases'] = {'foreground_wait':dict(limited=True, documents=['A','C'], phases=[
+        dict(name='overdue_first', load=True, events=arrivals),
+        dict(name='short_control', load=True, events=arrivals),
+        dict(name='overdue_edit', edit='A', notify=False, load=True,
+             events=[[0,'A',0],[20,'C',1],[32,'C',1],[70,'A',0]]),
+        dict(name='foreground_leads', load=True, events=[[0,'C',1],[5,'A',0],[20,'C',1],[30,'A',0]])])}
+    plan['gate'] = ('After the original three-document outlier and both failed cache-only holdouts, test a '
+                    'separate priority exception. Keep the conservative candidate as comparator. When saturated, '
+                    'require one running background owner, one independent interactive head waiting >=250ms, '
+                    'background overrun >=max(250ms, pending estimate), >=250ms since last such grant on that '
+                    'background read, memory/CPU capacity and remaining deadline. Never add a background peer. '
+                    'For both overdue phases seek >=25% paired reduction in slowest interactive arrival-to-receipt '
+                    'and >=6/8 wins vs adaptive, with median batch regression <=max(100ms,10% of adaptive median). '
+                    'Measure background request latency and forced two; count every exception and both short controls.')
+    write(target, plan)
+
+
+def prepare_default(root):
+    target = root/'DEFAULT.json'
+    if target.exists():
+        return
+    source = read(root/'FOREGROUND.json')
+    original = read(root/'PLAN.json')
+    receipts = [read(root/'foreground_wait'/str(i+1)/'accepted.json')['sha256'] for i in range(source['rounds'])]
+    plan = dict(original, parent_plan_sha256=digest(source), foreground_windows=receipts,
+                arms=['fifo','two','adaptive','default'], cases={'default_normal':original['cases']['ordinary']})
+    plan['gate'] = ('Independent ordinary-window confirmation through the private queue constructor default. '
+                    'Require new batch >=10% paired saving and >=6/8 faster vs FIFO, and median paired slowest '
+                    'interactive cost <=max(5ms, 10% of FIFO median) for each multi-read phase. Require new-batch '
+                    'and new slowest-interactive median paired costs vs the earlier adaptive candidate each '
+                    '<=max(5ms, 10% of its median). Report the same old, forced and FIFO arms plus all tail losses.')
+    write(target, plan)
+
+
 def normalized(answer):
     return dict(answer, trace_id=None)
 
@@ -245,7 +306,8 @@ def run_window(root, plan, name, index, helper, release):
                     clients[arm][key] = observe
                     endpoints[key] = Endpoint(Path(host.config['asset_copy']), host.host, host.port,
                                               folder/'state.json', observe)
-                queues[arm] = stack.enter_context(DocumentQueue(endpoints, plan['model'], meter.current, mode=arm))
+                options = {} if arm=='default' else {'mode':arm}
+                queues[arm] = stack.enter_context(DocumentQueue(endpoints, plan['model'], meter.current, **options))
             for j, phase in enumerate(case['phases']):
                 ph = phase['name']
                 if 'edit' in phase:
@@ -275,6 +337,7 @@ def run_window(root, plan, name, index, helper, release):
                         if ph=='solo' and direct_first:
                             direct_ns = direct()
                         cell = issue(queues[arm], phase['events'], queries, reference, meter, plan['request_budget_s'])
+                        cell['queue_mode'] = queues[arm].mode
                         if ph=='solo':
                             cell['direct_ns'] = direct_ns if direct_first else direct()
                             cell['direct_first'] = direct_first
@@ -297,7 +360,9 @@ def run_window(root, plan, name, index, helper, release):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    parser.add_argument('action', choices=['prepare','ordinary','restricted','prepare-followup','confirm_scans','confirm_mixed'])
+    parser.add_argument('action', choices=['prepare','ordinary','restricted','prepare-followup','confirm_scans','confirm_mixed',
+                                           'prepare-replication','replication','prepare-foreground','foreground_wait',
+                                           'prepare-default','default_normal'])
     args = parser.parse_args()
     root = args.root.resolve()
     if args.action == 'prepare':
@@ -306,7 +371,21 @@ def main():
     if args.action == 'prepare-followup':
         prepare_followup(root)
         return
-    plan = read(root/('FOLLOWUP.json' if args.action.startswith('confirm_') else 'PLAN.json'))
+    if args.action == 'prepare-replication':
+        prepare_replication(root)
+        return
+    if args.action == 'prepare-foreground':
+        prepare_foreground(root)
+        return
+    if args.action == 'prepare-default':
+        prepare_default(root)
+        return
+    filename = 'FOLLOWUP.json' if args.action.startswith('confirm_') else 'PLAN.json'
+    if args.action=='foreground_wait':
+        filename = 'FOREGROUND.json'
+    if args.action=='default_normal':
+        filename = 'DEFAULT.json'
+    plan = read(root/('REPLICATION.json' if args.action=='replication' else filename))
     release = Path(plan['release'])
     entry, binding = installed(release)
     pin = plan['installed']

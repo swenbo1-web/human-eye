@@ -129,7 +129,7 @@ def private_load(mask):
     bits = [1 << i for i in range(mask.bit_length()) if mask & (1 << i)]
     if len(bits) != 2:
         raise ValueError('contention fixture requires exactly two allowed logical processors')
-    pids = []
+    pids, processes = [], []
     def finish(proc):
         proc.stdin.close()
         try:
@@ -147,12 +147,15 @@ def private_load(mask):
             proc = subprocess.Popen([sys.executable, '-I', '-B', str(Path(__file__).resolve()), str(bit)],
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
             cleanup.callback(finish, proc)
+            processes.append(proc)
             pid = int(proc.stdout.readline())
             if process_mask(pid) != bit:
                 raise RuntimeError('owned CPU affinity mismatch')
             pids.append(pid)
         sleep(0.4)
         yield pids
+        if any(proc.poll() is not None for proc in processes):
+            raise RuntimeError('private CPU load ended inside the timing window')
 
 
 if __name__ == '__main__':

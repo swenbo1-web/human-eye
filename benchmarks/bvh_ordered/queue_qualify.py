@@ -92,6 +92,8 @@ def verify_window(root, plan, name, n):
             if group['load_pids']:
                 check(len(set(group['load_pids']))==2, 'two isolated load processes')
             cell = group['cells'][arm]
+            if arm=='default':
+                check(cell['queue_mode']=='foreground', 'normal private constructor default')
             if phase.get('notify'):
                 last[phase['edit']] = None
                 streak[phase['edit']] = 0
@@ -105,7 +107,9 @@ def verify_window(root, plan, name, n):
                       and job['seq']==previous_seq+1, 'actual submitted stream')
                 previous_seq = job['seq']
                 check(0<=job['due_ns']<=job['submitted_ns']<=job['start_ns']<=job['end_ns']<=job['published_ns']
-                      and job['end_ns']-job['start_ns']>=job['rpc_ns']>0, 'arrival through publication')
+                      and job['end_ns']-job['start_ns']>=job['rpc_ns']>0
+                      and job['published_ns']-job['submitted_ns']<plan['request_budget_s']*1e9,
+                      'arrival through publication and original deadline')
                 check(finishes[key]<=job['start_ns'], 'document FIFO and exclusive ownership')
                 finishes[key] = job['end_ns']
                 intervals.extend([(job['start_ns'], 1), (job['end_ns'], -1)])
@@ -166,6 +170,26 @@ def verify_window(root, plan, name, n):
                     ids = {job['seq'],other[0]['seq']}
                     check(not paired_reads.intersection(ids), 'one saturated companion per request')
                     paired_reads.update(ids)
+            for job in cell['jobs']:
+                job['saturated_pair'] = job['seq'] in paired_reads
+            grants = {}
+            for job in sorted(cell['jobs'], key=lambda r:r['start_ns']):
+                decision = job['decisions'].get('overdue_foreground')
+                if decision is None:
+                    continue
+                peers_at_start = [p for p in cell['jobs'] if p is not job and p['start_ns']<=job['start_ns']<p['end_ns']]
+                check(arm in ('default','foreground') and job['interactive'] and len(peers_at_start)==1, 'one independent foreground')
+                background = peers_at_start[0]
+                age = plan['model']['aging_ms']
+                at = decision['at_ns']
+                check(not background['interactive'] and background['doc']!=job['doc'] and decision['allow']
+                      and decision['busy']>=plan['model']['busy_fraction'] and decision['slots']>=2
+                      and at-job['submitted_ns']>=age*1e6
+                      and (at-background['start_ns'])/1e6-background['forecast_ms']>=max(age,job['forecast_ms']),
+                      'eligibility from actual history, overrun and time already waited')
+                if background['seq'] in grants:
+                    check(at-grants[background['seq']]>=age*1e6, 'foreground grant spacing')
+                grants[background['seq']] = job['start_ns']
         check(all(cursor[k]==len(packets[k]) for k in cursor), 'no dropped, duplicated or extra measurement calls')
     check(len(peers)==len(case['documents'])*(len(plan['arms'])+1), 'distinct stdio processes')
     return win, (queued, direct, ref_counts)
@@ -181,8 +205,18 @@ def paired(base, arm):
 def cell_values(cell):
     jobs = cell['jobs']
     foreground = [j for j in jobs if j['interactive']]
-    return dict(batch=cell['ns']/1e6,
+    spans = sorted((j['start_ns'],j['end_ns']) for j in jobs)
+    frontier = covered = 0
+    for start,end in spans:
+        covered += max(0, end-max(frontier,start))
+        frontier = max(frontier,end)
+    service = sum(end-start for start,end in spans)
+    background = [j for j in jobs if not j['interactive']]
+    return dict(batch=cell['ns']/1e6, service_sum=service/1e6, overlap=(service-covered)/1e6,
+                background_rpc_max=max((j['rpc_ns'] for j in background), default=0)/1e6,
+                uncovered=(cell['ns']-covered)/1e6,
                 interactive_max=max(j['published_ns']-j['submitted_ns'] for j in foreground)/1e6,
+                interactive_from_due=max(j['published_ns']-j['due_ns'] for j in foreground)/1e6,
                 interactive_wait_max=max(j['start_ns']-j['submitted_ns'] for j in foreground)/1e6,
                 mean_flow=sum(j['published_ns']-j['submitted_ns'] for j in jobs)/len(jobs)/1e6,
                 max_arrival_slip=max(j['submitted_ns']-j['due_ns'] for j in jobs)/1e6)
@@ -200,22 +234,59 @@ def statistics(windows, plan):
             comparisons = {}
             for base in ('fifo','two','adaptive'):
                 comparisons[base] = {k:paired([r[k] for r in arms[base]], [r[k] for r in arms[arm]])
-                                     for k in ('batch','interactive_max','interactive_wait_max','mean_flow')}
+                                     for k in ('batch','interactive_max','interactive_from_due','interactive_wait_max','mean_flow')}
+                if all(r['background_rpc_max']>0 for r in arms[base]):
+                    comparisons[base]['background_rpc_max'] = paired([r['background_rpc_max'] for r in arms[base]],
+                                                                      [r['background_rpc_max'] for r in arms[arm]])
             cells = [w['phases'][phase]['cells'][arm] for w in windows]
             jobs = [j for c in cells for j in c['jobs']]
             reasons = Counter(reason for job in jobs for reason in job['decisions'])
             metrics[arm] = dict(compared_to=comparisons, overlaps=sum(c['overlaps'] for c in cells),
                                 decision_counts=dict(reasons), arrivals=len(jobs),
                                 confirmed_with_miss=sum(j.get('confirmed',False) and not j['result_hit'] for j in jobs),
+                                saturated_pair_misses=sum(j['saturated_pair'] and not j['result_hit'] for j in jobs),
+                                span_ms={k:median(r[k] for r in arms[arm]) for k in ('service_sum','overlap','uncovered')},
                                 max_arrival_slip_ms=max(r['max_arrival_slip'] for r in arms[arm]),
                                 sampled_busy_median=median(j['busy'] for j in jobs if j['busy'] is not None))
             if phase=='solo':
                 metrics[arm]['paired_direct'] = paired([c['direct_ns']/1e6 for c in cells], [r['batch'] for r in arms[arm]])
-        a = metrics['confirmed']['compared_to']['adaptive'] if 'confirmed' in metrics else metrics['adaptive']['compared_to']['fifo']
+        candidate = next((m for m in ('default','foreground','confirmed') if m in metrics), 'adaptive')
+        a = metrics[candidate]['compared_to']['fifo' if candidate in ('default','adaptive') else 'adaptive']
         result[phase] = dict(arms=metrics,
             batch_gate=a['batch']['saved_pct']>=10 and a['batch']['faster']>=6,
             interactive_gate=-a['interactive_max']['saved_ms']<=max(5, .1*a['interactive_max']['baseline_ms']))
+        if candidate=='foreground':
+            result[phase]['foreground_gate'] = a['interactive_max']['saved_pct']>=25 and a['interactive_max']['faster']>=6
+            result[phase]['batch_cost_gate'] = -a['batch']['saved_ms']<=max(100, .1*a['batch']['baseline_ms'])
+        if candidate=='default':
+            prior = metrics['default']['compared_to']['adaptive']
+            result[phase]['prior_noninferior'] = {k:-prior[k]['saved_ms']<=max(5,.1*prior[k]['baseline_ms'])
+                                                  for k in ('batch','interactive_max')}
     return result
+
+
+def write_summary(output, summary, groups):
+    # Each line of the trace table is one phase in one window. Keep the scalar
+    # columns named once so the per-request data can travel with the comparison.
+    columns = ['seq','doc','interactive','due_ns','submitted_ns','start_ns','end_ns','published_ns','rpc_ns',
+               'forecast_phase','forecast_ms','forecast_source','confirmed','result_hit','kernel_calls','busy',
+               'slots','saturated_pair','decisions']
+    summary['job_columns'] = columns
+    summary['statistics'] = {name:data['statistics'] for name,data in groups.items()}
+    phases = []
+    for name,data in groups.items():
+        for window in data['windows']:
+            for ph,group in window['phases'].items():
+                cells = {}
+                for arm, cell in group['cells'].items():
+                    cells[arm] = {k:v for k,v in cell.items() if k!='jobs'}
+                    cells[arm]['jobs'] = [[j.get(k) for k in columns] for j in cell['jobs']]
+                entry = dict(case=name, wave=window['wave'], phase=ph, mask=window['mask'],
+                             order=group['order'], load_pids=group['load_pids'],
+                             verified_answers=window['references'][ph], cells=cells)
+                phases.append(json.dumps(entry, separators=(',',':'), allow_nan=False))
+    header = json.dumps(summary, indent=2, allow_nan=False).removesuffix('\n}')
+    output.write_bytes((header+',\n  "windows": [\n    '+',\n    '.join(phases)+'\n  ]\n}\n').encode())
 
 
 def main():
@@ -240,8 +311,21 @@ def main():
     check(followup['parent_plan_sha256']==digest(plan) and followup['model']==dict(plan['model'],min_repeats=2,max_age_s=30)
           and followup['trigger_windows']==[read(root/'restricted'/str(i+1)/'accepted.json')['sha256']
                                             for i in range(plan['rounds'])], 'separate frozen follow-up')
+    replication = read(root/'REPLICATION.json')
+    original_events = plan['cases']['restricted']['phases'][0]['events']
+    check(replication['followup_sha256']==digest(followup) and replication['model']==followup['model']
+          and all(phase['events']==original_events for phase in replication['cases']['replication']['phases']),
+          'exact original arrival trace and frozen second policy')
+    foreground = read(root/'FOREGROUND.json')
+    check(foreground['parent_plan_sha256']==digest(plan) and foreground['model']==plan['model'] and
+          foreground['trigger_window']==read(root/'ordinary'/'2'/'accepted.json')['sha256'], 'foreground outlier and fixed priors')
+    default = read(root/'DEFAULT.json')
+    check(default['parent_plan_sha256']==digest(foreground) and default['model']==plan['model'] and
+          default['cases']['default_normal']==plan['cases']['ordinary'] and
+          default['foreground_windows']==[read(root/'foreground_wait'/str(i+1)/'accepted.json')['sha256']
+                                          for i in range(foreground['rounds'])], 'final default confirmation')
     groups, totals = {}, [0,0,0]
-    for design in (plan, followup):
+    for design in (plan, followup, replication, foreground, default):
         check(all(sha(Path(d['asset']))==d['asset_sha256'] for d in design['documents'].values()), 'holdout files')
         for name in design['cases']:
             rows = []
@@ -252,9 +336,20 @@ def main():
             groups[name] = dict(statistics=statistics(rows,design), windows=rows)
     index = {p.relative_to(root).as_posix():sha(p) for p in sorted(root.rglob('*')) if p.is_file() and p.name!='INDEX.json'}
     (root/'INDEX.json').write_bytes((json.dumps(index,indent=2)+'\n').encode())
-    final = dict(plan=plan, followup=followup, groups=groups, receipts=dict(queued=totals[0], direct=totals[1], reference=totals[2]),
+    wait = groups['foreground_wait']['statistics']
+    normal = groups['default_normal']['statistics']
+    fg_gate = all(wait[k]['foreground_gate'] and wait[k]['batch_cost_gate'] for k in ('overdue_first','overdue_edit'))
+    default_gate = normal['new']['batch_gate'] and all(normal['new']['prior_noninferior'].values()) and all(
+        v['interactive_gate'] for k,v in normal.items() if k!='solo')
+    decision = dict(foreground_pressure_gate=fg_gate, default_ordinary_gate=default_gate,
+                    private_default='foreground' if fg_gate and default_gate else 'adaptive',
+                    cached_pressure_gates={g: groups[g]['statistics']['loaded_hot']['batch_gate']
+                                           for g in ('confirm_scans','confirm_mixed')})
+    final = dict(plan=plan, followup=followup, replication=replication, foreground=foreground, default_plan=default,
+                 decision=decision,
+                 receipts=dict(queued=totals[0], direct=totals[1], reference=totals[2]),
                  raw=dict(root=str(root), count=len(index), index_sha256=sha(root/'INDEX.json')))
-    args.output.write_bytes((json.dumps(final, indent=2, allow_nan=False)+'\n').encode())
+    write_summary(args.output, final, groups)
     print(totals, len(index), 'raw files verified')
 
 

@@ -6,7 +6,7 @@ import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from document_queue import DocumentQueue, Endpoint, SupersededRead
+from document_queue import DocumentQueue, Endpoint, Read, SupersededRead
 
 
 QUERY = {'mode': 'surface_scan'}
@@ -209,6 +209,77 @@ class QueueTests(unittest.TestCase):
                            self.fail, mode='confirmed') as queue:
             reads = [submit(queue,'a') for _ in range(5)]
         self.assertTrue(all(not r.confirmed for r in reads))
+
+    def test_delayed_publication_obeys_deadline_and_does_not_teach_history(self):
+        a, b = Host(True), Host(True)
+        in_callback, leave_callback = Event(), Event()
+        def delay(_):
+            in_callback.set()
+            leave_callback.wait(2)
+        with DocumentQueue({'a':endpoint(0,a),'b':endpoint(1,b)}, MODEL, self.fail, mode='two') as queue:
+            first = submit(queue,'a')
+            first.future.add_done_callback(delay)
+            late = queue.submit('b', QUERY, deadline_ns=deadline(0.18))
+            self.assertTrue(b.started.wait(1))
+            a.release.set()
+            self.assertTrue(in_callback.wait(1))
+            b.release.set()
+            until_deadline = (late.deadline_ns-time.perf_counter_ns())/1e9
+            Event().wait(max(0, until_deadline)+0.03)
+            leave_callback.set()
+            with self.assertRaisesRegex(TimeoutError,'receipt deadline'):
+                late.future.result(1)
+            self.assertLess(late.end_ns, late.deadline_ns)
+            after = submit(queue,'b')
+            after.future.result(1)
+            self.assertEqual(after.phase, 'first')
+
+    def test_close_from_future_callback_drains_already_submitted_reads(self):
+        host = Host(True)
+        queue = DocumentQueue({'a':endpoint(0,host)}, MODEL, self.fail)
+        callback_done = Event()
+        def stop_accepting(_):
+            queue.close()
+            callback_done.set()
+        try:
+            first = submit(queue, 'a')
+            second = submit(queue, 'a')
+            first.future.add_done_callback(stop_accepting)
+            host.release.set()
+            self.assertTrue(callback_done.wait(1))
+            second.future.result(1)
+            with self.assertRaisesRegex(RuntimeError,'closed'):
+                submit(queue,'a')
+        finally:
+            queue.close()
+
+    def test_overdue_foreground_checks_time_priority_spacing_and_resources(self):
+        now = 10_000_000_000
+        model = dict(MODEL, aging_ms=250)
+        a, b = Host(), Host()
+        sample = [2,200,1.0]
+        with DocumentQueue({'a':endpoint(0,a),'b':endpoint(1,b)}, model, lambda:sample, mode='foreground') as queue:
+            def reads():
+                lead = Read(1,'a',queue.owners['a'],'a','surface_scan',False,now-1_000_000_000,now+2_000_000_000)
+                lead.start_ns = now-1_000_000_000
+                lead.prior_ms = 400
+                foreground = Read(2,'b',queue.owners['b'],'b','surface_scan',True,now-250_000_000,now+2_000_000_000)
+                foreground.prior_ms = 100
+                return lead, foreground
+            lead, foreground = reads()
+            self.assertEqual(queue._overlap(foreground,lead,now)[:2], (True,'overdue_foreground'))
+            for target, attr, value in [
+                    (0,'interactive',True),(1,'interactive',False),(0,'last_foreground_ns',now-249_999_999),
+                    (1,'submitted_ns',now-249_999_999),(0,'start_ns',now-649_999_999),
+                    (1,'prior_ms',601),(1,'deadline_ns',now+100_000_000)]:
+                with self.subTest(attr=attr):
+                    lead, foreground = reads()
+                    setattr((lead, foreground)[target], attr, value)
+                    self.assertFalse(queue._overlap(foreground,lead,now)[0])
+            lead, foreground = reads()
+            for cap,free in ((1,200),(2,0)):
+                sample[:] = [cap,free,1.0]
+                self.assertFalse(queue._overlap(foreground,lead,now)[0])
 
 
 if __name__ == '__main__':
