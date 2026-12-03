@@ -113,3 +113,46 @@ def distribute(prior, guide, marked, edges, lengths, gradient, reserve, guard):
             or np.any(np.abs(result[edges[:, 0]] - result[edges[:, 1]]) > lengths * gradient + slack)):
         return None, "transition_guide_solution_failed_original_limits"
     return result, None
+
+
+def guided_sparse_preview(spec, scope, obj, evidence, delta):
+    from . import local_refine_native as native
+
+    mesh, guide = scope["original"], spec["transition_guide"]
+    vertices = np.asarray(guide["vertices"], dtype=np.intp)
+    faces = np.asarray(guide["faces"], dtype=np.intp)
+    marks = np.unique([point["vertices"] for point in evidence["points"]])
+    allowed = scope["weights"] > 0
+    native.require(faces.size and vertices.max() < len(allowed) and faces.max() < len(mesh.faces)
+            and allowed[vertices].all() and not np.isin(vertices, marks).any(),
+            "local_refine_transition_guide_outside_authorized_support_or_marker_conflict")
+    triangles = mesh.faces[faces]
+    native.require(np.any(triangles == vertices[:-1, None], axis=1).all()
+            and np.any(triangles == vertices[1:, None], axis=1).all(),
+            "local_refine_transition_guide_original_edge_not_found")
+    polygons = obj.data.polygons
+    layer = polygons[spec["registration"]["source_polygon"]].material_index
+    native.require(all(polygons[mesh.polygons[i]].material_index == layer for i in faces),
+            "local_refine_transition_guide_wrong_registered_material")
+    root = native.sparse_forecast_key(scope, obj)
+    native.require(root is not None, "local_refine_transition_guide_original_key_mix_unverified")
+    metres, direction = scope["metres"], scope["direction"]
+    prior = (delta @ direction) * metres
+    lift, reason = distribute(prior, vertices, marks, scope["edges"], scope["lengths"],
+                              native.MAX_SLOPE, native.POSITION_TOLERANCE_M, lambda: native.guard_deadline(spec))
+    native.require(lift is not None, reason)
+    refined = lift[:, None] * direction / metres
+    # Keep the exact A vector at every marker corner, including its rounding.
+    refined[marks] = delta[marks]
+    fixed = np.zeros(len(allowed), dtype=bool)
+    fixed[vertices] = True
+    line_visibility = np.zeros(len(allowed), dtype=bool)
+    line_visibility[np.unique(triangles)] = True
+    reference = native.shape_key_write_coordinates(root, delta, mesh.matrix)
+    actual_reference = np.linalg.norm((reference - root) @ mesh.matrix[:3, :3].T, axis=1) * metres
+    info = {"guide_vertices": guide["vertices"], "guide_faces": guide["faces"],
+            "retained_marker_corner_count": int(marks.size),
+            "estimated_total_displacement_mm": float(lift.sum() * 1000),
+            "original_forecast_total_mm": float(actual_reference.sum() * 1000),
+            "original_forecast_peak_mm": float(actual_reference.max() * 1000)}
+    return refined, fixed, line_visibility, info
