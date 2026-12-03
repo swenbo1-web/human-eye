@@ -72,7 +72,8 @@ def main():
             path = src/arm/f'{seq:03d}.TX.bin'
             check(sha(path) == expected, '032 original read')
             queries.append(json.loads(path.read_bytes())['params']['arguments']['query'])
-        for i in range(8 if key == 'light' else 1):
+        rounds = plan.get('contract_rounds', {}).get(key, 8 if key == 'light' else 1)
+        for i in range(rounds):
             target = root/'contracts'/key/str(i+1)
             target.mkdir(parents=True,exist_ok=True)
             out = target/'accepted.json'

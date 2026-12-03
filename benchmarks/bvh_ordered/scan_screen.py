@@ -115,10 +115,37 @@ def confirmation(root):
     write(target/'PLAN.json', plan)
 
 
+def heavy_cold(root):
+    plan = read(root/'confirm/PLAN.json')
+    plan['scenes'] = {'G60':dict(plan['scenes']['G60'], cold_scan=True)}
+    plan['cases'] = [dict(name='G60_cold', scene='G60', mode='cold', rounds=8, orders=plan['orders'])]
+    plan['stage'] = '060 complete heavy cold scan'
+    target = root/'heavy_cold'
+    target.mkdir(exist_ok=True)
+    write(target/'PLAN.json', plan)
+
+
+def fresh_hosts(root):
+    plan = read(root/'confirm/PLAN.json')
+    plan['arms'] = {name:plan['arms'][name] for name in ('base','candidate')}
+    ab, ba = ['base','candidate'], ['candidate','base']
+    plan.update(stage='060 balanced independent Blender pairs', pairs_per_window=2,
+                pairing='each two consecutive Blender slots form one window; average the two reads of each release',
+                orders=[ab,ba,ba,ab], contract_rounds={'light':16,'ranking_and_relations':2,'region':2,'scan':2},
+                correction='same-install second services shared host acquisition state; require full audit equality per fresh pair')
+    plan['scenes']['G60']['cold_scan'] = True
+    plan['cases'].append(dict(name='G60_cold', scene='G60', mode='cold'))
+    for case in plan['cases']:
+        case.update(rounds=16, orders=plan['orders'])
+    target = root/'clean'
+    target.mkdir(exist_ok=True)
+    write(target/'PLAN.json', plan)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('root', type=Path)
-    parser.add_argument('step', choices=('install','worker','screen','confirm'))
+    parser.add_argument('step', choices=('install','worker','screen','confirm','heavy-cold','fresh-hosts'))
     parser.add_argument('arm', nargs='?')
     parser.add_argument('window', nargs='?', type=int)
     args = parser.parse_args()
@@ -126,6 +153,10 @@ if __name__ == '__main__':
         install(args.root)
     elif args.step == 'confirm':
         confirmation(args.root)
+    elif args.step == 'heavy-cold':
+        heavy_cold(args.root)
+    elif args.step == 'fresh-hosts':
+        fresh_hosts(args.root)
     else:
         plan = read(args.root/'EDGE_PLAN.json')
         if args.step == 'worker':

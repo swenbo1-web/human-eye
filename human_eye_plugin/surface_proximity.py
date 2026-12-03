@@ -858,21 +858,7 @@ def _point_faces(point, triangle, reverse, best, budget, *,
     return (*distance, ('face', point, normal, height, squared, reverse)) if distance else best
 
 
-def _bounded_edges(edges, cache):
-    """Pair each edge with its three closed intervals for this traversal."""
-    key = id(edges)
-    entry = cache.get(key)
-    if entry is None:
-        entry = []
-        for edge in edges:
-            start, end = edge[:2]
-            bounds = tuple((a,b) if a <= b else (b,a) for a,b in zip(start,end))
-            entry.append((edge, bounds))
-        cache[key] = entry
-    return entry
-
-
-def _point_edges(point, edge, reverse, best, budget, *, tie_accept=False, fast_ints=False, bounds=None):
+def _point_edges(point, edge, reverse, best, budget, *, tie_accept=False, fast_ints=False):
     budget.tick('point_edge_tests')
     start, end, delta, squared = edge
     if fast_ints:
@@ -880,15 +866,9 @@ def _point_edges(point, edge, reverse, best, budget, *, tie_accept=False, fast_i
         sx, sy, sz = start
         ex, ey, ez = end
         if best is not None:
-            if bounds is None:
-                lx, hx = (sx, ex) if sx <= ex else (ex, sx)
-                ly, hy = (sy, ey) if sy <= ey else (ey, sy)
-                lz, hz = (sz, ez) if sz <= ez else (ez, sz)
-            else:
-                (lx, hx), (ly, hy), (lz, hz) = bounds
-            gx = lx - px if px < lx else (px - hx if px > hx else 0)
-            gy = ly - py if py < ly else (py - hy if py > hy else 0)
-            gz = lz - pz if pz < lz else (pz - hz if pz > hz else 0)
+            gx = (sx - px if px < sx else (px - ex if px > ex else 0)) if sx <= ex else (ex - px if px < ex else (px - sx if px > sx else 0))
+            gy = (sy - py if py < sy else (py - ey if py > ey else 0)) if sy <= ey else (ey - py if py < ey else (py - sy if py > sy else 0))
+            gz = (sz - pz if pz < sz else (pz - ez if pz > ez else 0)) if sz <= ez else (ez - pz if pz < ez else (pz - sz if pz > sz else 0))
             if gx or gy or gz:
                 lhs = (gx * gx + gy * gy + gz * gz) * best[1]
                 rhs = best[0]
@@ -921,7 +901,7 @@ def _point_edges(point, edge, reverse, best, budget, *, tie_accept=False, fast_i
     return (*distance, ('edge', point, start, delta, parameter, squared, reverse)) if distance else best
 
 
-def _edge_edges(left, right, best, budget, *, tie_accept=False, fast_ints=False, left_bounds=None, right_bounds=None):
+def _edge_edges(left, right, best, budget, *, tie_accept=False, fast_ints=False):
     budget.tick('edge_edge_tests')
     a, a_end, u, aa = left
     b, b_end, v, bb = right
@@ -931,18 +911,14 @@ def _edge_edges(left, right, best, budget, *, tie_accept=False, fast_ints=False,
         bx, by, bz = b
         bex, bey, bez = b_end
         if best is not None:
-            if left_bounds is None:
-                ax0, ax1 = (ax, aex) if ax <= aex else (aex, ax)
-                ay0, ay1 = (ay, aey) if ay <= aey else (aey, ay)
-                az0, az1 = (az, aez) if az <= aez else (aez, az)
-                bx0, bx1 = (bx, bex) if bx <= bex else (bex, bx)
-                by0, by1 = (by, bey) if by <= bey else (bey, by)
-                bz0, bz1 = (bz, bez) if bz <= bez else (bez, bz)
-            else:
-                (ax0, ax1), (ay0, ay1), (az0, az1) = left_bounds
-                (bx0, bx1), (by0, by1), (bz0, bz1) = right_bounds
+            ax0, ax1 = (ax, aex) if ax <= aex else (aex, ax)
+            bx0, bx1 = (bx, bex) if bx <= bex else (bex, bx)
             gx = ax0 - bx1 if ax0 > bx1 else (bx0 - ax1 if bx0 > ax1 else 0)
+            ay0, ay1 = (ay, aey) if ay <= aey else (aey, ay)
+            by0, by1 = (by, bey) if by <= bey else (bey, by)
             gy = ay0 - by1 if ay0 > by1 else (by0 - ay1 if by0 > ay1 else 0)
+            az0, az1 = (az, aez) if az <= aez else (aez, az)
+            bz0, bz1 = (bz, bez) if bz <= bez else (bez, bz)
             gz = az0 - bz1 if az0 > bz1 else (bz0 - az1 if bz0 > az1 else 0)
             if gx or gy or gz:
                 lhs = (gx * gx + gy * gy + gz * gz) * best[1]
@@ -1096,7 +1072,7 @@ def _triangle_plane_bounds(left, right, best, budget, *, strict=True, fast_ints=
 
 def _nearest_pair(left, right, best, budget, plane_distances=None,
                   *, tie_accept=False, fast_ints=False,
-                  left_bary=None, left_idx=0, right_bary=None, right_idx=0, edge_cache=None):
+                  left_bary=None, left_idx=0, right_bary=None, right_idx=0):
     budget.narrow_pair()
     budget.tick('intersection_tests')
     da = db = None
@@ -1119,12 +1095,6 @@ def _nearest_pair(left, right, best, budget, plane_distances=None,
         return best
     cur_best = best
     accept_eq = bool(tie_accept and cur_best is not None)
-    if edge_cache is None:
-        left_edges = [(edge, None) for edge in left[3]]
-        right_edges = [(edge, None) for edge in right[3]]
-    else:
-        left_edges = _bounded_edges(left[3], edge_cache)
-        right_edges = _bounded_edges(right[3], edge_cache)
     for idx_a, point in enumerate(left[0]):
         if right[2]:
             h = None if db is None else db[idx_a]
@@ -1134,9 +1104,9 @@ def _nearest_pair(left, right, best, budget, plane_distances=None,
             if cand is not cur_best:
                 cur_best = cand
                 accept_eq = False
-        for edge, bounds in right_edges:
+        for edge in right[3]:
             cand = _point_edges(point, edge, False, cur_best, budget,
-                                tie_accept=accept_eq, fast_ints=fast_ints, bounds=bounds)
+                                tie_accept=accept_eq, fast_ints=fast_ints)
             if cand is not cur_best:
                 cur_best = cand
                 accept_eq = False
@@ -1149,16 +1119,16 @@ def _nearest_pair(left, right, best, budget, plane_distances=None,
             if cand is not cur_best:
                 cur_best = cand
                 accept_eq = False
-        for edge, bounds in left_edges:
+        for edge in left[3]:
             cand = _point_edges(point, edge, True, cur_best, budget,
-                                tie_accept=accept_eq, fast_ints=fast_ints, bounds=bounds)
+                                tie_accept=accept_eq, fast_ints=fast_ints)
             if cand is not cur_best:
                 cur_best = cand
                 accept_eq = False
-    for edge_a, bounds_a in left_edges:
-        for edge_b, bounds_b in right_edges:
+    for edge_a in left[3]:
+        for edge_b in right[3]:
             cand = _edge_edges(edge_a, edge_b, cur_best, budget,
-                               tie_accept=accept_eq, fast_ints=fast_ints, left_bounds=bounds_a, right_bounds=bounds_b)
+                               tie_accept=accept_eq, fast_ints=fast_ints)
             if cand is not cur_best:
                 cur_best = cand
                 accept_eq = False
@@ -1169,7 +1139,6 @@ def _nearest_linear(prepared, budget, witness_pair=None):
     fast_ints = _bounds_fit_fast(prepared[0]) and _bounds_fit_fast(prepared[1])
     bary_a = [None] * len(prepared[0]) if fast_ints else None
     bary_b = [None] * len(prepared[1]) if fast_ints else None
-    edge_cache = {} if fast_ints else None
     best = None
     for i, left in enumerate(prepared[0]):
         for j, right in enumerate(prepared[1]):
@@ -1184,7 +1153,7 @@ def _nearest_linear(prepared, budget, witness_pair=None):
             candidate = _nearest_pair(left, right, best, budget,
                                       fast_ints=fast_ints,
                                       left_bary=bary_a, left_idx=i,
-                                      right_bary=bary_b, right_idx=j, edge_cache=edge_cache)
+                                      right_bary=bary_b, right_idx=j)
             if witness_pair is not None and candidate is not best:
                 witness_pair[:] = (i, j)
             best = candidate
@@ -2156,7 +2125,6 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
     na, nb = len(prepared[0]), len(prepared[1])
     bary_a = [None] * na if fast_ints else None
     bary_b = [None] * nb if fast_ints else None
-    edge_cache = {} if fast_ints else None
     largest_span = max(max(a, b) - min(c, d) for a, b, c, d in
                        zip(roots[0][1], roots[1][1], roots[0][0], roots[1][0]))
     # One common priority scale protects extreme inputs. Safe pruning below
@@ -2248,7 +2216,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
                     tie_accept=(best_pair is not None and pair < best_pair),
                     fast_ints=fast_ints,
                     left_bary=bary_a, left_idx=i,
-                    right_bary=bary_b, right_idx=j, edge_cache=edge_cache)
+                    right_bary=bary_b, right_idx=j)
                 completed_exact += 1
                 budget.counts['witness_projection_completed_exact'] = completed_exact
                 if best is None:
