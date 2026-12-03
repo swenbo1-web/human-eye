@@ -47,6 +47,7 @@ _OPTIONAL_FIELDS = {"view_preview": {"view_set"}, "preview": {"direction"},
                     "measure": {"region_ref", "scope_ref", "preview_ref", "operation_id", "measurement_detail"}}
 _EDIT_INTENTS = ("repair_dent", "lift_dent", "repair_measured")
 _ORDINARY_INTENTS = ("repair_dent", "lift_dent")
+_EYE_SURFACE_INTENT = "reconstruct_eye"
 _VIEW_LIMIT = 3 * 1024 * 1024
 _VIEW_TOTAL_LIMIT = 14 * 1024 * 1024
 _VIEW_SETS = {"detail": ("front", "target_angle"), "portrait": ("portrait",),
@@ -161,7 +162,7 @@ class LocalRefinement:
                                                                 "regional_permission", "center_permission", "regional_visual",
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
-                                                                "review_originals_root"}):
+                                                                "review_originals_root", "eye_surface"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -367,7 +368,18 @@ class LocalRefinement:
             raise ValueError("local_refine_required_regional_visual_review_needs_owned_delivery")
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
-        if self.center_nose_balance:
+        self.eye_surface_enabled = "eye_surface" in settings
+        if self.eye_surface_enabled:
+            from .local_refine_eye_surface import validate_eye_surface
+
+            if (not self.ordinary_guidance or self.visual is None or self.reopen is None
+                    or self.opposite_eye_ref is not None or self.measurement is not None
+                    or not {"portrait", "front", "target_angle"} <= self.visual.get("views", {}).keys()):
+                raise ValueError("local_refine_eye_surface_requires_separate_editable_comparison")
+            validate_eye_surface(settings["eye_surface"])
+            self.spec["eye_surface"] = deepcopy(settings["eye_surface"])
+            service.host.enable_local_refine(eye_surface=True)
+        elif self.center_nose_balance:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=True, center_nose_balance=True)
         elif self.opposite_eye_change:
             service.host.enable_local_refine(opposite_eye=True, bilateral_change=True)
@@ -375,6 +387,17 @@ class LocalRefinement:
             service.host.enable_local_refine(opposite_eye=True, live_opposite_eye=self.opposite_eye_live)
         else:
             service.host.enable_local_refine()
+
+    def _ordinary_intents(self):
+        return (_EYE_SURFACE_INTENT,) if getattr(self, "eye_surface_enabled", False) else _ORDINARY_INTENTS
+
+    def _selection_picture_roles(self):
+        views = ["target_angle", "portrait"]
+        if getattr(self, "eye_surface_enabled", False):
+            views.append("front")
+            if self.visual.get("closeup") is not None:
+                views.append("closeup")
+        return {f"{view}_{state}" for view in views for state in ("before", "preview")}
 
     @property
     def ordinary_guidance(self):
@@ -639,6 +662,18 @@ class LocalRefinement:
                 "Include the markdown_link values in originals_delivery.files in the final reply. Report any missing "
                 "views. The original-image files come from the current draft. The comparison images in the normal "
                 "image blocks include both the before and current drafts. " + tool["description"])
+        if getattr(self, "eye_surface_enabled", False):
+            schema["properties"]["goal"]["enum"] = schema["properties"]["edit"]["enum"] = [_EYE_SURFACE_INTENT]
+            schema["properties"]["op"]["enum"].remove("plan_visible_lift")
+            schema["properties"].pop("visible_lift_plan_ref", None)
+            schema["properties"].pop("support_detail", None)
+            schema["properties"]["strength"] = {"enum": list(self.spec.get("trial_limits", {}).get("strengths", _STRENGTHS))}
+            tool["description"] = (
+                "In this owned study copy, bind reconstruct_eye only after observing the registered under-eye skin. "
+                "Binding does not edit. An authorized preview estimates a continuous surface using visible skin "
+                "around the patch and the registered opposite eye. Unknown, protected and outside areas stay fixed. "
+                "Compare complete matched views and read the native protection checks before selecting or reverting. "
+                "Only an explicitly selected, reviewed draft can be saved and verified by independent reopening.")
         return tool
 
     def _action(self, op, **args):
@@ -679,7 +714,7 @@ class LocalRefinement:
                         "lift_dent": "Use only for an explicitly requested outward shaping trial.",
                         "diagnosis": "Read or report uncertainty. Do not preview or save."},
                     "next_actions": {f"bind_{intent}": self._ordinary_bind(region, intent)
-                                     for intent in _ORDINARY_INTENTS}}
+                                     for intent in self._ordinary_intents()}}
         return {
             "guided_refine": {"confirmed": "registered_current_source_face",
                               "decision": "Bind this observed face if it is the requested skin. "
@@ -749,7 +784,9 @@ class LocalRefinement:
             conflicts.add("evidence_ref")
         if "layer" in args and args["layer"] != "shape_key":
             conflicts.add("layer")
-        if "goal" in args and args["goal"] not in (*_EDIT_INTENTS, "repair_sparse"):
+        intents = (self._ordinary_intents() if getattr(self, "eye_surface_enabled", False)
+                   else (*_EDIT_INTENTS, "repair_sparse"))
+        if "goal" in args and args["goal"] not in intents:
             conflicts.add("goal")
         protection = args.get("protect")
         expected_protection = sorted(registration["hard_regions"])
@@ -769,7 +806,7 @@ class LocalRefinement:
                 replace_image = type(image_ref) is str and image_ref in observed["image_refs"]
                 recoverable = conflicts <= ({"evidence_ref"} if replace_image else set())
                 if (recoverable and not extras and self._ordinary_draft is None
-                        and args.get("goal") in _ORDINARY_INTENTS):
+                        and args.get("goal") in self._ordinary_intents()):
                     details["next_actions"] = {
                         f"bind_{args['goal']}": self._ordinary_bind(observed["region"], args["goal"])}
             return GuidedBindError(reason, details)
@@ -1147,10 +1184,11 @@ class LocalRefinement:
                 observed is not None and observed["region"] == value["region_ref"]) else None
             self._ordinary_draft = None
             intent = value["goal"]
-            if intent not in _ORDINARY_INTENTS:
+            if intent not in self._ordinary_intents():
                 return value
             permitted = self.spec.get("trial_limits", {}).get("strengths", _STRENGTHS)
-            strengths = ("light", "subtle") if intent == "lift_dent" else ("light",)
+            strengths = (permitted if intent == _EYE_SURFACE_INTENT else
+                         ("light", "subtle") if intent == "lift_dent" else ("light",))
             direction = {"direction": "surface_outward"} if intent == "lift_dent" else {}
             actions = {f"preview_{strength}": self._action("preview", scope_ref=scope, edit=intent,
                                                           strength=strength, **direction)
@@ -1234,7 +1272,9 @@ class LocalRefinement:
             actions["view_complete"] = self._action("view_preview", preview_ref=draft, view_set="complete")
         if not self.profile_enabled:
             actions["measure"] = self._action("measure", scope_ref=known["scope"], preview_ref=draft)
-        needed = {"target_angle_before", "target_angle_preview", "portrait_before", "portrait_preview"}
+        needed = self._selection_picture_roles()
+        if "closeup_preview" in needed:
+            actions["view_closeup"] = self._action("view_preview", preview_ref=draft, view_set="closeup")
         if known["review_ref"] is not None and needed <= known["view_roles"] and self.reopen is not None:
             identity = sha256(draft.encode("utf8")).hexdigest()[:32]
             actions["save_if_selected"] = self._action("commit", preview_ref=draft, review_ref=known["review_ref"],
@@ -1363,7 +1403,7 @@ class LocalRefinement:
             raise ValueError("local_refine_center_permission_not_configured")
         if op == "measure_sparse" and self.sparse_targets is None:
             raise ValueError("local_refine_sparse_targets_not_configured")
-        if op == "plan_visible_lift" and not self.ordinary_guidance:
+        if op == "plan_visible_lift" and (not self.ordinary_guidance or getattr(self, "eye_surface_enabled", False)):
             raise ValueError("local_refine_visible_lift_requires_ordinary_armed_session")
         fields = set(args) - {"op", "session_id"}
         if op == "measure_sparse" and args.get("preview_ref") == "current":
@@ -1440,7 +1480,8 @@ class LocalRefinement:
             if args["stroke_mode"] == "half" and (not self.partial_light
                     or args.get("target_completion") != "allow_half" or args.get("strength") != "light"):
                 raise ValueError("local_refine_half_requires_explicit_light_and_partial_permission")
-        intents = _EDIT_INTENTS + (("repair_sparse",) if self.sparse_targets is not None else ())
+        intents = ((_EYE_SURFACE_INTENT,) if getattr(self, "eye_surface_enabled", False)
+                   else _EDIT_INTENTS + (("repair_sparse",) if self.sparse_targets is not None else ()))
         if op == "bind":
             protect = args["protect"]
             if (args["layer"] != "shape_key" or args["goal"] not in intents
@@ -1578,7 +1619,7 @@ class LocalRefinement:
         service = self.service
         if self.ordinary_guidance and spec["op"] == "commit":
             known = self._ordinary_draft
-            needed = {"target_angle_before", "target_angle_preview", "portrait_before", "portrait_preview"}
+            needed = self._selection_picture_roles()
             if (known is not None and known["ref"] == args["preview_ref"]
                     and needed <= known["signed_view_roles"]):
                 spec["visible_lift_visual_confirmed"] = [known["ref"], known["geometry"]]

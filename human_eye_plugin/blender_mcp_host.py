@@ -204,7 +204,7 @@ class BlenderMCPHost:
         self.enable_local_refine()
 
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
-                            bilateral_change=False):
+                            bilateral_change=False, eye_surface=False):
         sources = {}
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -221,6 +221,8 @@ class BlenderMCPHost:
             names += ('local_refine_center_nose_balance', 'local_refine_balance_route')
         if bilateral_change:
             names += ('local_refine_bilateral_change', 'local_refine_bilateral_saved')
+        if eye_surface:
+            names += ('local_refine_eye_prior', 'local_refine_eye_surface')
         for name in (*names, *self._regional_modeling_sources, 'local_refine_native'):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:

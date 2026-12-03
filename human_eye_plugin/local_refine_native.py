@@ -353,8 +353,9 @@ def start_scope(spec, host, state):
     prior = state["scope"]
     require(prior is None or (prior["active"] is None and prior["session"] == spec["session_id"]),
             "local_refine_scope_in_use")
-    require(spec["layer"] == "shape_key"
-            and spec["goal"] in ("lift_dent", "repair_dent", "repair_measured", "repair_sparse"),
+    goals = (("reconstruct_eye",) if "eye_surface" in spec else
+             ("lift_dent", "repair_dent", "repair_measured", "repair_sparse"))
+    require(spec["layer"] == "shape_key" and spec["goal"] in goals,
             "local_refine_geometry_intent_on_registered_shape_key_required")
     if spec["goal"] == "repair_sparse":
         require(spec.get("measurement") is None, "local_refine_sparse_full_reference_not_permitted")
@@ -650,6 +651,10 @@ def current_deformation_proof(spec, scope, live):
     return {"status": "unknown", "reason": "current_preview_has_no_bound_deformation_visibility_proof"}
 
 
+def needs_deformation_proof(spec, scope):
+    return scope["goal"] in {"lift_dent", "reconstruct_eye"} or "transition_guide" in spec
+
+
 def preview(spec, scope, obj):
     require("regional_selected" not in scope, "local_refine_review_or_revert_regional_trial_first")
     half_step = spec.get("stroke_mode") == "half"
@@ -685,7 +690,19 @@ def preview(spec, scope, obj):
     amount = fraction * radius
     estimate = None
     transition = None
-    if spec["edit"] == "repair_dent":
+    eye_surface = spec["edit"] == "reconstruct_eye"
+    if eye_surface:
+        from .local_refine_eye_surface import reconstruct_delta
+
+        require(scope["active"] is None and "eye_surface" in spec,
+                "local_refine_eye_surface_requires_original_live_scope")
+        delta, estimate = reconstruct_delta(spec, scope, obj, amount)
+        if delta is not None:
+            norms = np.linalg.norm(delta, axis=1) * metres
+            require(float(norms.sum()) <= amount * weights.sum()
+                    and float(np.min(delta @ scope["direction"])) >= 0,
+                    "local_refine_eye_surface_outside_allowed_outward_dose")
+    elif spec["edit"] == "repair_dent":
         delta, estimate = solve_dent(original.world, scope["anchor"], scope["direction"], scope["eligible"],
                                     weights, scope["edges"], scope["lengths"], radius, metres,
                                     fraction, faces=original.faces)
@@ -740,8 +757,8 @@ def preview(spec, scope, obj):
     maximum = float(np.max(np.linalg.norm(delta[i]-delta[j], axis=1)*metres / np.maximum(scope["lengths"], 1e-12)))
     require(maximum <= MAX_SLOPE, "local_refine_slope_limit_reduce_strength")
     guard_deadline(spec)
-    ordinary_lift = spec["edit"] == "lift_dent"
-    strict_deformation = ordinary_lift or transition is not None
+    strict_deformation = needs_deformation_proof(spec, scope)
+    eye_work = {"allowance": occlusion._Allowance(), "prefilter": True} if eye_surface else {}
     old_key = scope["key"]
     old_co = coordinates(old_key.data, "co", 3, np.float32) if old_key is not None else None
     if strict_deformation:
@@ -758,7 +775,7 @@ def preview(spec, scope, obj):
         before_scene = (scope["before_contact"] if scope["active"] is None else
                         scope.get("deformation_contact_snapshot"))
         visibility_mask = planned | guide_visibility if transition is not None else planned
-        before_visibility = (deformation_endpoint(spec, scope, obj, live, before_scene, visibility_mask)
+        before_visibility = (deformation_endpoint(spec, scope, obj, live, before_scene, visibility_mask, **eye_work)
                              if offered is None else visible_trial.endpoint(offered))
         if before_visibility["status"] != "clear":
             return deformation_refusal(scope, deformation_receipt(spec, scope, "before_write",
@@ -808,12 +825,18 @@ def preview(spec, scope, obj):
                 and shadow.max() <= POSITION_TOLERANCE_M and np.array_equal(after.base, original.base)
                 and np.array_equal(after.authored, original.authored),
                 "local_refine_actual_evaluated_displacement_or_authored_source_failed")
-        if spec["edit"] in {"repair_measured", "repair_sparse"}:
+        if spec["edit"] in {"repair_measured", "repair_sparse", "reconstruct_eye"}:
             actual_slope = float(np.max(np.linalg.norm(actual_delta[i]-actual_delta[j], axis=1) * metres
                                         / np.maximum(scope["lengths"], 1e-12)))
             require(actual_slope <= MAX_SLOPE and distance.max() <= amount,
                     "local_refine_measured_native_rounding_outside_actual_bound")
             estimate.update(actual_max_edge_gradient=actual_slope)
+        if eye_surface:
+            require(np.min(actual_delta @ scope["direction"]) * metres >= -POSITION_TOLERANCE_M
+                    and distance.sum() <= amount * weights.sum(),
+                    "local_refine_eye_surface_native_rounding_outside_allowed_dose")
+            estimate.update(actual_total_displacement_mm=float(distance.sum() * 1000),
+                            actual_total_dose_limit_mm=float(amount * weights.sum() * 1000))
         if spec["edit"] == "repair_sparse":
             marked = target_residuals(evidence["points"], original.world, after.world,
                                       scope["direction"], metres)
@@ -838,14 +861,16 @@ def preview(spec, scope, obj):
             actual = moved | np.any(after.points != live.points, axis=1)
             actual_visibility = actual | guide_visibility if transition is not None else actual
             if offered is None and not np.array_equal(visibility_mask, actual_visibility):
-                before_visibility = deformation_endpoint(spec, scope, obj, live, before_scene, actual_visibility)
+                before_visibility = deformation_endpoint(spec, scope, obj, live, before_scene, actual_visibility,
+                                                         **eye_work)
             # Pull the existing evaluated contact snapshot into the transaction.
             # Review reuses this exact endpoint only while its native identity
             # and the scene remain unchanged.
             guard_deadline(spec)
             after_scene = capture_contact()
             if offered is None:
-                after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual_visibility)
+                after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual_visibility,
+                                                        **eye_work)
             elif visible_trial.actual_matches(offered, after) and np.array_equal(planned, actual):
                 after_visibility = deformation_endpoint(spec, scope, obj, after, after_scene, actual,
                                                         allowance=offered["allowance"],
@@ -1623,7 +1648,7 @@ def review(spec, scope, obj):
     angle = np.rad2deg(np.arctan2(cross, dot))
     scope["review"] = None
     visibility = None
-    if regional is None and (scope["goal"] == "lift_dent" or "transition_guide" in spec):
+    if regional is None and needs_deformation_proof(spec, scope):
         visibility = current_deformation_proof(spec, scope, live)
     after = (scope["deformation_contact_snapshot"] if visibility is not None and visibility["status"] == "clear"
              else capture_contact())
@@ -1886,10 +1911,10 @@ def commit(state, spec, path, receipt, original):
             "local_refine_required_checks_" + record[2]["status"])
     live = verify_unchanged_context(scope, obj, spec)
     regional = scope.get("regional_selected")
-    if scope.get("visible_lift_support") is not None:
+    if scope.get("visible_lift_support") is not None or scope["goal"] == "reconstruct_eye":
         require(spec.get("visible_lift_visual_confirmed") == [scope["active"], live.geometry()],
                 "local_refine_visible_lift_same_draft_images_not_delivered")
-    if regional is None and (scope["goal"] == "lift_dent" or "transition_guide" in spec):
+    if regional is None and needs_deformation_proof(spec, scope):
         require(current_deformation_proof(spec, scope, live)["status"] == "clear",
                 "local_refine_commit_deformation_visibility_unverified")
     if regional is not None and regional.get("transition"):
