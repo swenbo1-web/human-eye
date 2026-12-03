@@ -3,6 +3,9 @@
 import numpy as np
 
 
+NATIVE_POINT_TOLERANCE_MM = .002
+
+
 def camera(value):
     from mathutils import Matrix
 
@@ -37,31 +40,50 @@ def cast(scene, dep, obj, view, point):
     return (position, normal, polygon), {"status": "subject_first_hit", "polygon": polygon}
 
 
-def source_witness(mesh, subject, hit):
-    from mathutils.geometry import barycentric_transform
-    from mathutils import Vector
-
+def source_witness(mesh, subject, hit, units_mm=1000.):
+    """Resolve the evaluated hit only within its ray-cast polygon."""
     position, normal, polygon = hit
-    transform = subject.matrix_world
-    obj_co = transform.inverted() @ position
+    transform = np.asarray(subject.matrix_world, dtype=np.float64)
+    linear = transform[:3, :3]
+    point = np.asarray(position, dtype=np.float64)
+    witnesses = []
     for triangle in mesh.loop_triangles:
         if triangle.polygon_index != polygon:
             continue
-        a, b, c = (mesh.vertices[vertex].co for vertex in triangle.vertices)
-        basis = (Vector((1., 0., 0.)), Vector((0., 1., 0.)), Vector((0., 0., 1.)))
-        weights = barycentric_transform(obj_co, a, b, c, *basis)
-        rehit = a * weights[0] + b * weights[1] + c * weights[2]
-        if min(weights) < -.0001 or (rehit - obj_co).length > 2e-6:
+        corners = np.asarray([mesh.vertices[row].co for row in triangle.vertices], dtype=np.float64)
+        world = corners @ linear.T + transform[:3, 3]
+        edges = (world[1:] - world[0]).T
+        offset = point - world[0]
+        uv, _, rank, _ = np.linalg.lstsq(edges, offset, rcond=None)
+        if rank != 2:
             continue
-        normal_matrix = transform.to_3x3().inverted().transposed()
-        geometric = (normal_matrix @ triangle.normal).normalized()
-        shading = sum((mesh.corner_normals[loop].vector * weight for loop, weight in
-                       zip(triangle.loops, weights)), Vector())
-        shade_world = (normal_matrix @ shading).normalized()
-        return {"native_triangle": triangle.index, "barycentric": list(weights), "world": list(position),
-                "geometric_vs_shading_normal_deg": float(np.degrees(geometric.angle(shade_world, 0.0))),
-                "polygon_geometric_normal": list(normal), "custom_split_normals": bool(mesh.has_custom_normals)}
-    return None
+        closure_mm = float(np.linalg.norm(edges @ uv - offset) * units_mm)
+        if closure_mm > NATIVE_POINT_TOLERANCE_MM:
+            continue
+        weights = np.r_[1. - uv.sum(), uv]
+        # A finite ray-hit tolerance cannot establish a unique side of an edge.
+        opposite_lengths = np.linalg.norm(world[[1, 2, 0]] - world[[2, 0, 1]], axis=1)
+        twice_area = np.linalg.norm(np.cross(edges[:, 0], edges[:, 1]))
+        clearance_mm = float(np.min(weights * twice_area / opposite_lengths) * units_mm)
+        if clearance_mm >= -NATIVE_POINT_TOLERANCE_MM:
+            witnesses.append((triangle, weights, closure_mm, clearance_mm))
+    if len(witnesses) != 1 or witnesses[0][3] <= NATIVE_POINT_TOLERANCE_MM:
+        return None
+    triangle, weights, closure_mm, clearance_mm = witnesses[0]
+    try:
+        normal_matrix = np.linalg.inv(linear).T
+    except np.linalg.LinAlgError:
+        return None
+    geometric = normal_matrix @ np.asarray(triangle.normal)
+    shading = weights @ np.asarray([mesh.corner_normals[row].vector for row in triangle.loops])
+    shade_world = normal_matrix @ shading
+    angle = (float(np.degrees(np.arctan2(np.linalg.norm(np.cross(geometric, shade_world)),
+                                       np.dot(geometric, shade_world))))
+             if np.linalg.norm(shade_world) > 0. else None)
+    return {"native_triangle": triangle.index, "barycentric": weights.tolist(), "world": list(position),
+            "world_closure_mm": closure_mm, "nearest_triangle_edge_mm": clearance_mm,
+            "geometric_vs_shading_normal_deg": angle, "polygon_geometric_normal": list(normal),
+            "custom_split_normals": bool(mesh.has_custom_normals)}
 
 
 def project(view, point):
@@ -82,9 +104,10 @@ def sample_point(scene, dep, obj, subject, views, point, skin, units):
     result["first_front"].update(skin_material=material in skin)
     if material not in skin:
         return {**result, "status": "other_surface_first"}
-    witness = source_witness(mesh, subject, hit)
+    witness = source_witness(mesh, subject, hit, units)
     if witness is None:
-        return {**result, "status": "unknown_native_triangle"}
+        return {**result, "status": "unknown_native_triangle",
+                "reason": "currently_hit_polygon_has_no_unique_verified_triangle_interior"}
     result["source"] = witness
     result["obliques"] = {}
     for name in ("oblique_a", "oblique_b"):
