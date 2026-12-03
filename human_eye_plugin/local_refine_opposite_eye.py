@@ -98,6 +98,8 @@ class _Budget:
         self.deadline_ns = deadline_ns
         self.box_rows = 0
         self.face_rows = 0
+        self.nasal_half_wall_ns = 0
+        self.nasal_half_extra_witnesses = 0
 
     def guard(self, box_rows=0, face_rows=0):
         self.check_deadline()
@@ -312,39 +314,120 @@ def _fraction_row(row):
     return tuple(Fraction(float(x)) for x in row)
 
 
+def _nasal_maximum(profile, resolution):
+    """Classify the maximum of a closed piecewise-linear half section."""
+    height = max(height for _, height in profile)
+    highest = [index for index, (_, level) in enumerate(profile) if level == height]
+    index = highest[-1]
+    offset = profile[index][0]
+    if len(highest) > 1:
+        start = index
+        while start > 0 and profile[start - 1][1] == height:
+            start -= 1
+        return offset, height, "multiple", profile[start][0], ()
+    if index == 0:
+        return offset, height, "nasal_boundary", offset, ()
+    if index == len(profile) - 1:
+        return offset, height, "center_boundary", offset, ()
+    # The unique exact interior maximum has two lower adjacent knots. Find
+    # a position on each side where the drop also exceeds reading resolution.
+    flanks = tuple(next((row for row in rows if height - row[1] > resolution), None)
+                   for rows in (reversed(profile[:index]), iter(profile[index + 1:])))
+    return offset, height, "interior", offset, flanks
+
+
+def _nasal_evidence(intervals, half, scale, origin, along, first, angle, mask, adjacent,
+                    polygons, materials, triangles, known, budget):
+    start = perf_counter_ns()
+    try:
+        depth_start = intervals[0][2].depth(-half)
+        depth_end = intervals[-1][2].depth(half)
+        profile = []
+        faces = {}
+        for left, right, span in intervals:
+            if right > 0:
+                break
+            for position in (left, right):
+                if position in faces:
+                    continue
+                chord = depth_start + (depth_end - depth_start) * (position + half) / (2 * half)
+                profile.append((position, (span.depth(position) - chord) * scale))
+                faces[position] = span.face
+        offset, height, location, range_start, flanks = _nasal_maximum(profile, Fraction(str(_NUMERIC_MM)))
+        positions = dict.fromkeys((offset, range_start, *(row[0] for row in flanks if row is not None)))
+        pending = [point for point in positions if point not in known]
+        witnesses = {point: known[point] for point in positions if point in known}
+        if pending:
+            budget.nasal_half_extra_witnesses += len(pending)
+            probes = _confirmed([origin + float(point) * along for point in pending], first, angle,
+                                mask, adjacent, float(scale), polygons=polygons)
+            for point, (hit, issue) in zip(pending, probes, strict=True):
+                expected = faces[point]
+                if hit is not None and hit[0] != expected and hit[0] not in adjacent[expected]:
+                    hit, issue = None, "front_native_span_mismatch"
+                witnesses[point] = hit, issue
+
+        def reading(point, level):
+            face, weights, _ = witnesses[point][0]
+            return {"offset_from_center_mm": float(point * scale),
+                    "toward_nose_mm": float(-point * scale),
+                    "outward_above_own_chord_mm": float(level),
+                    "source": _source(face, triangles, polygons, materials, weights)}
+
+        crest = {"status": "unknown", "reason": f"maximum_at_{location}"}
+        missing = witnesses[offset][1] or witnesses[range_start][1]
+        if missing:
+            return {"status": "unknown", "reason": missing}, {"status": "unknown", "reason": missing}
+        maximum = {"status": "measured", "location": location, "unique": location != "multiple",
+                   **reading(offset, height)}
+        if location == "multiple":
+            crest["reason"] = "non_unique_maximum"
+            if range_start != offset:
+                maximum["equal_height_range_toward_nose_mm"] = [float(-offset * scale), float(-range_start * scale)]
+                maximum["range_start_source"] = reading(range_start, height)["source"]
+        if location == "interior":
+            missing_flank = next((witnesses[row[0]][1] for row in flanks
+                                  if row is not None and witnesses[row[0]][1]), None)
+            if missing_flank or any(row is None for row in flanks):
+                crest["reason"] = missing_flank or "two_flank_drops_above_resolution_unverified"
+            else:
+                crest = {"status": "measured", **reading(offset, height),
+                         "flanks": {name: {**reading(point, level), "drop_mm": float(height - level)}
+                                    for name, (point, level) in zip(("toward_nose", "toward_center"), flanks,
+                                                                     strict=True)}}
+        return maximum, crest
+    finally:
+        budget.nasal_half_wall_ns += perf_counter_ns() - start
+
+
 def _section_result(blocks, mask, frame, side, seed, first, angle, adjacent, scale_mm, polygons, materials, budget):
     origin = frame.anchors[side]
     along = frame.toward_temple[side]
     basis = _dual(along, frame.up, frame.outward)
-    half = Fraction(str(_SECTION_WIDTH_MM / 2)) / Fraction(str(scale_mm))
-    epsilon = Fraction(str(_FIRST_LAYER_MM)) / Fraction(str(scale_mm))
+    scale = Fraction(str(scale_mm))
+    half = Fraction(str(_SECTION_WIDTH_MM / 2)) / scale
+    epsilon = Fraction(str(_FIRST_LAYER_MM)) / scale
     # The proof covers the entire front first-hit line. Angled validation
     # independently rechecks each proven span midpoint and the three anchors.
     budget.guard()
     report, intervals = _section(blocks, mask, basis, _fraction_row(origin), half, frame.outward,
-                                 Fraction(str(scale_mm)), epsilon, seed)
+                                 scale, epsilon, seed)
     budget.guard()
     evidence = []
     for left, right, span in intervals:
         midpoint = (left + right) / 2
-        evidence.append((float(midpoint), span.face))
+        evidence.append((midpoint, span.face))
     for offset, mark in zip((-half, Fraction(0), half), report["landmarks"], strict=True):
-        evidence.append((float(offset), mark["source_triangle"]))
-    traced = _confirmed([origin + offset * along for offset, _ in evidence], first, angle,
+        evidence.append((offset, mark["source_triangle"]))
+    traced = _confirmed([origin + float(offset) * along for offset, _ in evidence], first, angle,
                         mask, adjacent, scale_mm, polygons=polygons)
     for (offset, expected), (hit, issue) in zip(evidence, traced, strict=True):
         if issue or hit[0] != expected and hit[0] not in adjacent[expected]:
-            raise _Unknown(issue or "front_native_span_mismatch", at_mm=offset * scale_mm,
+            raise _Unknown(issue or "front_native_span_mismatch", at_mm=float(offset * scale),
                            source_triangle=expected)
-    nasal = [(offset, height) for offset, height in report["profile_xy_mm"] if offset < 0.]
-    offset, height = max(nasal, key=lambda x: (x[1], x[0]))
-    crest_probe = _confirmed([origin + offset * along / scale_mm], first, angle, mask, adjacent,
-                             scale_mm, polygons=polygons)[0]
-    crest = {"status": "unknown", "reason": crest_probe[1]}
-    if crest_probe[0] is not None:
-        face, weights, _ = crest_probe[0]
-        crest = {"status": "measured", "offset_from_center_mm": offset, "outward_above_own_chord_mm": height,
-                 "source": _source(face, blocks[0][1][1], polygons, materials, weights)}
+    known = {offset: row for (offset, _), row in zip(evidence, traced, strict=True)}
+    maximum, crest = _nasal_evidence(intervals, half, scale, origin, along, first, angle, mask, adjacent,
+                                    polygons, materials, blocks[0][1][1], known, budget)
     mid = report["landmarks"][1]
     return {"status": "measured", "center_sag_mm": report["center_sag_mm"],
             "center_source": _source(seed, blocks[0][1][1], polygons, materials, mid["barycentric"]),
@@ -352,7 +435,7 @@ def _section_result(blocks, mask, frame, side, seed, first, angle, adjacent, sca
             "lowest_offset_toward_temple_mm": report["lowest_offset_mm"],
             "first_surface_intervals": report["verified_full_intervals"],
             "first_surface_native_faces": report["continuous_native_face_path"],
-            "separate_angle_witnesses": len(traced), "nasal_crest": crest}
+            "separate_angle_witnesses": len(traced), "nasal_crest": crest, "nasal_half_maximum": maximum}
 
 
 def _patch(masks, frame, first, angles, adjacent, scale_mm, polygons):
@@ -468,7 +551,10 @@ def measure(endpoint, registration, reference, *, allowed_vertices, protected_ve
         else:
             section = {"status": "unknown", "reason": "one_or_both_registered_sections_unverified", **sections}
         section.update(width_mm=_SECTION_WIDTH_MM, numeric_resolution_mm=_NUMERIC_MM,
-                       meaning="Positive sag is inward relative to that eye's own endpoint chord.")
+                       meaning="Positive sag is inward relative to that eye's own endpoint chord.",
+                       nasal_half_meaning=("Each maximum includes the nasal endpoint and center of the same full chord. "
+                                           "nasal_crest verifies whether that maximum is an interior peak. "
+                                           "Flanks follow the continuously verified front section with separate angled witnesses."))
         try:
             patch = _patch(masks, frame, first, angles, adjacent, scale_mm, polygons)
         except _Unknown as error:
@@ -496,5 +582,7 @@ def measure(endpoint, registration, reference, *, allowed_vertices, protected_ve
     except (ArithmeticError, IndexError, KeyError, TypeError, ValueError) as error:
         result = unknown(str(error)[:160], binding=binding)
     return {**result, "wall_ns": perf_counter_ns() - started,
-            "work": {"ray_box_rows": budget.box_rows, "ray_candidate_faces": budget.face_rows}}
+            "work": {"ray_box_rows": budget.box_rows, "ray_candidate_faces": budget.face_rows,
+                     "nasal_half_wall_ns": budget.nasal_half_wall_ns,
+                     "nasal_half_extra_witnesses": budget.nasal_half_extra_witnesses}}
 

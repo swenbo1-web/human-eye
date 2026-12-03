@@ -572,7 +572,10 @@ class LocalRefinement:
                 details.append("opposite_eye_change")
             schema["properties"]["profile_detail"] = {
                 "enum": details,
-                "description": "On review, opposite_eye measures the current registered bilateral section and coverage.",
+                "description": (
+                    "On review, opposite_eye measures the registered bilateral section and coverage. "
+                    "Each nasal_half_maximum includes the nasal endpoint and center. "
+                    "A measured nasal_crest verifies an interior maximum with a drop on each side."),
             }
             schema["properties"]["reference_ref"] = {
                 "const": self.opposite_eye_ref,
@@ -589,7 +592,8 @@ class LocalRefinement:
                 tool["description"] += (
                     " To measure the two registered eye areas on this saved scene, use review with preview_ref=current, "
                     "profile_detail=opposite_eye and the current reference_ref from this schema. Returns the measured "
-                    "line, area coverage and unknowns. The opposite eye is a read-only reference and is never editable."
+                    "line, nasal-half maxima, confirmed interior peaks, area coverage and unknowns. "
+                    "The opposite eye is a read-only reference and is never editable."
                 )
                 if self.opposite_eye_change:
                     schema["properties"]["reference_ref"]["description"] += (
