@@ -136,6 +136,39 @@ def _verify_registration(spec, host, patch, obj, data):
     return np.asarray(patch["barycentric"], dtype=float) @ points[patch["corners"]]
 
 
+def _automatic(spec, store, obj, data):
+    from .local_refine_corner_localize import discover
+
+    scene = bpy.context.scene
+    automatic = spec["eye_shading"]["automatic"]
+    native.require(automatic["object_name"] == spec["registration"]["object_name"]
+                   and automatic["frame"] == spec["registration"]["frame"]
+                   and automatic["units_m"] == spec["registration"]["units_m"],
+                   "local_refine_shading_automatic_subject_mismatch")
+    context = native.fingerprint([data["state_sha256"],_snapshot_context(obj),native.frame_identity(scene),
+                                   native.scene_manifest(scene),spec["registration"],spec["eye_shading"]])
+    cached = store.get("automatic")
+    if cached is None or cached[0] != context:
+        result = discover(spec,obj,data)
+        store["automatic"] = context,result
+        return result
+    return cached[1]
+
+
+def _automatic_visual(spec, patch, anchor):
+    from .local_refine_coarse_eye_native import Camera
+
+    front = Camera(spec["eye_shading"]["automatic"]["cameras"]["front"])
+    side = Camera(spec["eye_shading"]["automatic"]["cameras"]["oblique"])
+    projected = side.origin(side.pixels(anchor))
+    points = {"triangle":patch["triangle"],"polygon":patch["polygon"],"vertices":patch["corners"],
+              "corner_loops":patch["anchor_loops"],"barycentric":patch["barycentric"]}
+    closeup = {"center_triangle":patch["triangle"],"target":anchor.tolist(),"position":projected.tolist(),
+               "scale":min(.025/spec["registration"]["units_m"],spec["visual"]["views"]["target_angle"]["scale"]*.55),
+               "markers":[points],"outward":front.back.tolist()}
+    return visual.validate({**spec["visual"],"closeup":closeup})
+
+
 def _assess(spec, host, store, original):
     if store.get("active") is not None:
         native.require("region_ref" not in spec, "local_refine_shading_existing_draft_review_or_revert_first")
@@ -143,7 +176,8 @@ def _assess(spec, host, store, original):
     store.pop("assessment", None)
     _frame(spec)
     native.require(native.file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
-    if "region_ref" not in spec:
+    automatic = "automatic" in spec["eye_shading"]
+    if not automatic and "region_ref" not in spec:
         selection = []
         subject = spec["registration"]["object_name"]
         for patch in spec["eye_shading"]["patches"]:
@@ -154,19 +188,34 @@ def _assess(spec, host, store, original):
             selection.append({"tool": "human_eye_scene_observe", "arguments": observe,
                               "role": "shading_patch" if patch["permission"] else "protected_observation"})
         return _keep("registered_material_surface_observation_required", next_observations=selection)
-    selected = spec["region_ref"]["source_triangle_indices"]
-    patch = next((row for row in spec["eye_shading"]["patches"] if selected == [row["triangle"]]), None)
-    if patch is None:
-        return _keep("choose_one_registered_skin_patch")
     obj = bpy.context.scene.objects.get(spec["registration"]["object_name"])
     native.require(obj is not None and not obj.modifiers, "local_refine_shading_unqualified_current_skin")
     baseline = layer.snapshot(obj)
+    if automatic:
+        report, patches = _automatic(spec,store,obj,baseline)
+        selection = spec.get("region_ref",{}).get("source_triangle_indices",[])
+        if not selection:
+            known = [row for row in report["nominations"] if row["source_triangle"] in patches]
+            return {**_keep("bind_current_native_corner_evidence" if known else "no_safe_local_shading_proposal"),
+                    "corner_evidence":report,"next_observations":[row["native_source_read"] for row in known],
+                    "picture_request":_action(spec,"diagnose_visible_seam",pictures="overview")}
+        patch = patches.get(selection[0]) if len(selection)==1 else None
+        evidence = next((row for row in report["nominations"] if selection==[row["source_triangle"]]),None)
+        if patch is None:
+            return _keep("native_corner_evidence_does_not_authorize_this_scope",corner_evidence=evidence)
+    else:
+        selected = spec["region_ref"]["source_triangle_indices"]
+        patch = next((row for row in spec["eye_shading"]["patches"] if selected == [row["triangle"]]), None)
+        if patch is None:
+            return _keep("choose_one_registered_skin_patch")
     anchor = _verify_registration(spec, host, patch, obj, baseline)
     visible = _anchor_views(spec, obj, anchor, patch["polygon"])
     common = {"source_triangle": patch["triangle"], "source_polygon": patch["polygon"],
               "pose_frame": spec["registration"]["frame"], "read_only": True, "writes": 0,
               "anchor_visibility": visible, "geometry_repaired": False, "material_slot": patch["material_slot"],
               "authorized_shading_corners": len(patch["permission"]["loops"]) if patch["permission"] else 0}
+    if automatic:
+        common["corner_evidence"] = evidence
     if not all(row["first_layer"] == "same_registered_skin" for row in visible.values()):
         return _keep("registered_skin_covered_or_unverified", **common,
                      shape=chord_reading({"status": "unknown", "target_depth_mm": None}),
@@ -205,7 +254,8 @@ def _assess(spec, host, store, original):
     identity = _snapshot_context(obj)
     assessment = native.token("shading-assessment")
     store["assessment"] = {"ref": assessment, "patch": patch, "plans": plans, "baseline": baseline, "context": identity,
-                           "obj": obj.name, "obj_uid": str(obj.session_uid), "anchor": anchor, "shape": shape, "shading": shading}
+                           "obj": obj.name, "obj_uid": str(obj.session_uid), "anchor": anchor, "shape": shape,
+                           "shading": shading, "visual": _automatic_visual(spec,patch,anchor) if automatic else spec["visual"]}
     return {"status": "assessed", **common, "shape": shape, "shading": shading, "assessment_ref": assessment,
             "base_sha256": identity[0]["state_sha256"],
             "surface_visibility": coverage, "safe_to_preview": True,
@@ -276,6 +326,7 @@ def _preview(spec, store, original, root):
                    "local_refine_shading_assessment_expired_or_unauthorized")
     amount = spec.get("amount", "full")
     checked = {**checked, "plan": checked["plans"][amount]}
+    spec = {**spec,"visual":checked["visual"]}
     obj = bpy.context.scene.objects.get(checked["obj"])
     native.require(obj is not None, "local_refine_shading_subject_unavailable")
     _current(spec, obj, checked, checked["context"], False)
@@ -304,6 +355,7 @@ def _preview(spec, store, original, root):
 
 
 def _look(spec, obj, draft):
+    spec = {**spec,"visual":draft["source"]["visual"]}
     config = spec["visual"]
     roles = visual.VIEW_SETS[spec["view_set"]]
     initial = not draft["photos"]
@@ -382,6 +434,17 @@ def dispatch(spec, host):
     storage = bpy.app.driver_namespace.setdefault("human_eye_shading_transaction_v1", {})
     store = storage.setdefault(spec["session_id"], {"commits": {}})
     op = spec["op"]
+    if op == "diagnose_visible_seam" and "automatic" in spec["eye_shading"]:
+        from .local_refine_visible_seam_native import dispatch as read_seam
+
+        read = read_seam({**spec,"coarse_eye":spec["eye_shading"]["automatic"]})
+        if not read["candidates"] and store.get("active") is None and not spec.get("pixel"):
+            obj = bpy.context.scene.objects.get(spec["registration"]["object_name"])
+            if obj is not None and not obj.modifiers:
+                report,_ = _automatic(spec,store,obj,layer.snapshot(obj))
+                read["native_corner_followup"] = [row for row in report["nominations"] if row["proposed_readonly_corners"]]
+                read["assess_normal_directions"] = _action(spec,"assess_shading")
+        return read
     if op == "assess_shading":
         return _assess(spec, host, store, original)
     if op == "preview_shading":

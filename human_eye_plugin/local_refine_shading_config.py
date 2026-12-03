@@ -52,6 +52,13 @@ def chord_reading(shape):
 
 
 def validate(settings):
+    if type(settings) is dict and set(settings) == {"automatic", "writable"}:
+        from .local_refine_coarse_eye_config import validate as coarse_settings
+
+        automatic = coarse_settings(settings["automatic"])
+        if type(settings["writable"]) is not bool or automatic["arm"] != "rules" or "weights" in automatic:
+            raise ValueError("local_refine_shading_automatic_scope_invalid")
+        return {"automatic": automatic, "writable": settings["writable"]}
     if (type(settings) is not dict or set(settings) != {"patches"}
             or type(settings["patches"]) is not list or not 1 <= len(settings["patches"]) <= 4):
         raise ValueError("local_refine_shading_registered_patches_required")
@@ -92,7 +99,7 @@ def validate(settings):
     return deepcopy(settings)
 
 
-def tool_schema(tool):
+def tool_schema(tool, *, automatic=False):
     properties = tool["inputSchema"]["properties"]
     keys = {field for names in FIELDS.values() for field in names} | {"op", "session_id", "view_set", "region_ref", "amount"}
     for key in set(properties) - keys:
@@ -111,10 +118,30 @@ def tool_schema(tool):
         "Only if this task permits a shading preview, follow the returned preview_shading request. It preserves "
         "eye shape. View the exact draft, review, and select commit or revert. Protected or occluded skin stays fixed."
     )
+    if automatic:
+        properties["op"]["enum"] += ["diagnose_visible_seam"]
+        properties["pictures"] = {"enum": ["none", "overview", "detail"]}
+        properties["picture_ref"] = {"type": "string"}
+        properties["pixel"] = {"type": "array", "minItems": 2, "maxItems": 2,
+                               "items": {"type": "integer", "minimum": 0, "maximum": 1439}}
+        properties["candidate_index"] = {"type": "integer", "minimum": 1, "maximum": 3}
+        tool["description"] = (
+            "For an uneven eye region, diagnose_visible_seam returns the current original pictures on pictures=overview "
+            "and reads visible image edges. The original response may return a verified native corner lead even with "
+            "no optical signal. Use assess_shading without a region to find current same-layer normal evidence. "
+            "Follow a returned native scene_observe request and assess_shading with its region_ref. Only the exact "
+            "reply with a try_shading action permits an explicit preview. It preserves the shape and may be reverted. "
+            "Use the actual draft's pictures and review before an explicitly selected save. A native read does not "
+            "extend the pre-approved corner scope. An absent reference, lid or visibility evidence stays unknown."
+        )
     return tool
 
 
-def request(args, default_session, session):
+def request(args, default_session, session, *, automatic=False):
+    if automatic and type(args) is dict and args.get("op") == "diagnose_visible_seam":
+        from .local_refine_coarse_eye_config import arguments
+
+        return arguments(args,default_session,session,visible_seam=True)
     if type(args) is not dict or type(args.get("op")) is not str or args["op"] not in FIELDS:
         raise ValueError("local_refine_choose_registered_shading_operation")
     if args.get("session_id", default_session) != session:

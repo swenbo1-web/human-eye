@@ -22,7 +22,12 @@ def propose(spec, scope, obj, live, amount):
     native.require(scope["active"] is None and "eye_surface" in spec,
                    "local_refine_eye_surface_requires_original_live_scope")
     work = {"allowance": occlusion._Allowance(), "prefilter": True}
-    if "eye_transition_guide" in spec:
+    if "expression_repair" in spec:
+        from .local_refine_expression_native import estimate_delta,oblique_check
+
+        work["secondary_view"] = oblique_check(spec)
+        delta, estimate = estimate_delta(spec,scope,obj,live,amount)
+    elif "eye_transition_guide" in spec:
         from .local_refine_eye_guide import reconstruct_guided_delta
 
         delta, estimate = reconstruct_guided_delta(spec, scope, obj, amount)

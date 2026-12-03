@@ -309,6 +309,9 @@ def _appearance(scene, obj, geometry):
 
 
 def dispatch(spec, host=None):
+    if spec["op"] == "plan_expression_geometry":
+        from .local_refine_expression_native import plan
+        return plan(spec)
     if spec["op"] == "diagnose_visible_seam":
         from .local_refine_visible_seam_native import dispatch as seam_dispatch
         return seam_dispatch(spec)

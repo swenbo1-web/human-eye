@@ -274,8 +274,18 @@ def _target_envelope_blockers(boxes, subject, target_rows, work, guard):
         stats["wall_ns"] = perf_counter_ns() - started
 
 
-def check(snapshot, subject, changed, *, origin, direction, reach, tolerance, metres, guard,
-          allowance=None, prefilter=False, _collect=False, _registered_row=None, surface_rows=None):
+def check(snapshot, subject, changed, *, secondary_view=None, **kwargs):
+    front = _check_one_view(snapshot,subject,changed,**kwargs)
+    if secondary_view is None or front["status"] != "clear":
+        return front
+    second = _check_one_view(snapshot,subject,changed,**{**kwargs,**secondary_view})
+    if second["status"] == "clear":
+        return {**front,"secondary_view":second}
+    return {**second,"front_view":front,"failed_registered_view":"oblique"}
+
+
+def _check_one_view(snapshot, subject, changed, *, origin, direction, reach, tolerance, metres, guard,
+                    allowance=None, prefilter=False, _collect=False, _registered_row=None, surface_rows=None):
     """Prove first-layer coverage on all triangles incident to moved vertices at one endpoint.
 
     The plane through the registered origin is translated parallel to itself for

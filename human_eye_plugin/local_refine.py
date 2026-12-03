@@ -165,7 +165,7 @@ class LocalRefinement:
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
-                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye"}):
+                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -381,24 +381,28 @@ class LocalRefinement:
             raise ValueError("local_refine_required_regional_visual_review_needs_owned_delivery")
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
-        self.eye_surface_enabled = "eye_surface" in settings
+        self.expression_repair = "expression_repair" in settings
+        self.eye_surface_enabled = "eye_surface" in settings or self.expression_repair
         self.eye_shading = "eye_shading" in settings
         if self.eye_shading:
             from .local_refine_shading_config import validate
 
-            if (self.visual is None or "closeup" not in self.visual or self.reopen is None
+            registered_shading = validate(settings["eye_shading"])
+            automatic = "automatic" in registered_shading
+            if (self.visual is None or (not automatic and "closeup" not in self.visual) or self.reopen is None
                     or self.review_file is not None or self.eye_surface_enabled
                     or self.regional_permission is not None or self.center_permission is not None
                     or self.guided_actions or self.opposite_eye_ref is not None):
                 raise ValueError("local_refine_require_dedicated_owned_shading_session")
-            self.spec["eye_shading"] = validate(settings["eye_shading"])
+            self.spec["eye_shading"] = registered_shading
             self._shading_published = None
-            service.host.enable_local_refine(eye_shading=True)
+            service.host.enable_local_refine(eye_shading=True,coarse_eye=automatic,visible_seam=automatic,
+                                             eye_corner_localize=automatic)
             return
         visible_only = settings.get("eye_surface_visible_only", False)
         if type(visible_only) is not bool or (visible_only and not self.eye_surface_enabled):
             raise ValueError("local_refine_eye_surface_visible_only_requires_owned_reconstruction")
-        self.eye_damage_discrimination = settings.get("eye_damage_discrimination", False)
+        self.eye_damage_discrimination = settings.get("eye_damage_discrimination", self.expression_repair)
         if (type(self.eye_damage_discrimination) is not bool or
                 self.eye_damage_discrimination and not self.eye_surface_enabled):
             raise ValueError("local_refine_eye_damage_requires_owned_reconstruction")
@@ -412,8 +416,16 @@ class LocalRefinement:
                     or self.opposite_eye_ref is not None or self.measurement is not None
                     or not {"portrait", "front", "target_angle"} <= self.visual.get("views", {}).keys()):
                 raise ValueError("local_refine_eye_surface_requires_separate_editable_comparison")
-            validate_eye_surface(settings["eye_surface"])
-            self.spec["eye_surface"] = deepcopy(settings["eye_surface"])
+            if self.expression_repair:
+                from .local_refine_expression_config import validate as validate_expression
+
+                if registration or "eye_surface" in settings or self.eye_transition_enabled:
+                    raise ValueError("local_refine_expression_discovers_current_scope_from_coarse_observation")
+                self.spec["expression_repair"] = validate_expression(settings["expression_repair"],workspace,output)
+                self.spec["eye_surface"] = {}
+            else:
+                validate_eye_surface(settings["eye_surface"])
+                self.spec["eye_surface"] = deepcopy(settings["eye_surface"])
             if self.eye_damage_discrimination:
                 self.spec["eye_damage_discrimination"] = True
             if visible_only:
@@ -427,6 +439,8 @@ class LocalRefinement:
                 validate_eye_guide(guide)
                 self.spec["eye_transition_guide"] = deepcopy(guide)
                 service.host.enable_local_refine(eye_surface=True, eye_transition=True)
+            elif self.expression_repair:
+                service.host.enable_local_refine(eye_surface=True,coarse_eye=True,visible_seam=True,expression_repair=True)
             else:
                 service.host.enable_local_refine(eye_surface=True)
         elif self.center_nose_balance:
@@ -465,7 +479,7 @@ class LocalRefinement:
         if getattr(self, "eye_shading", False):
             from .local_refine_shading_config import tool_schema
 
-            return tool_schema(tool)
+            return tool_schema(tool,automatic="automatic" in self.spec["eye_shading"])
         if not getattr(self, "eye_damage_discrimination", False):
             schema["properties"]["op"]["enum"].remove("assess_eye_damage")
         if not getattr(self, "eye_transition_enabled", False):
@@ -746,6 +760,16 @@ class LocalRefinement:
                     "This only measures. Explicitly preview on the reversible shape-key layer to try a continuous "
                     "transition within the registered protection. Review the exact draft and its matched images before "
                     "selecting, saving or reverting. Verify any saved copy by independently reopening it.")
+            if getattr(self,"expression_repair",False):
+                schema["properties"]["op"]["enum"] += ["diagnose_coarse_eye","diagnose_visible_seam"]
+                schema["properties"]["pictures"] = {"enum":["none","overview"],"description":"Optional real current images on a diagnosis."}
+                tool["description"] = (
+                    "For an under-eye dent start with diagnose_coarse_eye using the licensed rough area. "
+                    "Use its next_read to get the exact current region. Then bind reconstruct_eye and use the "
+                    "read-only assess_eye_damage action. Only an eligible outcome and the user's explicit "
+                    "permission allow one reversible preview. Check matched graphics and the exact review "
+                    "before keeping, reverting or saving. Any unsupported area stays fixed. The optional "
+                    "diagnose_visible_seam checks appearance, and does not replace geometric evidence.")
         return tool
 
     def _action(self, op, **args):
@@ -760,6 +784,8 @@ class LocalRefinement:
                 or value.get("result_kind") != "source_region" or value.get("status") not in {"complete", "partial"}):
             return None
         registration = self.spec["registration"]
+        if not registration:
+            return None
         binding = value["binding"]
         facts = value["facts"]["region"]
         region = value["region_ref"]
@@ -1367,7 +1393,7 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
-        if getattr(self, "coarse_eye", False):
+        if getattr(self, "coarse_eye", False) or "_coarse_eye_images" in value:
             from .local_refine_coarse_eye_config import response_images
 
             return response_images(value, Path(self.spec["output_root"]))
@@ -1702,6 +1728,9 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if (getattr(self,"expression_repair",False) and type(args) is dict
+                and args.get("op") in {"diagnose_coarse_eye","diagnose_visible_seam"}):
+            return self._execute_expression_observation(args,default_session)
         if getattr(self, "coarse_eye", False):
             from .local_refine_coarse_eye_config import arguments
 
@@ -1777,10 +1806,35 @@ class LocalRefinement:
                 self._ordinary_observation = None
             raise
 
+    def _execute_expression_observation(self,args,default_session):
+        if (args.keys()-{"op","session_id","pictures"} or args.get("session_id",default_session)!=self.session_id
+                or args.get("pictures","none") not in ("none","overview")):
+            raise ValueError("local_refine_expression_observation_arguments_invalid")
+        service = self.service
+        if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
+            raise ValueError("local_refine_expression_source_identity_unverified")
+        observation = self.spec["expression_repair"]["observation"]
+        if args["op"] == "diagnose_visible_seam":
+            job = {**args,**self.spec,"coarse_eye":observation,"pictures":args.get("pictures","none")}
+        else:
+            job = {**args,**self.spec,"coarse_eye":observation,"op":"plan_expression_geometry",
+                   "pictures":args.get("pictures","none")}
+        with service.host.transaction():
+            service._check_request_budget("before_local_refine_expression_observation")
+            measured = service.host.local_refine({**job,"deadline_ns":self._deadline()})
+        registration = measured.pop("_expression_registration",None)
+        if registration is not None:
+            if self.spec["registration"] and self.spec["registration"] != registration:
+                raise ValueError("local_refine_expression_active_registration_changed")
+            self.spec["registration"] = registration
+            self.visual = measured.pop("_expression_visual")
+            self.spec["visual"] = self.visual
+        return measured
+
     def _execute_shading(self, args, default_session):
         from .local_refine_shading_config import request
 
-        args = request(args, default_session, self.session_id)
+        args = request(args,default_session,self.session_id,automatic="automatic" in self.spec["eye_shading"])
         service = self.service
         if not service.config.get("enabled", True):
             raise ValueError("local_refine_service_disabled")
