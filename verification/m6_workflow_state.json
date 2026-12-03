@@ -30,15 +30,31 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "只有两眼粗区时，插件能否由真实证据定位形状与着色问题，怎样区分照明，什么时候周边足以给出目标曲面？",
-    "plan_revision": "5e85315f0fc2e8dd3e106b892c6e843cd355f9c8",
+    "next_research_question": "从真实眼周画面的可见分界出发，能否独立区分曲面、着色、贴图和灯光的贡献，并在许可皮肤上修出同稿两视可验证、周边连续的结果？",
+    "plan_revision": null,
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-VISIBLE-SEAM-REFERENCE-072",
+    "status": "ready_for_dispatch",
+    "contract": "docs/M6_PLUGIN_VISIBLE_SEAM_REFERENCE_072_TASK.md",
+    "contract_commit": null,
+    "contract_blob": null,
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "22d449c99038ac5fe43086e6498b44b5c50971ea",
+    "baseline_product": "007a98965a03066050cb35331814bde14c5037ee",
+    "scope": "从双眼粗区实图找可见分界，以同源两侧与单因素渲染查成因，分别检验风持受许可皮肤和独立来源的实际改善、过渡与可编辑交付。",
+    "candidate_deployed": false,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false,
+    "awaiting_user_blind_feedback": false
+  },
+  "prior_plugin_coarse_eye_cause_071": {
     "id": "M6-PLUGIN-COARSE-EYE-CAUSE-071",
-    "status": "dispatched_coarse_region_localization_cause_and_surface_support",
+    "status": "reviewed_coarse_rank_missed_held_out_damage_and_wind_band",
     "contract": "docs/M6_PLUGIN_COARSE_EYE_CAUSE_071_TASK.md",
     "contract_commit": "5e85315f0fc2e8dd3e106b892c6e843cd355f9c8",
     "contract_blob": "c5711f1af6ce90e611d3154ebc47c57c5b227c0e",
@@ -49,8 +65,17 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
-    "awaiting_user_blind_feedback": false
+    "awaiting_implementation_callback": false,
+    "awaiting_user_blind_feedback": false,
+    "implementation_commit": "22d449c99038ac5fe43086e6498b44b5c50971ea",
+    "product": "007a98965a03066050cb35331814bde14c5037ee",
+    "raw_count": 3966,
+    "raw_inventory_sha256": "5e958dbfe18e33bec98ba171a467990686f644ce8741d0a5172e16f3982f74dc",
+    "review": "docs/M6_PLUGIN_COARSE_EYE_CAUSE_071_REVIEW.md",
+    "audit": "verification/m6_coarse_eye_071_review/REVIEW.json",
+    "image_probe": "verification/m6_coarse_eye_071_review/IMAGE_PROBE.json",
+    "native_correspondence": "verification/m6_coarse_eye_071_review/DONOR.json",
+    "continuation": "独立 Face 三种真损伤均漏检。风持实图按法线干预前后相邻像素的明暗翻转找到一个旧排序漏掉的色带，核心来源可查，但两处相邻位置换接对角的数值效果相反。转入真实渲染与现有许可区的独立交付检验。"
   },
   "prior_plugin_editable_shading_transition_070": {
     "id": "M6-PLUGIN-EDITABLE-SHADING-TRANSITION-070",
@@ -3103,6 +3128,14 @@
     "polling": false
   },
   "last_dispatch": {
+    "cycle_id": "M6-PLUGIN-VISIBLE-SEAM-REFERENCE-072",
+    "contract_commit": null,
+    "accepted": false,
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
+    "polling": false
+  },
+  "dispatch_plugin_coarse_eye_cause_071_history": {
     "cycle_id": "M6-PLUGIN-COARSE-EYE-CAUSE-071",
     "contract_commit": "5e85315f0fc2e8dd3e106b892c6e843cd355f9c8",
     "accepted": true,
