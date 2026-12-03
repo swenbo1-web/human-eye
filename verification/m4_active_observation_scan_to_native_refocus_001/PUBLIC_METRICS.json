@@ -258,7 +258,7 @@
     "independent_Blender": 1,
     "images": 2,
     "exit": 0,
-    "actual_matrices_match": 2,
+    "actual_matrices_match": 1,
     "whole_decoded_image_equality": 1,
     "selected_pixel_equality": 2,
     "selected_neighborhood_31x31_equality": 2,
@@ -272,7 +272,19 @@
         "changed_rgb_pixels": 0,
         "changed_alpha_pixels": 0,
         "max_absolute_channel_delta": 0,
-        "per_pixel_max_channel_delta_counts": {}
+        "per_pixel_max_channel_delta_counts": {},
+        "max_absolute_matrix_difference": {
+          "projection_matrix": 0.0,
+          "view_matrix": 0.0
+        },
+        "changed_pixel_centers_different_first_surface": 0,
+        "changed_pixel_center_source_counts": {
+          "on_selected_triangle": 0,
+          "on_other_witnessed_region_triangles": 0,
+          "on_other_first_surfaces": 0,
+          "background": 0,
+          "ambiguous": 0
+        }
       },
       {
         "rank": 2,
@@ -286,9 +298,25 @@
         "per_pixel_max_channel_delta_counts": {
           "1": 107,
           "2": 7
+        },
+        "max_absolute_matrix_difference": {
+          "projection_matrix": 0.0,
+          "view_matrix": 1.1920928244535389e-07
+        },
+        "changed_pixel_centers_different_first_surface": 0,
+        "changed_pixel_center_source_counts": {
+          "on_selected_triangle": 2,
+          "on_other_witnessed_region_triangles": 7,
+          "on_other_first_surfaces": 105,
+          "background": 0,
+          "ambiguous": 0
         }
       }
-    ]
+    ],
+    "actual_matrix_comparison": "number of camera pairs with both projection and view matrices exactly equal",
+    "actual_projection_matrices_exact": 2,
+    "actual_view_matrices_exact": 1,
+    "strict_reference_pass": false
   },
   "frozen_dependencies": 94,
   "archive_members_verified": 527
