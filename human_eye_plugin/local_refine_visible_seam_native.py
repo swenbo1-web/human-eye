@@ -109,6 +109,23 @@ def _candidate(entry,idx,ref,capture,scene,graph,obj,mesh,polys,config,spec,fron
                           "picture_ref":ref,"candidate_index":idx} if strongest else None}
 
 
+def _specified(point,ref,ranked,scene,graph,obj,mesh,polys,config,spec,front,angle):
+    if point is None:
+        return None
+    x,y = point
+    for side,area in ranked["coverage"].items():
+        a,b,c,d = area["image_box"]
+        if a <= x < c and b <= y < d:
+            result = _trace(point,front,angle,scene,graph,obj,mesh,polys,config)
+            result.update(screen_side=side,write_permission=False,next_read=None,close_view=None)
+            if result["status"] == "paired":
+                result.update(next_read=coarse._read_action(spec,obj.name,result["source_triangle"]),
+                    close_view={"op":"diagnose_visible_seam","session_id":spec["session_id"],"pictures":"detail",
+                                "picture_ref":ref,"pixel":point})
+            return result
+    return {"pixel":point,"status":"outside_registered_rough_range","write_permission":False}
+
+
 def dispatch(spec):
     started = perf_counter_ns()
     native.guard_deadline(spec)
@@ -143,7 +160,9 @@ def dispatch(spec):
         if point is not None and choice["close_view"]:
             del choice["close_view"]["candidate_index"]
             choice["close_view"]["pixel"] = point
+    specified = _specified(point,ref,ranked,scene,graph,obj,mesh,polys,config,spec,front,angle)
     result = {**ranked,"candidates":choices,"observation_ref":ref,"picture_ref":ref,
+              "specified_native":specified,
               "armed_source_file_sha256":source_hash,"source_geometry_sha256":captured["source_geometry_sha256"],
               "source_native_coverage":captured["coverage"],"source_object":obj.name,"frame":config["frame"],
               "render_controls":render["controls"],"source_render_counts":{"reused":reused,
@@ -155,17 +174,21 @@ def dispatch(spec):
         result["_coarse_eye_images"] = [{**photo,"observation_sha256":key,"view":role,"role":role,"original_crop":False}
                                         for role,photo in render["frames"].items()]
     if spec["pictures"] == "detail":
-        index = spec.get("candidate_index",1)-1
-        if index < len(choices):
-            witness = next((p for p in choices[index]["native_edge"] if p["status"] == "paired"),None)
-            if witness is not None:
-                _,w,_ = coarse.eye_band(config["eyes"][choices[index]["screen_side"]],front.size)
-                centred = {**witness,"eye_width_mm":w*front.world_per_pixel*config["units_m"]*1000}
-                images,work = coarse._frames(spec,obj,config,centred,key)
-                native.require(images[0]["role"] == "portrait" and images[0]["sha256"] == result["current_front_sha256"],
-                               "visible_seam_detail_original_photo_changed")
-                result.update(_coarse_eye_images=images,image_work=work)
-        if "_coarse_eye_images" not in result:
+        if specified is not None:
+            witness,side = specified,specified.get("screen_side")
+        else:
+            index = spec["candidate_index"]-1
+            choice = choices[index] if index < len(choices) else None
+            witness = next((p for p in choice["native_edge"] if p["status"] == "paired"),None) if choice else None
+            side = choice["screen_side"] if choice else None
+        if witness is not None and witness["status"] == "paired":
+            _,w,_ = coarse.eye_band(config["eyes"][side],front.size)
+            centred = {**witness,"eye_width_mm":w*front.world_per_pixel*config["units_m"]*1000}
+            images,work = coarse._frames(spec,obj,config,centred,key)
+            native.require(images[0]["role"] == "portrait" and images[0]["sha256"] == result["current_front_sha256"],
+                           "visible_seam_detail_original_photo_changed")
+            result.update(_coarse_eye_images=images,image_work=work)
+        else:
             result["detail_status"] = "unknown_no_verified_native_source"
     native.guard_deadline(spec)
     native.require(native.file_hash(approved)==source_hash,"visible_seam_armed_source_file_changed")
