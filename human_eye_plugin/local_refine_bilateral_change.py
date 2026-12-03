@@ -90,6 +90,26 @@ def _point_values(before, current, reference):
             "change_toward_reference_mm": abs(before - reference) - abs(current - reference)}
 
 
+def _point_detail(u, v, change, visible, point, valid):
+    measured = change[valid]
+    _need(np.isfinite(measured).all(), "opposite_eye_point_change_not_finite")
+    rows = np.full(valid.shape, "V", dtype=object)
+    rows[visible] = "R"
+    rows[point] = "E"
+    rows[valid] = measured.tolist()
+    return {"unit": "mm", "toward_temple_mm": u.tolist(), "up_mm": v.tolist(), "rows": rows.tolist(),
+            "quantity": "change_toward_reference_mm", "alignment": "nominal_registered_alignment",
+            "numeric_resolution_mm": _NUMERIC_MM,
+            "reading": ("Rows follow up_mm and columns follow toward_temple_mm. Each number is the before minus "
+                        "current absolute difference from the opposite eye in surface relief measured against the "
+                        "same-row endpoint chord. Positive means closer and negative means farther. Magnitudes at "
+                        "or below numeric_resolution_mm are within resolution. Zero is a measured value. Use the "
+                        "separate representative checks for evidence across alignment variants."),
+            "unknown_codes": {"V": "No common visible same-layer sample at this position.",
+                              "R": "The visible reference material point differs between the saved drafts.",
+                              "E": "The before and current comparisons lack verified same-row chord endpoints."}}
+
+
 def _nominal_witness(previous, current, before_grid, current_grid, row, column):
     def sources(scene, grid, side):
         visits = grid["traces"][side][row]
@@ -167,7 +187,8 @@ def _sample_perturbations(previous, current, frame, positions, u, v, row, column
     return {**evidence, "reason": "sampled_change_not_separated_from_numeric_error"}
 
 
-def compare(before, current, registration, reference, *, allowed_vertices, protected_vertices, deadline_ns, binding=None):
+def compare(before, current, registration, reference, *, allowed_vertices, protected_vertices, deadline_ns, binding=None,
+            include_points=False):
     """Return two sourced local comparisons, without authorizing observations as edits."""
     started = perf_counter_ns()
     budget = _Budget(deadline_ns)
@@ -197,7 +218,8 @@ def compare(before, current, registration, reference, *, allowed_vertices, prote
         old_ref, new_ref = (grid["traces"]["reference"] for grid in (orig, curr))
         stable_ref = np.asarray([[_same_reference(old, new, b, a) for b, a in zip(p, q, strict=True)]
                                  for p, q in zip(old_ref, new_ref, strict=True)])
-        point = orig["visible"] & curr["visible"] & stable_ref
+        visible = orig["visible"] & curr["visible"]
+        point = visible & stable_ref
         valid = orig["effective"] & curr["effective"] & point & stable_ref[:, :1] & stable_ref[:, -1:]
         report = _coverage(point, valid)
         enough = report["fraction"] >= _COVERAGE_MIN
@@ -236,6 +258,12 @@ def compare(before, current, registration, reference, *, allowed_vertices, prote
                                      "perturbations": _sample_perturbations(old, new, frame, positions, u, v, row, column,
                                                                              values, scale_mm, budget)}
         budget.check_deadline()
+        if include_points:
+            format_start = perf_counter_ns()
+            detail = _point_detail(u, v, change, visible, point, valid)
+            format_wall = perf_counter_ns() - format_start
+            budget.check_deadline()
+            output.update(point_detail=detail, point_detail_format_wall_ns=format_wall)
         output["status"] = "sampled" if report["valid"] else "unknown"
     except (ArithmeticError, IndexError, KeyError, TypeError, ValueError) as error:
         output["reason"] = str(error)[:160]

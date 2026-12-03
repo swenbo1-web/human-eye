@@ -594,9 +594,16 @@ class LocalRefinement:
                 if self.opposite_eye_change:
                     schema["properties"]["reference_ref"]["description"] += (
                         " Use the same registered reference with profile_detail=opposite_eye_change.")
+                    schema["properties"]["measurement_detail"]["description"] = (
+                        "On measure, summarize or return points for the registered target depth. On review with "
+                        "profile_detail=opposite_eye_change and the registered saved pair, explicitly send points "
+                        "for the signed change and unknowns by position. Omit this field for the paired summary "
+                        "and other review operations.")
                     tool["description"] += (
                         " Optionally use review with profile_detail=opposite_eye_change to compare the two configured saved "
-                        "drafts and identify where nearer-to-reference readings are stable or depend on alignment. Read only.")
+                        "drafts and identify where nearer-to-reference readings are stable or depend on alignment. "
+                        "For a specified position, send measurement_detail=points on that review and look up the "
+                        "cell by the indicated millimeter axes. Read only.")
         if self.review_originals_root is not None:
             schema["properties"]["deliver_originals"] = {"const": "current", "description": (
                 "Only on view_preview for a request to give the user the current saved draft's original images. "
@@ -1486,6 +1493,8 @@ class LocalRefinement:
         fields = {"op", "session_id", "preview_ref", "profile_detail", "reference_ref"}
         if self.opposite_eye_live:
             fields.add("scope_ref")
+        if change and self.opposite_eye_change and args.get("measurement_detail") == "points":
+            fields.add("measurement_detail")
         if set(args) - fields:
             raise ValueError("local_refine_operation_arguments_invalid")
         if self.opposite_eye_ref is None:
