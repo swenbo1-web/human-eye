@@ -228,6 +228,12 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
              "delivery_verification_deadline")
     root = Path(spec["output_root"]).resolve(strict=True)
     _require(root.is_dir(), "delivery_output_scope_invalid")
+    if not spec["registration"] and "expression_repair" in spec:
+        # A new stdio process has no live face binding. The isolated permit
+        # still pins the subject and pose; the cold worker checks the saved
+        # evaluation, original at weight zero, and the exact selected key.
+        observation = spec["expression_repair"]["observation"]
+        spec = {**spec, "registration": {key: observation[key] for key in ("object_name", "frame", "units_m")}}
     result = {"operation_id": op, "status": "unknown", "saved": False, "verified": False,
               "save_reapplied": False, "verification_cache_hit": False}
     try:

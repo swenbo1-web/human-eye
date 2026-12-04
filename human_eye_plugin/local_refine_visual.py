@@ -817,10 +817,10 @@ def preview_view(prepared, config, source, obj, preview_ref, geometry_sha, view_
 
 def _resolved_view_set(config, choice, initial):
     view_set = choice if choice is not None else (config.get("first_view_set", "detail") if initial else "detail")
-    if view_set == "closeup" and "closeup" not in config:
+    if view_set in {"closeup", "decision"} and "closeup" not in config:
         raise ValueError("local_refine_closeup_registration_required")
     if view_set not in VIEW_SETS:
-        if view_set not in {"impact", "visible_change"}:
+        if view_set not in {"impact", "visible_change", "decision"}:
             raise ValueError("local_refine_visual_view_set_invalid")
     return view_set
 
@@ -830,6 +830,8 @@ def _capture_roles(view_set):
         return PORTRAIT
     if view_set == "visible_change":
         return DETAIL + PORTRAIT
+    if view_set == "decision":
+        return CLOSEUP + DETAIL + PORTRAIT
     return VIEW_SETS[view_set]
 
 
@@ -975,8 +977,8 @@ def _response(prepared, config, cache, roles, preview_ref, view_set, initial, ap
             "base_render_state_sha256": prepared["baseline_signal"], "preview_render_state_sha256": signal,
             "camera_registration_sha256": prepared["signature"], "images": images,
             "side_guide": config.get("sides", {"orientation": "Use screen-left and screen-right as shown."})}
-    if view_set == "closeup":
-        before, current = (row["closeup_marker_sampling"] for row in images)
+    if view_set in {"closeup", "decision"}:
+        before, current = (row["closeup_marker_sampling"] for row in images if row["view"] == "closeup")
         center_triangle = config["closeup"]["center_triangle"]
         center = next(mark["full_xy"] for mark in before["marks"] if mark["triangle"] == center_triangle)
         if np.max(np.abs(np.asarray(center)-config["size"]/2)) > .05:

@@ -124,3 +124,25 @@ def continuous_stroke(points, faces, axis, radial, eligible, seeds, fixed, *, ma
                            matched_before_native_rounding=bool(abs(accepted_amount * shrink - scale_target) <= 1e-10))
             return finish(trial, "native_continuous_outward_stroke")
     return finish(None, "native_continuous_fold_cap_unverified")
+
+
+def draft_evidence(scope, live, registration, guard):
+    """Explain actual shape-key motion without inventing a healthy reference."""
+    guard()
+    before, after = scope["original"].world, live.world
+    move = (after - before) * (scope["metres"] * 1000.)
+    signed = move @ scope["direction"]
+    ids = registration["source_vertices"]
+    center = float(np.asarray(registration["barycentric"]) @ signed[ids])
+    moving = np.any(move != 0., axis=1)
+    distance = np.linalg.norm(move, axis=1)
+    hard = {name: int((moving & protected).sum()) for name, protected in scope["hard"].items()}
+    folds = fold_evidence(before, after, live.faces, moving)
+    return {"surface": "registered_visible_skin", "native_triangle": registration["source_triangle"],
+            "center_relative_to": "same_material_point_in_before_draft",
+            "center_outward_motion_mm": center, "positive_is": "outward_toward_registered_front",
+            "absolute_healthy_depth": "unknown_without_verified_target_curve",
+            "actual_total_motion_mm": float(distance.sum()), "actual_peak_motion_mm": float(distance.max()),
+            "changed_vertices": int(moving.sum()), "hard_position_changes": hard,
+            "outside_brush_position_changes": int((moving & ~(scope["weights"] > 0.)).sum()),
+            "adjacent_folds": folds}

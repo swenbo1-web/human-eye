@@ -382,6 +382,7 @@ class LocalRefinement:
         if self.require_regional_visual_review:
             self.spec["require_regional_visual_review"] = True
         self.expression_repair = "expression_repair" in settings
+        self.continuous_surface = False
         self.eye_surface_enabled = "eye_surface" in settings or self.expression_repair
         self.eye_shading = "eye_shading" in settings
         if self.eye_shading:
@@ -422,6 +423,7 @@ class LocalRefinement:
                 if registration or "eye_surface" in settings or self.eye_transition_enabled:
                     raise ValueError("local_refine_expression_discovers_current_scope_from_coarse_observation")
                 self.spec["expression_repair"] = validate_expression(settings["expression_repair"],workspace,output)
+                self.continuous_surface = self.spec["expression_repair"]["method"] in ("continuous_total", "continuous_peak")
                 self.spec["eye_surface"] = {}
             else:
                 validate_eye_surface(settings["eye_surface"])
@@ -770,6 +772,15 @@ class LocalRefinement:
                     "permission allow one reversible preview. Check matched graphics and the exact review "
                     "before keeping, reverting or saving. Any unsupported area stays fixed. The optional "
                     "diagnose_visible_seam checks appearance, and does not replace geometric evidence.")
+                if self.continuous_surface:
+                    schema["properties"]["view_set"]["enum"].append("decision")
+                    tool["description"] += (
+                        " Use the current preview's next_actions.view_decision for one exact-draft review bundle. "
+                        "Show the real PNG blocks for closeup_before, closeup_preview, target_angle_preview and "
+                        "portrait_preview alongside its decision_evidence and original links. In Code Mode call "
+                        "image on the corresponding blocks from result.content via their content_index. Text or "
+                        "printed base64 does not display the picture. Then send the returned review action and "
+                        "explicitly choose to retain or revert. Use the current original links only for that draft.")
         return tool
 
     def _action(self, op, **args):
@@ -1249,6 +1260,8 @@ class LocalRefinement:
                         "width": image["width"], "height": image["height"],
                         "camera_sha256": sha256(json.dumps(image["camera"], sort_keys=True).encode("utf8")).hexdigest(),
                         "appearance_sha256": value["render_appearance_sha256"]}
+        if value.get("view_set") == "decision":
+            known["decision_originals"] = value["originals_delivery"]["status"] == "complete"
 
     @staticmethod
     def _comparison_pictures(comparison, known):
@@ -1374,12 +1387,16 @@ class LocalRefinement:
                    "revert": self._action("revert", preview_ref=draft)}
         if self.visual is not None:
             actions["view_complete"] = self._action("view_preview", preview_ref=draft, view_set="complete")
+        if self.continuous_surface:
+            actions["view_decision"] = self._action("view_preview", preview_ref=draft, view_set="decision")
         if not self.profile_enabled:
             actions["measure"] = self._action("measure", scope_ref=known["scope"], preview_ref=draft)
         needed = self._selection_picture_roles()
         if "closeup_preview" in needed:
             actions["view_closeup"] = self._action("view_preview", preview_ref=draft, view_set="closeup")
-        if known["review_ref"] is not None and needed <= known["view_roles"] and self.reopen is not None:
+        shown = (needed <= known["signed_view_roles"] and known.get("decision_originals")
+                 if self.continuous_surface else needed <= known["view_roles"])
+        if known["review_ref"] is not None and shown and self.reopen is not None:
             identity = sha256(draft.encode("utf8")).hexdigest()[:32]
             actions["save_if_selected"] = self._action("commit", preview_ref=draft, review_ref=known["review_ref"],
                 operation_id="ordinary-" + identity, delivery="save_copy_and_reopen")
@@ -1419,19 +1436,23 @@ class LocalRefinement:
             expected = [view for view in views if view != "impact" and summary["equal_pixels_and_color"][view] is True]
             if views not in orders or coalesced != expected:
                 raise ValueError("local_refine_visible_change_roles_unverified")
-        elif decision:
+        elif decision and getattr(self, "eye_shading", False):
             from .local_refine_shading_config import DECISION_PICTURES
 
             views = tuple(view for view, _ in DECISION_PICTURES)
+        elif decision:
+            views = ("closeup", "front", "target_angle", "portrait")
         else:
             views = _VIEW_SETS[view_set]
-        roles = list(DECISION_PICTURES) if decision else [(view, state) for view in views for state in ("before", "preview")]
+        shade_decision = decision and getattr(self, "eye_shading", False)
+        roles = (list(DECISION_PICTURES) if shade_decision else
+                 [(view, state) for view in views for state in ("before", "preview")])
         if view_set == "impact" and rows == []:
             roles = []
         if (value["preview_ref"] != args["preview_ref"] or value["view_set"] != view_set
                 or type(rows) is not list or [(r["view"], r["state"]) for r in rows] != roles):
             raise ValueError("local_refine_current_preview_visual_roles_unverified")
-        if decision:
+        if shade_decision:
             if rows[0]["camera"] != rows[1]["camera"]:
                 raise ValueError("local_refine_preview_comparison_binding_mismatch")
         elif any(before["camera"] != preview["camera"] for before, preview in zip(rows[::2], rows[1::2], strict=True)):
@@ -1497,11 +1518,13 @@ class LocalRefinement:
             }}
         if decision:
             from .local_refine_originals import deliver_decision
+            from .local_refine_shading_config import DECISION_PICTURES
 
             self.service._check_request_budget("before_local_refine_decision_original_delivery")
+            by_role = {(row["view"], row["state"]): (row, source) for row, source in originals}
             value = {**value, "originals_delivery": deliver_decision(
                 Path(self.spec["output_root"]) / "open_local_refine_images", value["preview_ref"],
-                value["preview_render_state_sha256"], originals)}
+                value["preview_render_state_sha256"], [by_role[key] for key in DECISION_PICTURES])}
         elif deliver_originals:
             from .local_refine_originals import deliver
 
@@ -1679,7 +1702,9 @@ class LocalRefinement:
             if "deliver_originals" in args and (args["deliver_originals"] != "current"
                     or args.get("view_set") not in {"detail", "portrait", "complete"}):
                 raise ValueError("local_refine_originals_require_current_saved_photographs")
-            if (self.visual is None or view_set not in _VIEW_SETS
+            valid_decision = (view_set == "decision" and self.continuous_surface and self.visual is not None
+                              and "closeup" in self.visual)
+            if (self.visual is None or (view_set not in _VIEW_SETS and not valid_decision)
                     or view_set == "closeup" and (self.review_file is not None or all(
                         config.get("closeup") is None for config in (self.visual, self.regional_visual)))):
                 raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
@@ -1773,7 +1798,8 @@ class LocalRefinement:
             known = self._ordinary_draft
             needed = self._selection_picture_roles()
             if (known is not None and known["ref"] == args["preview_ref"]
-                    and needed <= known["signed_view_roles"]):
+                    and needed <= known["signed_view_roles"]
+                    and (not self.continuous_surface or known.get("decision_originals"))):
                 spec["visible_lift_visual_confirmed"] = [known["ref"], known["geometry"]]
         if self.require_regional_visual_review and spec["op"] == "commit":
             identity = {"session_id": spec["session_id"], "preview_ref": spec["preview_ref"]}

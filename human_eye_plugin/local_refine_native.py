@@ -1458,6 +1458,10 @@ def view_preview(spec, scope, obj):
                                  spec["deadline_ns"], registration=spec["registration"])
     verify_unchanged_context(scope, obj, spec)
     if regional is None:
+        if spec.get("view_set") == "decision":
+            from .local_refine_continuous import draft_evidence
+
+            result["decision_evidence"] = draft_evidence(scope, live, spec["registration"], lambda: guard_deadline(spec))
         return result
     kind = {"transition_draft": True, "transition": regional["proof"]} if regional.get("transition") else {
         "periphery": regional["proof"]}
