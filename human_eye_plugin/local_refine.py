@@ -165,7 +165,8 @@ class LocalRefinement:
                                                                 "require_regional_visual_review", "historical_transition", "local_profile",
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
-                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair"}):
+                                                                "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
+                                                                "surface_target"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -187,6 +188,15 @@ class LocalRefinement:
             raise ValueError("local_refine_approved_native_registration_required")
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
+        if "surface_target" in settings:
+            from .local_refine_surface_target_config import validate
+
+            if settings.keys() - expected - {"surface_target"} or registration:
+                raise ValueError("surface_target_requires_dedicated_read_only_session")
+            self.spec["surface_target"] = validate(settings["surface_target"])
+            self.surface_target = True
+            service.host.enable_local_refine(coarse_eye=True, surface_target=True)
+            return
         if "coarse_eye" in settings:
             from .local_refine_coarse_eye_config import validate
 
@@ -471,6 +481,10 @@ class LocalRefinement:
 
     def tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
+        if getattr(self, "surface_target", False):
+            from .local_refine_surface_target_config import tool_schema
+
+            return tool_schema(tool, self.session_id)
         if getattr(self, "coarse_eye", False):
             from .local_refine_coarse_eye_config import schema
 
@@ -1771,6 +1785,15 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if getattr(self, "surface_target", False):
+            from .local_refine_surface_target_config import arguments
+
+            requested = arguments(args, default_session, self.session_id)
+            if not self.service.config.get("enabled", True) or self.service._read_source_identity()[0] is not None:
+                raise ValueError("surface_target_service_source_identity_unverified")
+            with self.service.host.transaction():
+                self.service._check_request_budget("before_local_refine_surface_target")
+                return self.service.host.local_refine({**requested, **self.spec, "deadline_ns": self._deadline()})
         if (getattr(self,"expression_repair",False) and type(args) is dict
                 and args.get("op") in {"diagnose_coarse_eye","diagnose_visible_seam"}):
             return self._execute_expression_observation(args,default_session)
