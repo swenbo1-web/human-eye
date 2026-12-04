@@ -166,7 +166,7 @@ class LocalRefinement:
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
                                                                 "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
-                                                                "surface_target", "same_side_review"}):
+                                                                "surface_target", "same_side_review", "guided_reference"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -188,14 +188,24 @@ class LocalRefinement:
             raise ValueError("local_refine_approved_native_registration_required")
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
+        self.guided_reference_catalogue = None
+        if "guided_reference" in settings:
+            from .local_refine_guided_reference import configuration
+
+            if ("expression_repair" in settings) == ("same_side_review" in settings):
+                raise ValueError("guided_reference_requires_one_registered_refine_route")
+            self.guided_reference_catalogue, self.spec["guided_reference"] = configuration(
+                settings["guided_reference"],digest,workspace)
+            self._guidance_images_issued = set()
         if "same_side_review" in settings:
             from .local_refine_same_side_config import validate
 
-            if settings.keys() - expected - {"same_side_review"} or registration:
+            if settings.keys() - expected - {"same_side_review","guided_reference"} or registration:
                 raise ValueError("same_side_review_requires_dedicated_read_only_session")
             self.spec["same_side_review"] = validate(settings["same_side_review"])
             self.same_side_review = True
-            service.host.enable_local_refine(coarse_eye=True, same_side_review=True)
+            service.host.enable_local_refine(coarse_eye=True, same_side_review=True,
+                                             guided_reference=self.guided_reference_catalogue is not None)
             return
         if "surface_target" in settings:
             from .local_refine_surface_target_config import validate
@@ -463,7 +473,8 @@ class LocalRefinement:
                 service.host.enable_local_refine(eye_surface=True, eye_transition=True)
             elif self.expression_repair:
                 service.host.enable_local_refine(eye_surface=True,coarse_eye=True,visible_seam=True,expression_repair=True,
-                    same_side="same_side_history" in self.spec["expression_repair"])
+                    same_side="same_side_history" in self.spec["expression_repair"],
+                    guided_reference=self.guided_reference_catalogue is not None)
             else:
                 service.host.enable_local_refine(eye_surface=True)
         elif self.center_nose_balance:
@@ -491,6 +502,14 @@ class LocalRefinement:
         return getattr(self, "_ordinary_guidance", False)
 
     def tool_schema(self):
+        tool = self._tool_schema()
+        if self.guided_reference_catalogue is not None:
+            from .local_refine_guided_reference import describe
+
+            return describe(tool,self.spec["guided_reference"]["allow_selection"])
+        return tool
+
+    def _tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
         if getattr(self, "same_side_review", False):
             from .local_refine_same_side_config import tool_schema
@@ -1444,6 +1463,13 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
+        if value.get("status") == "gallery_ready" and self.guided_reference_catalogue is not None:
+            from .local_refine_guided_reference import gallery_images
+
+            refs = args.get("image_refs",[])
+            output, blocks = gallery_images(value,refs,self.guided_reference_catalogue)
+            self._guidance_images_issued.update(refs)
+            return output, blocks
         if getattr(self, "coarse_eye", False) or "_coarse_eye_images" in value:
             from .local_refine_coarse_eye_config import response_images
 
@@ -1805,6 +1831,9 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if (self.guided_reference_catalogue is not None and type(args) is dict
+                and args.get("op") in ("reference_gallery","compare_reference")):
+            return self._execute_guided_reference(args,default_session)
         if getattr(self, "same_side_review", False):
             from .local_refine_same_side_config import arguments
 
@@ -1923,9 +1952,34 @@ class LocalRefinement:
             if self.spec["registration"] and self.spec["registration"] != registration:
                 raise ValueError("local_refine_expression_active_registration_changed")
             self.spec["registration"] = registration
+            neutral = self.visual.get("neutral_studio",False)
             self.visual = measured.pop("_expression_visual")
+            if neutral:
+                self.visual["neutral_studio"] = True
             self.spec["visual"] = self.visual
         return measured
+
+    def _execute_guided_reference(self,args,default_session):
+        from .local_refine_guided_reference import COMPARE, request
+
+        args, _ = request(args,self.session_id,default_session,self.spec["guided_reference"]["allow_selection"])
+        compare = args["op"]==COMPARE
+        if compare and self.spec["registration"]:
+            raise ValueError("guided_reference_choose_before_binding_or_reopening_existing_scope")
+        if compare:
+            self.spec["guided_relation"] = {"status":"unknown"}
+            if not {args[key]["image_ref"] for key in ("target","reference")} <= self._guidance_images_issued:
+                raise ValueError("guided_reference_read_exact_original_images_first")
+        service = self.service
+        if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
+            raise ValueError("guided_reference_service_source_identity_unverified")
+        with service.host.transaction():
+            service._check_request_budget("before_guided_reference_read")
+            result = service.host.local_refine({**args,**self.spec,"deadline_ns":self._deadline()})
+        relation = result.pop("_relation",None)
+        if compare and relation is not None:
+            self.spec["guided_relation"] = relation
+        return result
 
     def _execute_shading(self, args, default_session):
         from .local_refine_shading_config import request

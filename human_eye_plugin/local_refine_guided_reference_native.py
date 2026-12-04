@@ -1,0 +1,217 @@
+"""Bind selected gallery pixels to live and archived native skin."""
+from io import BytesIO
+import json
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+import numpy as np
+
+from . import local_refine_coarse_eye_native as coarse
+from . import local_refine_native as native
+from .local_refine_guided_reference import GALLERY, checked_bytes
+
+
+def _source(spec, sources):
+    config = spec.get("expression_repair") or spec["same_side_review"]
+    obs = config["observation"]
+    scene = bpy.context.scene
+    graph = bpy.context.evaluated_depsgraph_get()
+    obj = scene.objects.get(obs["object_name"])
+    disk, _ = native.isolated_file(spec)
+    native.require(obj is not None and obj.type == "MESH" and obj.visible_get()
+                   and [scene.frame_current,scene.frame_subframe] == obs["frame"]
+                   and scene.unit_settings.scale_length == obs["units_m"]
+                   and native.file_hash(disk) == spec["expected_input_sha256"],
+                   "guided_reference_current_source_changed")
+    mesh = native.mesh_read(obj)
+    native.require(mesh.geometry() == sources["current"]["geometry_sha256"],
+                   "guided_reference_original_image_expired_after_geometry_change")
+    materials = native.coordinates(obj.evaluated_get(graph).data.polygons,"material_index",1,np.int32)
+    return config, obj, mesh, materials[mesh.polygons], scene, graph
+
+
+def _cameras(source):
+    return [coarse.Camera(source["views"][role]) for role in ("front","oblique")]
+
+
+def _inside(camera, xy):
+    return bool(np.all((np.asarray(xy)>=0) & (np.asarray(xy)<camera.size)))
+
+
+def _current(scene, graph, obj, mesh, material, slots, camera, second, pixel, eps):
+    if not _inside(camera,pixel):
+        return None, "pixel_outside_original_view"
+    hit, point, normal, polygon, owner, _ = camera.ray(scene,graph,pixel)
+    if not hit:
+        return None, "background_in_actual_view"
+    if owner.original != obj:
+        return None, "other_object_is_first_in_view"
+    point = np.asarray(point,dtype=float)
+    indices = np.flatnonzero((mesh.polygons==polygon) & np.isin(material,slots))
+    tri = coarse._triangle(point,indices,{"world":mesh.world,"triangles":mesh.faces},eps)
+    if tri is None or np.asarray(normal) @ camera.back <= .15:
+        return None, "first_hit_not_registered_skin"
+    paired, reason, _ = coarse._other_view(obj,scene,graph,second,point,int(polygon),eps)
+    if not paired:
+        return None, reason
+    return (tri[0], int(polygon), tri[1], point, int(material[tri[0]])), None
+
+
+def _history(source):
+    native.require(native.file_hash(Path(source["source"]["path"]))==source["source"]["sha256"],
+                   "guided_reference_historical_blend_changed")
+    with np.load(BytesIO(checked_bytes(source["native"],32*1024**2)),allow_pickle=False) as a:
+        world, faces, polygons, slots = (a[key] for key in ("world","triangles","polygons","material_slots"))
+    native.require(0<len(world)<=160_000 and 0<len(faces)<=360_000 and world.shape[1:]==(3,)
+        and faces.shape[1:]==(3,) and polygons.shape==slots.shape==(len(faces),)
+        and faces.dtype.kind in "iu" and np.isfinite(world).all() and faces.min()>=0 and faces.max()<len(world),
+        "guided_reference_invalid_historical_native_rows")
+    return BVHTree.FromPolygons(world.tolist(), faces.tolist(), all_triangles=True), faces, world, polygons, slots
+
+
+def _historic(data, allowed, camera, second, pixel, eps):
+    if not _inside(camera,pixel):
+        return None, "pixel_outside_original_view"
+    tree, faces, world, polygons, slots = data
+    point, normal, row, _ = tree.ray_cast(Vector(camera.origin(pixel)),camera.direction,coarse.FAR)
+    if row is None:
+        return None, "background_in_historical_view"
+    if allowed is not None and slots[row] not in allowed:
+        return None, "historical_first_hit_not_registered_skin"
+    if normal.dot(Vector(camera.back))<=.15:
+        return None, "historical_first_hit_grazing"
+    p = np.asarray(point,dtype=float)
+    q = second.pixels(p)
+    if not _inside(second,q):
+        return None, "outside_historical_second_view"
+    check, other_normal, other_row, _ = tree.ray_cast(Vector(second.origin(q)),second.direction,coarse.FAR)
+    if (check is None or polygons[other_row]!=polygons[row] or (check-point).length>eps
+            or other_normal.dot(Vector(second.back))<=.15):
+        return None, "historical_view_first_native_face_differs"
+    tri = coarse._triangle(p,[row],{"world":world,"triangles":faces},eps)
+    if tri is None:
+        return None, "historical_native_barycentric_unverified"
+    return (int(row),int(polygons[row]),tri[1],p,int(slots[row]) if allowed else None),None
+
+
+def _witness(alias, ref, pixel, hit, reason):
+    base = {"source":alias,"image_ref":ref,"pixel":pixel}
+    if hit is None:
+        return {**base,"status":"unknown","reason":reason}
+    tri, polygon, barycentric, world, slot = hit
+    return {**base,"status":"observed","triangle":tri,"polygon":polygon,"barycentric":list(barycentric),
+            "world":world.tolist(),"skin_material_slot":slot}
+
+
+def _section(hit, front, angle, observe, feature, scale):
+    # The end stations and all intervening sampled stations are read in both
+    # registered views. No conclusions are drawn for gaps or between stations.
+    offsets = np.linspace(-3.5,3.5,15) if feature=="horizontal_relief" else np.linspace(0.,3.5,8)
+    tangent = front.right if feature=="horizontal_relief" else -front.up
+    points = []
+    for offset in offsets:
+        pixel = front.pixels(hit[3] + tangent*(offset/scale))
+        sample, reason = observe(front,angle,pixel)
+        points.append({"offset_mm":float(offset),"source_triangle":None if sample is None else sample[0],
+                       "reason":reason,"outward_mm":None if sample is None else float((sample[3]-hit[3])@front.back*scale)})
+    result = {"feature":feature,"axis":"screen_right" if feature=="horizontal_relief" else "toward_cheek",
+              "covered":sum(p["source_triangle"] is not None for p in points),"stations":len(points),"samples":points}
+    if result["covered"]!=len(points):
+        return {**result,"status":"unknown","value":None}
+    a,b = points[0]["outward_mm"],points[-1]["outward_mm"]
+    if feature=="horizontal_relief":
+        return {**result,"status":"measured","value":.5*(a+b)-points[len(points)//2]["outward_mm"],
+                "definition":"outward height of endpoint chord minus center","unit":"mm"}
+    return {**result,"status":"measured","value":(b-a)/3.5,
+            "definition":"signed outward change per mm from center toward cheek","unit":"mm/mm"}
+
+
+def dispatch(spec, host=None):
+    del host
+    cfg = spec["guided_reference"]
+    sources = json.loads(checked_bytes(cfg["manifest"],128*1024))["cases"][cfg["case"]]["sources"]
+    config, obj, mesh, materials, scene, graph = _source(spec,sources)
+    if spec["op"]==GALLERY:
+        return {"status":"gallery_ready","writes":0,"session_id":spec["session_id"],
+                "active_original_source_sha256":spec["expected_input_sha256"],
+                "current_native_geometry_sha256":mesh.geometry(),"frame":config["observation"]["frame"]}
+    native.guard_deadline(spec)
+    refs = {v["image_ref"]:(alias,v) for alias,source in sources.items() for v in source["views"].values()}
+    proposals = [spec["target"],spec["reference"]]
+    native.require(all(p["image_ref"] in refs for p in proposals),"guided_reference_unknown_or_expired_image")
+    target, donor = [refs[p["image_ref"]] for p in proposals]
+    native.require(target[0]=="current","guided_reference_target_must_be_current")
+    obs = config["observation"]
+    factor = obs["units_m"]*1000.
+    eps = coarse.RAY_EPSILON_MM/factor
+    feature = spec["feature"]
+    front, angle = _cameras(sources["current"])
+
+    def read_current(camera, second, pixel):
+        return _current(scene,graph,obj,mesh,materials,obs["skin_material_slots"],camera,second,pixel,eps)
+
+    outputs, hits = [], []
+    archive = None
+    for p,(alias,view) in zip(proposals,(target,donor),strict=True):
+        native.guard_deadline(spec)
+        checked_bytes(view["file"],5*1024**2)
+        native.require(view["crop"] is None,"guided_reference_full_view_required")
+        camera = coarse.Camera(view)
+        sf, so = _cameras(sources[alias])
+        second = so if np.allclose(camera.back,sf.back,rtol=0,atol=1e-5) else sf
+        if alias=="historical":
+            archive = _history(sources[alias])
+            allowed = sources[alias]["skin_material_slots"]
+            def observe(c,s,xy):
+                return _historic(archive,allowed,c,s,xy,eps)
+        else:
+            observe = read_current
+        hit, reason = observe(camera,second,p["pixel"])
+        witness = _witness(alias,p["image_ref"],p["pixel"],hit,reason)
+        if hit is not None:
+            witness.update(section=_section(hit,sf,so,observe,feature,factor),
+                           pose_frame=sources[alias]["frame"],source_sha256=sources[alias]["source"]["sha256"])
+        outputs.append(witness)
+        hits.append(hit)
+    result = {"status":"reference_compared","transfer":"unknown","writes":0,"target":outputs[0],
+              "reference":outputs[1],"preserve":spec["preserve"],"feature":feature,
+              "geometry_edit_authorized":False,"decision":"retain_current_shape"}
+    if not all(h is not None for h in hits):
+        return {**result,"reason":"selected_surface_not_proven_in_both_views"}
+    if any(row["section"]["value"] is None for row in outputs):
+        return {**result,"reason":"chosen_section_incompletely_visible"}
+    tx, dx = hits
+    source_delta = np.linalg.norm(((tx[3]-dx[3]) @ np.column_stack((front.right,front.up)))*factor)
+    a,b = [row["section"]["value"] for row in outputs]
+    delta = a-b if feature=="horizontal_relief" else (b-a)*3.5
+    result.update(relative_target_minus_reference=a-b, proposed_outward_gap_mm=delta,
+                  tangent_separation_mm=float(source_delta))
+    repeat = config.get("same_side_history",{}).get("repeat_mm", .021)
+    if donor[0]=="current":
+        if tx[0]==dx[0] and source_delta <= repeat and abs(delta)<=repeat:
+            return {**result,"transfer":"unchanged","reason":"same_current_material_point_no_resolvable_difference"}
+        return {**result,"reason":"other_current_patch_pose_and_tissue_equivalence_unproven"}
+    if cfg["case"]!="artec" or sources["historical"]["skin_material_slots"] is None:
+        return {**result,"reason":"historical_tissue_and_current_eye_transition_unproven"}
+    from .local_refine_expression_native import _hard, _within
+    lid, contra = _hard(front,config,mesh)
+    face = mesh.faces[tx[0]]
+    pixel = front.pixels(tx[3])
+    if ((lid|contra)[face].any() or not np.isin(face,config["licensed"]).all()
+            or not _within(pixel,config["box"])):
+        return {**result,"reason":"selected_target_is_protected_or_outside_original_license"}
+    if (not np.array_equal(archive[1],mesh.faces) or source_delta>1.25
+            or sources["historical"]["frame"]!=sources["current"]["frame"]):
+        return {**result,"reason":"selected_reference_native_topology_or_pose_mismatch"}
+    if delta <= repeat:
+        return {**result,"reason":"no_resolvable_outward_relation_within_original_direction"}
+    identity = native.fingerprint([mesh.geometry(),outputs,feature,spec["session_id"]])
+    return {**result,"transfer":"supported","reason":"same_pose_visible_sections_support_bounded_outward_trial",
+            "decision":"may_check_original_trial_limits","relation_ref":"guided-reference:"+identity,
+            "next_actions":{"locate":{"tool":"human_eye_local_refine",
+                            "arguments":{"op":"diagnose_coarse_eye","session_id":spec["session_id"]}}},
+            "_relation":{"status":"supported","target_front_px":pixel.tolist(),"target_triangle":tx[0],
+                         "current_mesh_geometry":mesh.geometry(),"relation_ref":"guided-reference:"+identity,
+                         "signed_gap_mm":delta}}

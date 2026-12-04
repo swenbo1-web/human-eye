@@ -207,7 +207,7 @@ class BlenderMCPHost:
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
                             coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False,
-                            surface_target=False, same_side=False, same_side_review=False):
+                            surface_target=False, same_side=False, same_side_review=False, guided_reference=False):
         sources, chunks = [], []
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -247,6 +247,8 @@ class BlenderMCPHost:
             tail += ('local_refine_same_side_native',)
         if same_side_review:
             tail += ('local_refine_same_side_review_native', 'local_refine_same_side_pose_native')
+        if guided_reference:
+            tail += ('local_refine_guided_reference', 'local_refine_guided_reference_native')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
@@ -743,6 +745,8 @@ class BlenderMCPHost:
                 '    _same_side = _request["params"]["spec"].get("same_side_review")',
                 '    if _same_side is not None:',
                 '        _module = ".local_refine_same_side_pose_native" if _same_side.get("mode") == "same_topology" else ".local_refine_same_side_review_native"',
+                '    if _request["params"]["spec"]["op"] in {"reference_gallery", "compare_reference"}:',
+                '        _module = ".local_refine_guided_reference_native"',
                 '    _worker = _sys.modules[_package_name + _module]',
                 '    with _cl.redirect_stdout(_io.StringIO()):',
                 '        _result = _worker.dispatch(_request["params"]["spec"], _host)',

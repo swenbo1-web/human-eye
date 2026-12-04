@@ -32,9 +32,16 @@ def plan(spec, obj, disk_hash):
     if not lid.any():
         return {"status": "keep_original", "writes": 0, "reason": "same_side_lid_margin_not_established"}
     z = np.asarray(config["box"], dtype=float)
-    center = (z[:2]+z[2:])*.5
-    offsets = sorted(((x, y) for x in (0, -2, 2, -4, 4) for y in (0, -2, 2, -4, 4)),
-                     key=lambda q: q[0]**2+q[1]**2)
+    relation = spec.get("guided_relation")
+    if relation is not None:
+        if relation["status"] != "supported" or relation["current_mesh_geometry"] != light_mesh.geometry():
+            return {"status":"keep_original","writes":0,"reason":"chosen_reference_has_no_verified_trial"}
+        center = np.asarray(relation["target_front_px"],dtype=float)
+        offsets = [(0,0)]
+    else:
+        center = (z[:2]+z[2:])*.5
+        offsets = sorted(((x, y) for x in (0, -2, 2, -4, 4) for y in (0, -2, 2, -4, 4)),
+                         key=lambda q: q[0]**2+q[1]**2)
     mesh = {"world": light_mesh.world, "triangles": light_mesh.faces}
     polygons = light_mesh.polygons
     material = native.coordinates(obj.evaluated_get(graph).data.polygons, "material_index", 1, np.int32)
@@ -54,6 +61,8 @@ def plan(spec, obj, disk_hash):
         if not paired:
             continue
         row, barycentric = triangle
+        if relation is not None and row != relation["target_triangle"]:
+            continue
         proof = {"object_name": obj.name, "frame": obs["frame"], "units_m": obs["units_m"],
             "source_triangle": row, "source_polygon": int(polygon), "source_vertices": light_mesh.faces[row].tolist(),
             "source_corner_loops": light_mesh.loops[row].tolist(), "barycentric": list(barycentric),
@@ -69,6 +78,8 @@ def plan(spec, obj, disk_hash):
             "source_scope": "two_actual_rays_on_registered_current_skin",
             "_expression_registration": proof, "_expression_visual": shape._visual(config, front, oblique, proof),
             "armed_source_file_sha256": disk_hash}
+        if relation is not None:
+            result["guided_reference_relation_ref"] = relation["relation_ref"]
         if spec.get("pictures") == "overview":
             stamp = native.fingerprint([disk_hash, light_mesh.geometry(), proof, native.frame_identity(scene)])
             result["observation_ref"] = "coarse-eye:" + stamp
@@ -126,6 +137,14 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
         return None, {**receipt, "reason": note.get("reason", "same_side_shape_of_current_boundary_conflicts")}
     held_area = int((edit & archived).sum())
     ceiling = np.minimum(.98*cap, np.maximum(0., mapped["gap"] - mapped["half_interval"] - repeat))
+    relation = spec.get("guided_relation")
+    if relation is not None:
+        if (relation["status"] != "supported" or relation["current_mesh_geometry"] != live.geometry()
+                or relation["target_triangle"] != spec["registration"]["source_triangle"]):
+            return None, {**receipt,"status":"unknown","reason":"chosen_reference_no_longer_binds_current_trial"}
+        ceiling = np.minimum(ceiling, max(0.,relation["signed_gap_mm"]-repeat))
+        receipt["guided_reference_relation_ref"] = relation["relation_ref"]
+        receipt["selected_relative_gap_limit_mm"] = relation["signed_gap_mm"]
     possible = edit & archived & (ceiling > repeat)
     receipt.update(paired_visible_edit_sites=held_area, proven_outward_sites=int(possible.sum()),
                    matched_original_total_mm=float(original_seed.sum()) if original_seed is not None else None)

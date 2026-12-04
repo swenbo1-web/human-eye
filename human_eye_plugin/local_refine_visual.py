@@ -35,7 +35,8 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
-            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene", "seam_controls"}
+            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene", "seam_controls", "neutral_studio"}
+            or ("neutral_studio" in config and type(config["neutral_studio"]) is not bool)
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
             or type(config["views"]) is not dict or set(config["views"]) != set(DETAIL + PORTRAIT)):
@@ -223,13 +224,31 @@ def context(source, subject, geometry_sha, *, verified_shading=False):
     return meshes, appearance, _stamp([appearance, geometry_sha])
 
 
+def configure_neutral_studio(scene):
+    """Show geometry under an identical diagnostic light in before and draft frames."""
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.exposure = 0.
+    scene.view_settings.gamma = 1.
+    shading = scene.display.shading
+    shading.light = "STUDIO"
+    shading.studio_light = "basic.sl"
+    shading.color_type = "SINGLE"
+    shading.single_color = (.63, .63, .63)
+    shading.background_type = "WORLD"
+    shading.show_shadows = True
+    shading.show_cavity = False
+    shading.show_specular_highlight = False
+
+
 @contextmanager
 def _studio(config, source, meshes):
     scene = bpy.data.scenes.new("Temporary local-refine review")
     world = camera_data = camera = None
     lamps = []
     try:
-        current_light = config.get("coarse_current_scene") is True
+        neutral_studio = config.get("neutral_studio") is True
+        current_light = config.get("coarse_current_scene") is True and not neutral_studio
         if current_light:
             scene.world = source.world
             for lamp in source.objects:
@@ -254,7 +273,7 @@ def _studio(config, source, meshes):
         camera_data.type = "ORTHO"
         camera_data.clip_start, camera_data.clip_end = .01, 8
         aim = Vector(config["views"]["front"]["target"])
-        recipe = () if current_light else (
+        recipe = () if current_light or neutral_studio else (
                 ("key", (.52, -.34, .53), 18, .50), ("fill", (.42, .46, .16), 9, .58),
                 ("top", (.02, 0, .55), 7, .38))
         for label, offset, power, size in recipe:
@@ -269,7 +288,10 @@ def _studio(config, source, meshes):
             scene.collection.objects.link(obj)
         scene.frame_set(source.frame_current, subframe=source.frame_subframe)
         render = scene.render
-        render.engine = "BLENDER_EEVEE"
+        if neutral_studio:
+            configure_neutral_studio(scene)
+        else:
+            render.engine = "BLENDER_EEVEE"
         render.resolution_x = render.resolution_y = config["size"]
         render.resolution_percentage = 100
         render.pixel_aspect_x = render.pixel_aspect_y = 1
@@ -281,7 +303,8 @@ def _studio(config, source, meshes):
         render.image_settings.compression = 20
         render.use_compositing = False
         render.use_sequencer = False
-        scene.eevee.taa_render_samples = 12
+        if not neutral_studio:
+            scene.eevee.taa_render_samples = 12
         yield scene, camera
     finally:
         bpy.data.scenes.remove(scene)
