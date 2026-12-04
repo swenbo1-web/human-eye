@@ -213,7 +213,7 @@ class BlenderMCPHost:
                      'local_refine_prestroke',
                      'local_refine_center', 'local_refine_reach', 'local_refine_detection',
                      'local_refine_profile', 'local_refine_profile_context', 'local_refine_occlusion', 'local_refine_visible_trial',
-                     'local_refine_transition_guide')
+                     'local_refine_transition_guide', 'local_refine_deformation_proof')
         if opposite_eye:
             names += ('local_refine_opposite_eye_registration', 'local_refine_opposite_eye')
         if live_opposite_eye:
@@ -236,7 +236,7 @@ class BlenderMCPHost:
         if eye_corner_localize:
             tail += ('local_refine_corner_localize',)
         if expression_repair:
-            tail += ('local_refine_expression_fit', 'local_refine_expression_native')
+            tail += ('local_refine_expression_fit', 'local_refine_continuous', 'local_refine_expression_native')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
