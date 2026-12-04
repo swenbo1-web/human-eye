@@ -3,7 +3,7 @@ from time import perf_counter_ns
 
 import numpy as np
 
-from .local_refine_expression_fit import _component, _edges
+from .local_refine_expression_fit import _allocate, _component, _edges
 
 
 MAX_VERTICES = 512
@@ -65,7 +65,7 @@ def fold_evidence(before, after, faces, moving):
 
 
 def continuous_stroke(points, faces, axis, radial, eligible, seeds, fixed, *, match,
-                      total_limit, peak_limit, slope_limit, guard):
+                      total_limit, peak_limit, slope_limit, guard, point_ceilings=None):
     """Apply one implicit graph step with a fixed exterior and check its geometry."""
     started = perf_counter_ns()
     support = eligible & (radial < 1.) & ~fixed
@@ -103,12 +103,19 @@ def continuous_stroke(points, faces, axis, radial, eligible, seeds, fixed, *, ma
         return finish(None, "native_continuous_diffusion_not_resolved")
     field = np.zeros(len(points))
     field[moving] = smoothed
+    if point_ceilings is not None:
+        # A trusted historical band can also cap each site's displacement.
+        # Keep the same continuous field weights and compare aggregate dose.
+        field = _allocate(field, np.where(support, point_ceilings, 0.), seeds.sum())
+        if not np.any(field > 0.):
+            return finish(None, "native_continuous_history_band_has_no_outward_capacity")
     scale_target = (seeds.sum() / field.sum() if match == "total" else seeds.max() / field.max())
     lengths = np.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
     if np.any(lengths <= 0.):
         return finish(None, "native_continuous_degenerate_edges")
     gradient = np.max(np.abs(np.diff(field[edges], axis=1)[:, 0]) / lengths)
-    accepted_amount = min(float(scale_target), float(total_limit / field.sum()),
+    upper_scale = 1. if point_ceilings is not None else float(scale_target)
+    accepted_amount = min(float(scale_target), upper_scale, float(total_limit / field.sum()),
                           float(peak_limit / field.max()), float(slope_limit / max(gradient, 1e-12)))
     outcome.update(connected_vertices=len(moving), native_edges=len(edges),
                    requested_scale=float(scale_target), feasible_scale=accepted_amount, attempts=[])

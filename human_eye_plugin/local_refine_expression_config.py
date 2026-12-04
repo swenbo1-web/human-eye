@@ -9,7 +9,7 @@ from .local_refine_coarse_eye_config import validate as validate_coarse
 def validate(raw, workspace, output):
     fields = {"observation", "box", "side", "method", "direction", "licensed", "support",
               "upper_lid_y", "radius_mm", "aperture_mm", "ring_mm", "total_mm", "peak_mm", "references"}
-    if type(raw) is not dict or raw.keys() != fields:
+    if type(raw) is not dict or not fields <= raw.keys() or raw.keys() - fields - {"same_side_history"}:
         raise ValueError("local_refine_expression_owned_config_invalid")
     cfg = deepcopy(raw)
     cfg["observation"] = validate_coarse(cfg["observation"])
@@ -18,7 +18,8 @@ def validate(raw, workspace, output):
     if (type(box) is not list or len(box) != 4 or any(type(value) is not int for value in box)
             or not 0 <= box[0] < box[2] <= size or not 0 <= box[1] < box[3] <= size
             or cfg["side"] not in ("screen_left", "screen_right")
-            or cfg["method"] not in ("local_geometry", "expression_modes", "continuous_total", "continuous_peak")
+            or cfg["method"] not in ("local_geometry", "expression_modes", "continuous_total", "continuous_peak",
+                                     "same_side_continuous", "same_side_baseline")
             or type(cfg["upper_lid_y"]) is not int or not 0 < cfg["upper_lid_y"] < box[3]):
         raise ValueError("local_refine_expression_coarse_region_invalid")
     world = cfg["observation"]["cameras"]["front"]["world_camera"]
@@ -53,4 +54,11 @@ def validate(raw, workspace, output):
             raise ValueError("local_refine_expression_reference_outside_owned_inputs")
         item["path"] = str(path)
         names.add(item["name"])
+    registered_history = cfg["method"] in ("same_side_continuous", "same_side_baseline")
+    if ("same_side_history" in cfg) != registered_history or (registered_history and len(refs) != 1):
+        raise ValueError("local_refine_same_side_requires_one_registered_history")
+    if registered_history:
+        from .local_refine_same_side_config import bounds
+
+        cfg["same_side_history"] = bounds(cfg["same_side_history"], cfg)
     return cfg

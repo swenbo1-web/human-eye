@@ -206,7 +206,7 @@ class BlenderMCPHost:
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
                             coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False,
-                            surface_target=False):
+                            surface_target=False, same_side=False, same_side_review=False):
         sources, chunks = [], []
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -240,6 +240,10 @@ class BlenderMCPHost:
             tail += ('local_refine_expression_fit', 'local_refine_continuous', 'local_refine_expression_native')
         if surface_target:
             tail += ('local_refine_surface_target', 'local_refine_surface_target_native')
+        if same_side:
+            tail += ('local_refine_same_side', 'local_refine_same_side_native')
+        if same_side_review:
+            tail += ('local_refine_same_side_review_native',)
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
@@ -723,6 +727,7 @@ class BlenderMCPHost:
                 '            raise',
                 '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
                 '    if "surface_target" in _request["params"]["spec"]: _module = ".local_refine_surface_target_native"',
+                '    if "same_side_review" in _request["params"]["spec"]: _module = ".local_refine_same_side_review_native"',
                 '    _worker = _sys.modules[_package_name + _module]',
                 '    with _cl.redirect_stdout(_io.StringIO()):',
                 '        _result = _worker.dispatch(_request["params"]["spec"], _host)',

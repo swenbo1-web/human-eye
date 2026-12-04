@@ -433,7 +433,8 @@ class LocalRefinement:
                 if registration or "eye_surface" in settings or self.eye_transition_enabled:
                     raise ValueError("local_refine_expression_discovers_current_scope_from_coarse_observation")
                 self.spec["expression_repair"] = validate_expression(settings["expression_repair"],workspace,output)
-                self.continuous_surface = self.spec["expression_repair"]["method"] in ("continuous_total", "continuous_peak")
+                self.continuous_surface = self.spec["expression_repair"]["method"] in (
+                    "continuous_total", "continuous_peak", "same_side_continuous")
                 self.spec["eye_surface"] = {}
             else:
                 validate_eye_surface(settings["eye_surface"])
@@ -452,7 +453,8 @@ class LocalRefinement:
                 self.spec["eye_transition_guide"] = deepcopy(guide)
                 service.host.enable_local_refine(eye_surface=True, eye_transition=True)
             elif self.expression_repair:
-                service.host.enable_local_refine(eye_surface=True,coarse_eye=True,visible_seam=True,expression_repair=True)
+                service.host.enable_local_refine(eye_surface=True,coarse_eye=True,visible_seam=True,expression_repair=True,
+                    same_side="same_side_history" in self.spec["expression_repair"])
             else:
                 service.host.enable_local_refine(eye_surface=True)
         elif self.center_nose_balance:
@@ -786,6 +788,11 @@ class LocalRefinement:
                     "permission allow one reversible preview. Check matched graphics and the exact review "
                     "before keeping, reverting or saving. Any unsupported area stays fixed. The optional "
                     "diagnose_visible_seam checks appearance, and does not replace geometric evidence.")
+                if "same_side_history" in self.spec["expression_repair"]:
+                    tool["description"] += (
+                        " The registered historical surface is from the same side. Read its source and the fit "
+                        "on independent current boundary points in surface_estimate.same_side_history before "
+                        "trying a supported edit. If its current-pose support is unknown, keep the current shape.")
                 if self.continuous_surface:
                     schema["properties"]["view_set"]["enum"].append("decision")
                     tool["description"] += (

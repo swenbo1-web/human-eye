@@ -67,6 +67,10 @@ def plan(spec):
     state = bpy.app.driver_namespace.get(native.STORE,{"scope":None})
     if state["scope"] and state["scope"]["active"] is not None:
         raise ValueError("local_refine_expression_read_existing_preview_before_new_scope")
+    if "same_side_history" in config:
+        from .local_refine_same_side_native import plan as measure_source
+
+        return measure_source(spec, obj, disk_hash)
     obs = config["observation"]
     read = coarse.capture(obj,obs,guard=lambda:native.guard_deadline(spec))
     broad = rank_prepared(prepare_eye(read["rank_input"]))
@@ -176,8 +180,9 @@ def estimate_delta(spec,scope,obj,live,amount):
     load_time = perf_counter_ns()-reference_started
     total = min(config["total_mm"],amount*float(scope["weights"].sum())*1000.)
     cap = min(config["peak_mm"],amount*1000.)
+    same_side = config.get("same_side_history")
     model = expression_repair(live.world*units,live.faces,scope["anchor"]*units,
-        np.column_stack((front.right,front.up,front.back)),qualified,paired&fit_ring,refs,
+        np.column_stack((front.right,front.up,front.back)),qualified,paired&fit_ring,[] if same_side else refs,
         aperture_mm=config["aperture_mm"],ring_mm=config["ring_mm"],amount_mm=total,peak_mm=cap)
     name = "B_mm" if config["method"] == "expression_modes" else "A_mm"
     movement = model[name]
@@ -186,6 +191,16 @@ def estimate_delta(spec,scope,obj,live,amount):
             "eligible_brush_vertices":int(raw_edit.sum()),"paired_and_eligible_vertices":int(qualified.sum()),
             "pose_file_count":len(refs),"pose_source_bytes":data_bytes,"pose_load_ns":load_time,
             "peak_limit_mm":cap,"total_limit_mm":total}
+    if config["method"] == "same_side_continuous":
+        from .local_refine_same_side_native import proposed
+
+        movement, history = proposed(spec, scope, obj, live, refs[0], qualified, paired & fit_ring,
+                                     movement, cap, total)
+        note["same_side_history"] = history
+        if movement is None:
+            return None, {**note, "status": "insufficient_evidence", "reason": history["reason"],
+                          "wall_ns": perf_counter_ns()-started}
+        note["continuous_stroke"] = history["continuous_stroke"]
     if movement is None or not np.any(movement>0.):
         status = "unchanged" if model["status"] == "unchanged" else "insufficient_evidence"
         return None,{**note,"status":status,"reason":model["reason"],"wall_ns":perf_counter_ns()-started}
