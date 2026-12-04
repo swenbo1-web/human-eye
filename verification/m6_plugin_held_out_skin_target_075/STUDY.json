@@ -1,0 +1,23 @@
+{
+  "contract": "30e4af042d178bb262590800eb201377715b9957",
+  "development_identity": "Sumner and Popović Face, ten authored poses",
+  "held_out_identities": ["Artec 3D Face", "Lee Perry-Smith Infinite 3D Head Scan"],
+  "shape_chart": "Normalized outer-canthus separation, skin chart u positive away from nose, v positive toward cheek, depth positive towards front camera",
+  "forward_input": "Visible current first-layer geometry of both eyes on the actual pose, fixed chart and approved bounds, no recovered healthy central depth",
+  "paired_variants": "The registered nominal map and four predeclared landmark perturbations; train on the same visible annulus, evaluate on the disjoint outer annulus",
+  "methods": ["same-side balanced quadratic", "affine asymmetry correction of nominal mapped other side", "paired plus an affine-corrected cubic residual with a two-component coefficient prior"],
+  "calibration": "90th percentile of per-case 90th percentile held development depths, with an entire pose removed from fitting both eyes; add repeated measurement tolerance and nominal-versus-allowed mapping spread. This is a descriptive transfer test, not a guarantee on test identities.",
+  "admission": {
+    "repeat_u": 0.00035,
+    "minimum_paired_gain_u": 0.0007,
+    "maximum_useful_prediction_half_band_u": 0.045,
+    "minimum_observed_target_fraction": 0.8,
+    "minimum_independent_source_faces_per_section": 12,
+    "minimum_usable_target_area_fraction": "Nonzero for a supported local claim. The unobserved area remains unknown.",
+    "minimum_interval_coverage_on_usable_area_fraction": 0.9,
+    "preserve_natural_protected_areas": true,
+    "maximum_new_adjacent_fold_deg": 8,
+    "qualification": "Both directions resolved on the same material layer, reliable benefit against keeping current and same-side estimator on common area, no false definite movement on the same source healthy and lighting controls. Existing independent edit authorization, dose, two-view deformation and contact checks still required."
+  },
+  "decision": "Visible conditional outward recommendation is not write authority. Unknown, false determinate controls, excessive residual error, or incomplete same-layer authorization prevent a trial on that source. Do not tune on a revealed holdout."
+}
