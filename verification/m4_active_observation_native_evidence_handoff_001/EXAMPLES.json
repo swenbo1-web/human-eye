@@ -1,0 +1,109 @@
+{
+  "scope": "registered_native_image_points",
+  "cases": [
+    {
+      "case": "OPEN",
+      "parent": {
+        "tool_query_mode": "native_appearance",
+        "asset": "<当前授权 Blender 场景>",
+        "mcp_content": [
+          "text",
+          "image"
+        ],
+        "frame": "<registered_frame_pick 数组中与所看原图对应的完整 frame>",
+        "pixel": {
+          "row": "<父图原始行>",
+          "column": "<父图原始列>",
+          "width": 640,
+          "height": 640
+        },
+        "original_png": "<当前登记原图路径>",
+        "first_layer": "observed"
+      },
+      "alternate": {
+        "tool_query_mode": "registered_frame_pick",
+        "view_intent": "alternate_oblique_native",
+        "mcp_content": [
+          "text",
+          "image"
+        ],
+        "status": "observed_same_surface",
+        "image_kind": "original_native_appearance",
+        "new_frame": "<oblique_observation.new_frame>",
+        "new_pixel": "<oblique_observation.correspondences[0].new_pixel>",
+        "original_png": "<可独立读取的斜照原路径>",
+        "camera_angle_degrees": 45.00000250447805,
+        "continuous_same_surface_point": true,
+        "source_units": "m",
+        "optical_check": {
+          "angle_degrees": 44.99999865538053,
+          "native_width_ratio": 0.33333331155777146,
+          "error_limit_m": 2.86102294921875e-06,
+          "max_point_error_m": 1.1102230246251565e-16,
+          "pixel_coordinate_error": 6.252776074688882e-13,
+          "same_point_and_discrete_pixel_verified": true
+        }
+      },
+      "region": {
+        "value": "<最新有效完整 region_ref 原样传入 source_region>",
+        "schema": "human-eye-source-region-ref-v1",
+        "verified_readback": true,
+        "source_triangle_count": 1
+      },
+      "bad_binding": {
+        "rejected": true,
+        "legitimate_parent_recovery": true
+      },
+      "whole_surface_visibility": "unknown"
+    },
+    {
+      "case": "APERTURE",
+      "parent": {
+        "tool_query_mode": "native_appearance",
+        "asset": "<当前授权 Blender 场景>",
+        "mcp_content": [
+          "text",
+          "image"
+        ],
+        "frame": "<registered_frame_pick 数组中与所看原图对应的完整 frame>",
+        "pixel": {
+          "row": "<父图原始行>",
+          "column": "<父图原始列>",
+          "width": 600,
+          "height": 600
+        },
+        "original_png": "<当前登记原图路径>",
+        "first_layer": "observed"
+      },
+      "alternate": {
+        "tool_query_mode": "registered_frame_pick",
+        "view_intent": "alternate_oblique_native",
+        "mcp_content": [
+          "text"
+        ],
+        "status": "unknown",
+        "reason": "oblique_no_verified_correspondence_in_bounded_search",
+        "return_to_current_parent": true,
+        "continuous_same_surface_point": null,
+        "original_png": null,
+        "bounded_search": {
+          "passed": true,
+          "tested": 23,
+          "blocked": 23,
+          "minimum_blocker_clearance_m": 0.2858384539677208
+        }
+      },
+      "region": {
+        "value": "<最新有效完整 region_ref 原样传入 source_region>",
+        "schema": "human-eye-source-region-ref-v1",
+        "verified_readback": true,
+        "source_triangle_count": 1
+      },
+      "bad_binding": {
+        "rejected": true,
+        "legitimate_parent_recovery": true
+      },
+      "whole_surface_visibility": "unknown"
+    }
+  ]
+}
