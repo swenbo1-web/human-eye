@@ -121,6 +121,6 @@ def continuous_stroke(points, faces, axis, radial, eligible, seeds, fixed, *, ma
             break
         if proof["status"] == "pass" and proof["max_increase_deg"] <= MAX_FOLD_INCREASE_DEG - ROUNDING_RESERVE_DEG:
             outcome.update(planned_total_mm=float(trial.sum()), planned_peak_mm=float(trial.max()),
-                           matched_before_native_rounding=abs(accepted_amount * shrink - scale_target) <= 1e-10)
+                           matched_before_native_rounding=bool(abs(accepted_amount * shrink - scale_target) <= 1e-10))
             return finish(trial, "native_continuous_outward_stroke")
     return finish(None, "native_continuous_fold_cap_unverified")
