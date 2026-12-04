@@ -35,13 +35,17 @@ def _trace(camera, second, scene, graph, obj, mesh, chart, grid, slots, eps, gua
     rows = np.full(len(xy), -1, dtype=np.int32)
     weights = np.full((len(xy), 3), np.nan)
     positions = np.full((len(xy), 3), np.nan)
+    view_cosines = np.full(len(xy), np.nan)
     for index, pixel in enumerate(pixels):
         if index % 32 == 0:
             guard()
         if np.any(pixel < 0.) or np.any(pixel >= camera.size):
             continue
         hit, point, normal, polygon, owner, _ = camera.ray(scene, graph, pixel)
-        if not hit or owner.original != obj or np.asarray(normal) @ camera.back <= .25:
+        if not hit or owner.original != obj:
+            continue
+        view_cosine = np.asarray(normal) @ camera.back
+        if view_cosine <= .25:
             continue
         point = np.asarray(point, dtype=np.float64)
         choices = orders[np.searchsorted(polygons, polygon, "left"):np.searchsorted(polygons, polygon, "right")]
@@ -58,8 +62,8 @@ def _trace(camera, second, scene, graph, obj, mesh, chart, grid, slots, eps, gua
                 or np.linalg.norm(np.asarray(point2) - point) > eps or np.asarray(normal2) @ second.back <= .25):
             continue
         row, at = eye
-        rows[index], weights[index], positions[index] = row, at, point
-    return rows, positions, weights
+        rows[index], weights[index], positions[index], view_cosines[index] = row, at, point, view_cosine
+    return rows, positions, weights, view_cosines
 
 
 def capture(spec, obj):
@@ -77,14 +81,16 @@ def capture(spec, obj):
     grid = chart_grid()
     trace = lambda chart, secondary: _trace(front, secondary, scene, graph, obj, mesh, chart, grid, slots, eps,
                                  lambda: native.guard_deadline(spec))
-    rows, surface, weights = trace(config["target"], angle)
+    rows, surface, weights, cosine = trace(config["target"], angle)
     peers = [trace(chart, peer_angle) for chart in config["peers"]]
     peer_rows = np.stack([item[0] for item in peers])
     overlap = np.isin(peer_rows, rows[rows >= 0])
     peer_depths = np.stack([item[1] @ front.back for item in peers]) / config["span_world"]
     peer_depths[overlap] = np.nan  # an alleged opposite eye visited the same face
     valid = rows >= 0
-    return {**grid, "current": (surface @ front.back) / config["span_world"], "source_ids": rows,
+    area = np.zeros(len(rows))
+    area[valid] = grid["areas"][valid] / cosine[valid]
+    return {**grid, "areas": area, "current": (surface @ front.back) / config["span_world"], "source_ids": rows,
             "valid": valid, "peer_variants": peer_depths, "peer_valid": np.isfinite(peer_depths).all(axis=0),
             "barycentric": weights, "repeat_u": config["repeat_u"]}, mesh, surface
 
@@ -105,7 +111,7 @@ def dispatch(spec, host=None):
     fitted = assess(packet, config["calibration"])
     receipt = public_summary(packet, fitted, points=spec["detail"] == "sections")
     stamp = native.arrays_digest(*(packet[k] for k in
-        ("uv", "current", "source_ids", "valid", "peer_variants", "peer_valid", "barycentric")))
+        ("uv", "current", "source_ids", "valid", "peer_variants", "peer_valid", "barycentric", "areas")))
     optical_state = coarse._appearance(scene, obj, mesh["geometry"])
     signature = native.fingerprint([source_hash, mesh["geometry"], stamp, config,
                                     native.frame_identity(scene), native.scene_manifest(scene), optical_state])

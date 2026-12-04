@@ -201,7 +201,8 @@ def public_summary(packet, fit, *, points=False):
 
     sufficiently_supported = any(r["supported_inward_area_u2"] > 0. for r in rollup.values())
     return {"target_status": "conditional_inward_areas" if sufficiently_supported else "target_unknown_or_unneeded",
-            "native_coverage": fit["geometry"], "target_area_u2": float(area[target].sum()),
+            "native_coverage": fit["geometry"], "measured_visible_target_surface_area_u2": float(area[target].sum()),
+            "planned_projected_area_u2": float(PITCH**2 * target.sum()),
             "native_resolution_qualifies": fit["resolved_coverage"],
             "estimators": rollup, "section_points": sections if points else None,
             "basis": "outer-canthus separation; positive towards the front camera; same-pose registered skin",
