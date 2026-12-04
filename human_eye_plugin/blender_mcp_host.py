@@ -206,7 +206,7 @@ class BlenderMCPHost:
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
                             coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False):
-        sources = {}
+        sources, chunks = [], []
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
                      'local_refine_dent', 'local_refine_measure', 'local_refine_sparse', 'local_refine_sparse_profile',
@@ -246,9 +246,11 @@ class BlenderMCPHost:
             if len(data) > 128 * 1024:
                 raise ValueError('local_refine_blender_source_limit')
             hashes.append(hashlib.sha256(data).hexdigest())
-            sources[name] = (str(path), base64.b64encode(zlib.compress(data)).decode('ascii'))
+            sources.append((name, str(path), len(data)))
+            chunks.append(data)
+        packed = base64.b64encode(zlib.compress(b''.join(chunks), level=9)).decode('ascii')
         tag = hashlib.sha256(''.join(hashes).encode('ascii')).hexdigest()
-        self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources)
+        self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources, packed)
 
     def local_refine(self, spec):
         if self._local_refine_bundle is None or type(spec) is not dict:
@@ -691,7 +693,7 @@ class BlenderMCPHost:
         if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
             baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
         if command == 'local_refine':
-            package, sources = self._local_refine_bundle
+            package, sources, packed = self._local_refine_bundle
             lines += [
                 '    import types as _types, base64 as _b64, zlib as _zl',
                 '    _package_name = ' + repr(package),
@@ -701,13 +703,17 @@ class BlenderMCPHost:
                 '        _package.__path__ = []',
                 '        _sys.modules[_package_name] = _package',
                 '        try:',
-                '            for _n, (_filename, _blob) in ' + repr(sources) + '.items():',
+                '            _sources = _zl.decompress(_b64.b64decode(' + repr(packed) + '))',
+                '            _cursor = 0',
+                '            for _n, _filename, _length in ' + repr(sources) + ':',
+                '                _blob = _sources[_cursor:_cursor + _length]',
+                '                _cursor += _length',
                 '                _m = _types.ModuleType(_package_name + "." + _n)',
                 '                _m.__package__, _m.__file__ = _package_name, _filename',
                 '                _bundle[_m.__name__] = _m',
                 '                _sys.modules[_m.__name__] = _m',
                 '                setattr(_package, _n, _m)',
-                '                exec(compile(_zl.decompress(_b64.b64decode(_blob)), _filename, "exec", dont_inherit=True), _m.__dict__)',
+                '                exec(compile(_blob, _filename, "exec", dont_inherit=True), _m.__dict__)',
                 '        except Exception:',
                 '            for _name in _bundle: _sys.modules.pop(_name, None)',
                 '            _sys.modules.pop(_package_name, None)',

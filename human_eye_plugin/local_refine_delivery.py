@@ -10,6 +10,7 @@ import subprocess
 from tempfile import TemporaryDirectory, mkdtemp
 from time import perf_counter_ns
 from typing import Any
+from urllib.parse import quote
 
 from .agent_hooks import StateLockTimeoutError, _atomic_write, _state_lock
 
@@ -312,6 +313,8 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
             _require(state in {"verified", "verification_failed"}, "delivery_verification_state_invalid")
             result.update(status=state, verified=state == "verified", saved_file_unchanged=True,
                           verification_receipt=str(proof), verification=outcome)
+            if state == "verified":
+                result["markdown_link"] = f"[Verified Blender file]({quote(path.as_posix(), safe='/:')})"
     except StateLockTimeoutError:
         result.update(status="saved", reason="verification_in_progress")
     except (OSError, ValueError, RuntimeError) as error:

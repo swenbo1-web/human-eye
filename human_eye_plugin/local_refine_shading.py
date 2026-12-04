@@ -13,7 +13,7 @@ from . import local_refine_native as native
 from . import local_refine_occlusion as occlusion
 from . import local_refine_shading_native as layer
 from . import local_refine_visual as visual
-from .local_refine_shading_config import AMOUNTS, chord_reading
+from .local_refine_shading_config import AMOUNTS, DECISION_PICTURES, chord_reading
 
 
 def _action(spec, op, **args):
@@ -286,10 +286,28 @@ def _current(spec, obj, checked, receipt, active):
 
 
 def _draft_actions(spec, ref):
-    return {"look": _action(spec, "view_preview", preview_ref=ref, view_set="complete"),
-            "look_close": _action(spec, "view_preview", preview_ref=ref, view_set="closeup"),
-            "review": _action(spec, "review", preview_ref=ref),
-            "revert": _action(spec, "revert", preview_ref=ref)}
+    actions = {"look": _action(spec, "view_preview", preview_ref=ref, view_set="complete"),
+               "look_close": _action(spec, "view_preview", preview_ref=ref, view_set="closeup"),
+               "review": _action(spec, "review", preview_ref=ref),
+               "revert": _action(spec, "revert", preview_ref=ref)}
+    if "automatic" in spec["eye_shading"]:
+        return {"look_for_decision": _action(spec, "view_preview", preview_ref=ref, view_set="decision"), **actions}
+    return actions
+
+
+def _decision_facts(draft, checks):
+    source = draft["source"]
+    chord = source["shape"]["chord_comparison"]
+    return {"skin": {"object": source["obj"], "material_slot": source["patch"]["material_slot"],
+                     "source_triangle": source["patch"]["triangle"]},
+            "center_relative_to_observed_same_skin_endpoint_chord": chord["direction"],
+            "center_magnitude_mm": chord["magnitude_mm"], "three_sample_coverage": chord["coverage"],
+            "ideal_depth": "unknown", "center_geometry_changed": False,
+            "selected_shading_corners": checks["changed_evaluated_inside"],
+            "other_corners_exact": checks["unchanged_corners_outside"],
+            "protected_encoding_and_evaluation_exact": checks["protected_encoding_and_evaluation_exact"],
+            "geometry_and_original_keys_exact": checks["geometry_and_original_keys_exact"],
+            "boundary_appearance": "Compare the actual pictures; preserved geometry does not establish visual continuity."}
 
 
 def _angles_to_approved(data, rows):
@@ -347,7 +365,7 @@ def _preview(spec, store, original, root):
         raise
     ref = native.token("shading-preview")
     store["active"] = {"ref": ref, "source": checked, "layer": installed.name, "identity": identity, "root": directory,
-                       "amount": amount,
+                       "amount": amount, "checks": proof,
                        "review": None, "before": before, "before_worker": worker, "photos": {}}
     return {"status": "previewed", "preview_ref": ref, "layer": installed.name, "amount": amount, "shape": checked["shape"],
             "geometry_repaired": False, "checks": proof, "surface_visibility": coverage,
@@ -357,7 +375,13 @@ def _preview(spec, store, original, root):
 def _look(spec, obj, draft):
     spec = {**spec,"visual":draft["source"]["visual"]}
     config = spec["visual"]
-    roles = visual.VIEW_SETS[spec["view_set"]]
+    decision = spec["view_set"] == "decision"
+    if decision:
+        roles = tuple(dict.fromkeys(role for role, _ in DECISION_PICTURES))
+        slots = DECISION_PICTURES
+    else:
+        roles = visual.VIEW_SETS[spec["view_set"]]
+        slots = tuple((role, state) for role in roles for state in ("before", "preview"))
     initial = not draft["photos"]
     needed = tuple(role for role in roles if role not in draft["photos"])
     worker = None
@@ -366,20 +390,26 @@ def _look(spec, obj, draft):
         draft["photos"].update(frames)
     images = []
     for role in roles:
-        for state, frames, identity in (("before", draft["before"], draft["source"]["context"]),
-                                         ("preview", draft["photos"], draft["identity"])):
-            image = frames[role]
-            native.require(all(image[key] == value for key, value in visual.image_pin(Path(image["path"])).items()),
-                           "local_refine_shading_original_pixels_changed")
-            images.append({**image, "view": role, "state": state, "role": f"{role}_{state}", "preview_ref": draft["ref"],
-                           "evaluated_geometry_sha256": identity[0]["state_sha256"]})
-    return {"status": "preview_view", "preview_ref": draft["ref"], "scope_ref": draft["source"]["ref"],
+        native.require(draft["before"][role]["camera"] == draft["photos"][role]["camera"],
+                       "local_refine_shading_decision_camera_changed")
+    before, current = draft["source"]["context"], draft["identity"]
+    for role, state in slots:
+        frames, identity = (draft["before"], before) if state == "before" else (draft["photos"], current)
+        image = frames[role]
+        native.require(all(image[key] == value for key, value in visual.image_pin(Path(image["path"])).items()),
+                       "local_refine_shading_original_pixels_changed")
+        images.append({**image, "view": role, "state": state, "role": f"{role}_{state}", "preview_ref": draft["ref"],
+                       "evaluated_geometry_sha256": identity[0]["state_sha256"]})
+    value = {"status": "preview_view", "preview_ref": draft["ref"], "scope_ref": draft["source"]["ref"],
             "view_set": spec["view_set"], "initial_view": initial, "images": images,
             "base_geometry_sha256": draft["source"]["context"][0]["state_sha256"],
             "evaluated_geometry_sha256": draft["identity"][0]["state_sha256"], "geometry_repaired": False,
             "shape_unchanged_by_shading": True, "shape": draft["source"]["shape"], "amount": draft["amount"],
             "preview_render_state_sha256": native.fingerprint(draft["identity"]),
             "side_guide": config.get("sides", {}), "render_process": worker}
+    if decision:
+        value["decision_evidence"] = _decision_facts(draft, draft["checks"])
+    return value
 
 
 def _commit(spec, store, obj, draft, root, original, path, receipt):
@@ -473,8 +503,20 @@ def dispatch(spec, host):
     if op == "review":
         draft["review"] = native.token("shading-review")
         proof = layer.verify(obj, checked["baseline"], checked["plan"], active=True)
-        return {"status": "reviewed", "preview_ref": draft["ref"], "review_ref": draft["review"], "checks": proof,
-                "shape": checked["shape"], "geometry_repaired": False, "surface_visibility": coverage}
+        value = {"status": "reviewed", "preview_ref": draft["ref"], "review_ref": draft["review"], "checks": proof,
+                 "shape": checked["shape"], "geometry_repaired": False, "surface_visibility": coverage}
+        if "automatic" in spec["eye_shading"]:
+            actions = _draft_actions(spec, draft["ref"])
+            published = spec.get("shading_published") or {}
+            can_select = (published.get("tag") == [draft["ref"], native.fingerprint(draft["identity"])]
+                          and published.get("decision_originals") is True)
+            next_requests = {"look_for_decision": actions["look_for_decision"], "revert": actions["revert"]}
+            if can_select and proof["status"] == "pass":
+                next_requests["save_if_selected"] = _action(spec, "commit", preview_ref=draft["ref"],
+                    review_ref=draft["review"], operation_id="shading-" + draft["ref"].split(":")[1],
+                    delivery="save_copy_and_reopen")
+            value.update(decision_evidence=_decision_facts(draft, proof), next_requests=next_requests)
+        return value
     if op == "commit":
         return _commit(spec, store, obj, draft, root, original, path, receipt)
     raise ValueError("local_refine_shading_operation_invalid")

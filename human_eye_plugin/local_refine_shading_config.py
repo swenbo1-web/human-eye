@@ -14,6 +14,8 @@ FIELDS = {
     "verify_delivery": {"operation_id"},
 }
 VIEWS = ("detail", "portrait", "complete", "closeup")
+DECISION_PICTURES = (("closeup", "before"), ("closeup", "preview"),
+                     ("target_angle", "preview"), ("portrait", "preview"))
 AMOUNTS = {"half": .5, "full": 1.}
 CHORD_RESOLUTION_MM = .008
 TOKEN = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
@@ -120,19 +122,22 @@ def tool_schema(tool, *, automatic=False):
     )
     if automatic:
         properties["op"]["enum"] += ["diagnose_visible_seam"]
+        properties["view_set"]["enum"].append("decision")
         properties["pictures"] = {"enum": ["none", "overview", "detail"]}
         properties["picture_ref"] = {"type": "string"}
         properties["pixel"] = {"type": "array", "minItems": 2, "maxItems": 2,
                                "items": {"type": "integer", "minimum": 0, "maximum": 1439}}
         properties["candidate_index"] = {"type": "integer", "minimum": 1, "maximum": 3}
         tool["description"] = (
-            "For an uneven eye region, diagnose_visible_seam returns the current original pictures on pictures=overview "
-            "and reads visible image edges. The original response may return a verified native corner lead even with "
-            "no optical signal. Use assess_shading without a region to find current same-layer normal evidence. "
-            "Follow a returned native scene_observe request and assess_shading with its region_ref. Only the exact "
-            "reply with a try_shading action permits an explicit preview. It preserves the shape and may be reverted. "
-            "Use the actual draft's pictures and review before an explicitly selected save. A native read does not "
-            "extend the pre-approved corner scope. An absent reference, lid or visibility evidence stays unknown."
+            "For a possible local shading defect, start assess_shading without a region. Follow its native scene_observe "
+            "request once, then give the returned current region_ref directly to assess_shading. Only its try_shading "
+            "action supports trying a shading preview, if explicitly allowed. For an optical overview use "
+            "diagnose_visible_seam with pictures=overview. On the exact draft follow look_for_decision for the original "
+            "local before/current, current oblique and whole-face images. In a tool script display every image content "
+            "block with image(block) and print only the text block; printing the whole reply or image metadata does not "
+            "display the pictures. Compare the images, then follow review and explicitly choose save_if_selected or revert. "
+            "Use originals_delivery.files markdown_link values in the reply. The center reading is relative to the line "
+            "through two same-layer skin samples; use its explicit inward/outward direction and treat ideal depth as unknown."
         )
     return tool
 
@@ -157,7 +162,8 @@ def request(args, default_session, session, *, automatic=False):
             raise ValueError("local_refine_shading_argument_invalid")
     if op == "assess_shading" and "region_ref" in args and type(args["region_ref"]) is not dict:
         raise ValueError("local_refine_current_region_reference_required")
-    if op == "view_preview" and args.get("view_set", "complete") not in VIEWS:
+    views = (*VIEWS, "decision") if automatic else VIEWS
+    if op == "view_preview" and args.get("view_set", "complete") not in views:
         raise ValueError("local_refine_registered_visual_review_or_view_set_unavailable")
     if op == "preview_shading" and args.get("amount", "full") not in AMOUNTS:
         raise ValueError("local_refine_shading_amount_invalid")

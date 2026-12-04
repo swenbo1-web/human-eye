@@ -2,6 +2,7 @@
 
 from hashlib import file_digest
 import os
+import re
 from time import perf_counter_ns
 from urllib.parse import quote
 
@@ -17,7 +18,7 @@ def _verified_file(path, frame):
             raise ValueError("local_refine_original_delivery_file_unverified")
 
 
-def _publish(root, draft, frame, source):
+def _publish(root, draft, frame, source, *, label=None, use_frame_role=False):
     if root.resolve(strict=True) != root:
         raise ValueError("local_refine_original_delivery_root_changed")
     if source.resolve(strict=True) != source or not source.is_file():
@@ -26,7 +27,7 @@ def _publish(root, draft, frame, source):
     draft_root.mkdir(exist_ok=True)
     if draft_root.resolve(strict=True) != draft_root:
         raise ValueError("local_refine_original_delivery_root_changed")
-    role = frame["view"]
+    role = frame["role"] if use_frame_role else frame["view"]
     target = draft_root / (role.replace("_", "-") + "-" + frame["sha256"][:24] + ".png")
     linked = False
     try:
@@ -40,8 +41,8 @@ def _publish(root, draft, frame, source):
         if linked:
             target.unlink(missing_ok=True)
         raise
-    return {"role": frame["role"], "state": "current", "path": target.as_posix(),
-            "markdown_link": f"[{_VIEWS[role]}]({quote(target.as_posix(), safe='/:')})",
+    return {"role": frame["role"], "state": frame["state"] if use_frame_role else "current", "path": target.as_posix(),
+            "markdown_link": f"[{label if label is not None else _VIEWS[role]}]({quote(target.as_posix(), safe='/:')})",
             "width": frame["width"], "height": frame["height"], "bytes": frame["bytes"],
             "sha256": frame["sha256"], "publication": "written" if linked else "reused"}
 
@@ -65,3 +66,29 @@ def deliver(root, saved, originals):
             "comparison_file_sha256": saved["before_sha256"], "files": files, "unavailable": unavailable,
             "new_files": written, "reused_files": len(files) - written, "file_payload_bytes_written": 0,
             "scene_writes": 0, "wall_ns": perf_counter_ns() - started}
+
+
+_DECISION_LABELS = {"closeup_before": "Local detail before", "closeup_preview": "Current local detail",
+                    "target_angle_preview": "Current oblique view", "portrait_preview": "Current full view"}
+
+
+def deliver_decision(root, preview_ref, render_sha, originals):
+    """Publish only the verified original rows bound to one current preview."""
+    started = perf_counter_ns()
+    if (not re.fullmatch(r"[a-f0-9]{64}", render_sha)
+            or [frame["role"] for frame, _ in originals] != list(_DECISION_LABELS)
+            or any(frame["preview_ref"] != preview_ref for frame, _ in originals)):
+        raise ValueError("local_refine_decision_artifact_identity_unverified")
+    root.mkdir(exist_ok=True)
+    files, unavailable = [], []
+    for frame, path in originals:
+        role = frame["role"]
+        try:
+            files.append(_publish(root, render_sha, frame, path, label=_DECISION_LABELS[role], use_frame_role=True))
+        except (OSError, ValueError):
+            unavailable.append({"role": role, "reason": "original_file_unavailable_or_changed"})
+    written = sum(row["publication"] == "written" for row in files)
+    return {"status": "complete" if not unavailable else ("partial" if files else "unavailable"),
+            "preview_ref": preview_ref, "preview_render_state_sha256": render_sha, "files": files,
+            "unavailable": unavailable, "new_files": written, "reused_files": len(files)-written,
+            "file_payload_bytes_written": 0, "scene_writes": 0, "wall_ns": perf_counter_ns()-started}

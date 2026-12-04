@@ -1410,6 +1410,7 @@ class LocalRefinement:
             config = self.regional_visual if value.get("regional_draft") else self.visual
             view_set = config.get("first_view_set", "detail") if value["initial_view"] is True else "detail"
         coalesced = ()
+        decision = view_set == "decision"
         if view_set == "visible_change":
             summary = value["visible_change"]
             views, coalesced = summary["view_order"], summary["coalesced_views"]
@@ -1418,20 +1419,28 @@ class LocalRefinement:
             expected = [view for view in views if view != "impact" and summary["equal_pixels_and_color"][view] is True]
             if views not in orders or coalesced != expected:
                 raise ValueError("local_refine_visible_change_roles_unverified")
+        elif decision:
+            from .local_refine_shading_config import DECISION_PICTURES
+
+            views = tuple(view for view, _ in DECISION_PICTURES)
         else:
             views = _VIEW_SETS[view_set]
-        roles = [(view, state) for view in views for state in ("before", "preview")]
+        roles = list(DECISION_PICTURES) if decision else [(view, state) for view in views for state in ("before", "preview")]
         if view_set == "impact" and rows == []:
             roles = []
         if (value["preview_ref"] != args["preview_ref"] or value["view_set"] != view_set
                 or type(rows) is not list or [(r["view"], r["state"]) for r in rows] != roles):
             raise ValueError("local_refine_current_preview_visual_roles_unverified")
-        for before, preview in zip(rows[::2], rows[1::2], strict=True):
-            if (before["camera"] != preview["camera"] or before["evaluated_geometry_sha256"] != value["base_geometry_sha256"]
-                    or preview["evaluated_geometry_sha256"] != value["evaluated_geometry_sha256"]
-                    or any(row["role"] != row["view"] + "_" + row["state"]
-                           or row["preview_ref"] != args["preview_ref"] for row in (before, preview))):
+        if decision:
+            if rows[0]["camera"] != rows[1]["camera"]:
                 raise ValueError("local_refine_preview_comparison_binding_mismatch")
+        elif any(before["camera"] != preview["camera"] for before, preview in zip(rows[::2], rows[1::2], strict=True)):
+            raise ValueError("local_refine_preview_comparison_binding_mismatch")
+        state_geometry = {"before": value["base_geometry_sha256"], "preview": value["evaluated_geometry_sha256"]}
+        if any(row["evaluated_geometry_sha256"] != state_geometry[row["state"]]
+               or row["role"] != row["view"] + "_" + row["state"]
+               or row["preview_ref"] != args["preview_ref"] for row in rows):
+            raise ValueError("local_refine_preview_comparison_binding_mismatch")
         hints = {"review": {"op": "review", "session_id": self.session_id, "preview_ref": value["preview_ref"]},
                  "measure": {"op": "measure", "session_id": self.session_id, "scope_ref": value["scope_ref"],
                              "preview_ref": value["preview_ref"]}}
@@ -1458,7 +1467,7 @@ class LocalRefinement:
                     or len(data) < 24 or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
                     or unpack(">II", data[16:24]) != (row["width"], row["height"])):
                 raise ValueError("local_refine_visual_artifact_bytes_unverified")
-            if deliver_originals and row["state"] == "preview" and row["view"] in {"target_angle", "portrait"}:
+            if decision or deliver_originals and row["state"] == "preview" and row["view"] in {"target_angle", "portrait"}:
                 originals.append((row, source))
             source_image = row["source_image"]
             public = {k: v for k, v in row.items() if k not in {"path", "source_image"}}
@@ -1486,7 +1495,14 @@ class LocalRefinement:
                 "delivered_png_bytes": total_bytes, "omitted_duplicate_png_bytes": omitted_bytes,
                 "delivered_blocks": len(blocks), "rendered_or_reused_view_roles": ["front", "target_angle", "portrait"],
             }}
-        if deliver_originals:
+        if decision:
+            from .local_refine_originals import deliver_decision
+
+            self.service._check_request_budget("before_local_refine_decision_original_delivery")
+            value = {**value, "originals_delivery": deliver_decision(
+                Path(self.spec["output_root"]) / "open_local_refine_images", value["preview_ref"],
+                value["preview_render_state_sha256"], originals)}
+        elif deliver_originals:
             from .local_refine_originals import deliver
 
             saved = value["saved_state"]
@@ -1497,6 +1513,8 @@ class LocalRefinement:
             value = {**value, "originals_delivery": deliver(self.review_originals_root, saved, originals)}
         if getattr(self, "eye_shading", False):
             hints = {"review": hints["review"]}
+            if decision:
+                hints["revert"] = {"op": "revert", "session_id": self.session_id, "preview_ref": value["preview_ref"]}
         return {**value, "images": metadata, "next_requests": hints}, blocks
 
     def _request(self, args, default_session):
@@ -1857,7 +1875,7 @@ class LocalRefinement:
                 if binding["capture_state"] is None:
                     raise ValueError("local_refine_current_capture_generation_required")
                 spec["capture_revision"] = capture["revision"]
-            if args["op"] == "commit":
+            if args["op"] in ("commit", "review"):
                 spec["shading_published"] = self._shading_published
             return service.host.local_refine({**spec, "deadline_ns": self._deadline()})
 
@@ -1870,7 +1888,7 @@ class LocalRefinement:
         public = json.loads(content[0]["text"])
         if public.get("status") != "preview_view" or public.get("preview_ref") != args.get("preview_ref"):
             return
-        if public.get("view_set") not in ("detail", "complete", "closeup"):
+        if public.get("view_set") not in ("detail", "complete", "closeup", "decision"):
             return
         tag = [public["preview_ref"], public["preview_render_state_sha256"]]
         if self._shading_published is None or self._shading_published["tag"] != tag:
@@ -1879,3 +1897,5 @@ class LocalRefinement:
         if len(content) == 1 + len(rows) and all(block.get("type") == "image" for block in content[1:]):
             self._shading_published["views"] = sorted(set(self._shading_published["views"]) |
                                                       {row["view"] for row in rows})
+            if public["view_set"] == "decision":
+                self._shading_published["decision_originals"] = public["originals_delivery"]["status"] == "complete"
