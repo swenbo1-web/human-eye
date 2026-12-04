@@ -239,12 +239,14 @@ class BlenderMCPHost:
             tail += ('local_refine_corner_localize',)
         if expression_repair:
             tail += ('local_refine_expression_fit', 'local_refine_continuous', 'local_refine_expression_native')
-        if surface_target:
+        if surface_target or same_side_review:
             tail += ('local_refine_surface_target', 'local_refine_surface_target_native')
+        if same_side or same_side_review:
+            tail += ('local_refine_same_side',)
         if same_side:
-            tail += ('local_refine_same_side', 'local_refine_same_side_native')
+            tail += ('local_refine_same_side_native',)
         if same_side_review:
-            tail += ('local_refine_same_side_review_native',)
+            tail += ('local_refine_same_side_review_native', 'local_refine_same_side_pose_native')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
@@ -738,7 +740,9 @@ class BlenderMCPHost:
             lines += [
                 '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
                 '    if "surface_target" in _request["params"]["spec"]: _module = ".local_refine_surface_target_native"',
-                '    if "same_side_review" in _request["params"]["spec"]: _module = ".local_refine_same_side_review_native"',
+                '    _same_side = _request["params"]["spec"].get("same_side_review")',
+                '    if _same_side is not None:',
+                '        _module = ".local_refine_same_side_pose_native" if _same_side.get("mode") == "same_topology" else ".local_refine_same_side_review_native"',
                 '    _worker = _sys.modules[_package_name + _module]',
                 '    with _cl.redirect_stdout(_io.StringIO()):',
                 '        _result = _worker.dispatch(_request["params"]["spec"], _host)',

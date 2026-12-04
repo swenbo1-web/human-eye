@@ -166,7 +166,7 @@ class LocalRefinement:
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
                                                                 "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
-                                                                "surface_target"}):
+                                                                "surface_target", "same_side_review"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -188,6 +188,15 @@ class LocalRefinement:
             raise ValueError("local_refine_approved_native_registration_required")
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
+        if "same_side_review" in settings:
+            from .local_refine_same_side_config import validate
+
+            if settings.keys() - expected - {"same_side_review"} or registration:
+                raise ValueError("same_side_review_requires_dedicated_read_only_session")
+            self.spec["same_side_review"] = validate(settings["same_side_review"])
+            self.same_side_review = True
+            service.host.enable_local_refine(coarse_eye=True, same_side_review=True)
+            return
         if "surface_target" in settings:
             from .local_refine_surface_target_config import validate
 
@@ -483,6 +492,10 @@ class LocalRefinement:
 
     def tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
+        if getattr(self, "same_side_review", False):
+            from .local_refine_same_side_config import tool_schema
+
+            return tool_schema(tool, self.session_id)
         if getattr(self, "surface_target", False):
             from .local_refine_surface_target_config import tool_schema
 
@@ -1792,6 +1805,15 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if getattr(self, "same_side_review", False):
+            from .local_refine_same_side_config import arguments
+
+            requested = arguments(args, default_session, self.session_id)
+            if not self.service.config.get("enabled", True) or self.service._read_source_identity()[0] is not None:
+                raise ValueError("same_side_review_service_source_identity_unverified")
+            with self.service.host.transaction():
+                self.service._check_request_budget("before_local_refine_same_side_review")
+                return self.service.host.local_refine({**requested, **self.spec, "deadline_ns": self._deadline()})
         if getattr(self, "surface_target", False):
             from .local_refine_surface_target_config import arguments
 
