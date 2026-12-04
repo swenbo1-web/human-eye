@@ -179,7 +179,7 @@ def estimate_delta(spec,scope,obj,live,amount):
     model = expression_repair(live.world*units,live.faces,scope["anchor"]*units,
         np.column_stack((front.right,front.up,front.back)),qualified,paired&fit_ring,refs,
         aperture_mm=config["aperture_mm"],ring_mm=config["ring_mm"],amount_mm=total,peak_mm=cap)
-    name = "A_mm" if config["method"] == "local_geometry" else "B_mm"
+    name = "B_mm" if config["method"] == "expression_modes" else "A_mm"
     movement = model[name]
     note = {"method":config["method"],"pure_fit_status":model["status"],"pure_fit_reason":model["reason"],
             "fit":model["meta"],"same_skin_fit_vertices":int(np.count_nonzero(paired&fit_ring)),
@@ -189,6 +189,25 @@ def estimate_delta(spec,scope,obj,live,amount):
     if movement is None or not np.any(movement>0.):
         status = "unchanged" if model["status"] == "unchanged" else "insufficient_evidence"
         return None,{**note,"status":status,"reason":model["reason"],"wall_ns":perf_counter_ns()-started}
+    if config["method"] in ("continuous_total", "continuous_peak"):
+        from .local_refine_continuous import continuous_stroke
+
+        mesh = obj.data
+        pairs = native.coordinates(mesh.edges, "vertices", 2, np.int32)
+        boundary = (native.coordinates(mesh.edges, "use_edge_sharp", 1, np.bool_)
+                    | native.coordinates(mesh.edges, "use_seam", 1, np.bool_))
+        fixed = np.zeros(len(live.points), dtype=bool)
+        fixed[pairs[boundary].ravel()] = True
+        radial = np.linalg.norm((live.world - scope["anchor"]) @ np.column_stack(
+            (front.right, front.up)), axis=1) * units / config["aperture_mm"]
+        movement, details = continuous_stroke(
+            live.world * units, live.faces, scope["direction"], radial, qualified, movement, fixed,
+            match=config["method"].removeprefix("continuous_"), total_limit=total, peak_limit=cap,
+            slope_limit=native.MAX_SLOPE, guard=lambda: native.guard_deadline(spec))
+        note["continuous_stroke"] = details
+        if movement is None:
+            return None, {**note, "status": "insufficient_evidence", "reason": details["reason"],
+                          "wall_ns": perf_counter_ns() - started}
     native.require(np.all(movement>=0.) and not np.any(movement[~qualified])
                    and float(movement.max())<=cap and float(movement.sum())<=total,
                    "local_refine_expression_estimated_write_exceeds_permit")

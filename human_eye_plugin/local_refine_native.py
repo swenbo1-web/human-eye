@@ -788,6 +788,7 @@ def preview(spec, scope, obj):
                     "base_geometry_sha256": prepared["base_geometry"], "worker": prepared["baseline_worker"]}
     basis, key = None, old_key
     visibility_refusal = None
+    continuous_refusal = None
     write_coordinates = None
     def write():
         nonlocal basis,key,write_coordinates
@@ -826,6 +827,20 @@ def preview(spec, scope, obj):
             estimate.update(actual_max_edge_gradient=actual_slope)
         if eye_surface:
             estimate.update(dose(scope, actual_delta, distance, amount, POSITION_TOLERANCE_M))
+            if "continuous_stroke" in estimate:
+                from .local_refine_continuous import fold_evidence
+
+                guard_deadline(spec)
+                folds = fold_evidence(original.world, after.world, after.faces, moved)
+                estimate["continuous_stroke"]["actual_native_folds"] = folds
+                if (folds["status"] != "pass" or np.any(moved & ~np.any(delta != 0., axis=1))
+                        or float(distance.sum() * 1000) > estimate["total_limit_mm"]
+                        or float(distance.max() * 1000) > estimate["peak_limit_mm"]):
+                    continuous_refusal = {"status": "no_repair", "reason": "native_continuous_endpoint_unverified",
+                                          "wrote_shape_key": False, "transiently_written": True,
+                                          "selected_draft_restored_exactly": True, "scope_ref": scope["ref"],
+                                          "existing_preview_ref": scope["active"], "surface_estimate": estimate}
+                    raise RefineRefused(continuous_refusal["reason"])
         if spec["edit"] == "repair_sparse":
             marked = target_residuals(evidence["points"], original.world, after.world,
                                       scope["direction"], metres)
@@ -890,6 +905,8 @@ def preview(spec, scope, obj):
             raise RuntimeError("local_refine_native_preview_rollback_unverified")
         if visibility_refusal is not None:
             return deformation_refusal(scope, visibility_refusal, rolled_back=True)
+        if continuous_refusal is not None:
+            return continuous_refusal
         raise
     if basis is not None:
         scope.update(basis_owned=True, basis_name=basis.name)

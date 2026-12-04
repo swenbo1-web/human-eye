@@ -18,7 +18,7 @@ def validate(raw, workspace, output):
     if (type(box) is not list or len(box) != 4 or any(type(value) is not int for value in box)
             or not 0 <= box[0] < box[2] <= size or not 0 <= box[1] < box[3] <= size
             or cfg["side"] not in ("screen_left", "screen_right")
-            or cfg["method"] not in ("local_geometry", "expression_modes")
+            or cfg["method"] not in ("local_geometry", "expression_modes", "continuous_total", "continuous_peak")
             or type(cfg["upper_lid_y"]) is not int or not 0 < cfg["upper_lid_y"] < box[3]):
         raise ValueError("local_refine_expression_coarse_region_invalid")
     world = cfg["observation"]["cameras"]["front"]["world_camera"]
