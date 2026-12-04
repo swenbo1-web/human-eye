@@ -197,6 +197,7 @@ class BlenderMCPHost:
         self._observation_depth = 0
         self._observation_document_epoch = _OBSERVATION_UNPROBED
         self._local_refine_bundle = None
+        self._local_refine_ready = False
         self._regional_modeling_sources = ()
 
     def enable_regional_modeling(self, modules):
@@ -258,6 +259,7 @@ class BlenderMCPHost:
         packed = base64.b64encode(zlib.compress(b''.join(chunks), level=9)).decode('ascii')
         tag = hashlib.sha256(''.join(hashes).encode('ascii')).hexdigest()
         self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources, packed)
+        self._local_refine_ready = False
 
     def local_refine(self, spec):
         if self._local_refine_bundle is None or type(spec) is not dict:
@@ -701,9 +703,9 @@ class BlenderMCPHost:
             baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
         if command == 'local_refine':
             package, sources, packed = self._local_refine_bundle
-            lines += [
+            lines.append('    _package_name = ' + repr(package))
+            bootstrap = [
                 '    import types as _types, base64 as _b64, zlib as _zl',
-                '    _package_name = ' + repr(package),
                 '    if _package_name not in _sys.modules:',
                 '        _bundle = {}',
                 '        _package = _types.ModuleType(_package_name)',
@@ -725,6 +727,15 @@ class BlenderMCPHost:
                 '            for _name in _bundle: _sys.modules.pop(_name, None)',
                 '            _sys.modules.pop(_package_name, None)',
                 '            raise',
+            ]
+            if self._local_refine_ready:
+                lines += [
+                    '    if _package_name not in _sys.modules:',
+                    '        raise ValueError("local_refine_resident_package_unavailable")',
+                ]
+            else:
+                lines += bootstrap
+            lines += [
                 '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
                 '    if "surface_target" in _request["params"]["spec"]: _module = ".local_refine_surface_target_native"',
                 '    if "same_side_review" in _request["params"]["spec"]: _module = ".local_refine_same_side_review_native"',
@@ -853,6 +864,8 @@ class BlenderMCPHost:
                 if not isinstance(result, dict):
                     raise ValueError("BlenderMCP host result must be an object")
                 self._resident_ready = True
+                if command == 'local_refine':
+                    self._local_refine_ready = True
                 if command == _SELECTIVE_SOURCE_REGION and time.perf_counter_ns() >= params['deadline_ns']:
                     raise ValueError('selective_source_region_deadline')
                 if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
