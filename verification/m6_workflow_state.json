@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "同样的两框和总额度，用户从看参照转为按旧稿恢复时，模型能否在可编辑阶段取回自己核验过的同侧材料点，依目标选择换点或停手，完成一次真实看稿决策？",
+    "next_research_question": "相同无标记正脸、编辑工具与总额度下，模型能否自行发现真实受损皮肤，经 M4 同点斜视复核后在 M6 核历史参照、试笔、看同稿并选择保留或撤回？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -56,36 +56,44 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "verification/m6_refine_prepare_selected_reference_081_review/README.md",
+    "plan_revision": "docs/M6_PLUGIN_M4_GUIDED_REFINE_082_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-M4-GUIDED-REFINE-082",
+    "continue_current_cycle": true,
     "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "按原生收发、实际试笔、入模图及成品或撤回核对模型所选参照和本轮总额度，复核风持缺证、资源和清理。依据结果决定下一项。",
+    "callback_action": "独立核原图入模、首次自主选点和实际同点斜视、跨稿对应、跨两问18次总额与看稿决定；核原生保护、关闭及本轮清理。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_081",
-    "scope": "081",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "authorized_pending_dispatch_082",
+    "scope": "082",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_concise_reference_review_080",
-    "closed_cycle_commit": "4d0bb88205f8058361b9154cb960b9d022d7bc54",
-    "receipt": {
-      "independent_review": "verification/m6_refine_prepare_selected_reference_081_review/README.md",
-      "independent_result": "verification/m6_refine_prepare_selected_reference_081_review/RESULT.json",
-      "inventory_sha256": "1173d7b111281e25c7b3ee91300df5491877195f9807d319344531b20112b0c4",
-      "raw_entries": 1244,
-      "removed_files": 750,
-      "removed_bytes": 366938381,
-      "formal_service_roundtrips": 42
-    }
+    "prior_closeout_key": "prior_plugin_refine_prepare_selected_reference_081"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-M4-GUIDED-REFINE-082",
+    "status": "authorized_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_M4_GUIDED_REFINE_082_TASK.md",
+    "contract_blob": "73d12f75fe1aa3e6e2dc7e32b2d337dfdb514f39",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "4d0bb88205f8058361b9154cb960b9d022d7bc54",
+    "baseline_product": "aba88a2f5a6509f25032e525fed75e7abd6e4929",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_m4_guided_refine_082/CASEBOOK.json",
+    "casebook_sha256": "a9ff06b4a8ab114c26a626e52c77e7d9a79183f0e9434d1eb880393befa8ad43",
+    "scope": "同一无标记正脸下比较普通 M6 与加用 M4 同点斜视。模型须自己选位置、参照、保护与力度，试笔看同稿后决定；风持另测历史对应不足时的停手。",
+    "candidate_deployed": false,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false,
+    "cleanup_required": true
+  },
+  "prior_plugin_refine_prepare_selected_reference_081": {
     "id": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_PREPARE_SELECTED_REFERENCE_081_TASK.md",
@@ -113,7 +121,31 @@
     "independent_result": "verification/m6_refine_prepare_selected_reference_081_review/RESULT.json",
     "cleanup_completed": true,
     "formal_service_roundtrips": 42,
-    "decision": "retain_isolated_preparation_natural_artec_edits_zero_of_two_and_wind_direction_unsupported"
+    "decision": "retain_isolated_preparation_natural_artec_edits_zero_of_two_and_wind_direction_unsupported",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
+      "continue_current_cycle": false,
+      "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "按原生收发、实际试笔、入模图及成品或撤回核对模型所选参照和本轮总额度，复核风持缺证、资源和清理。依据结果决定下一项。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_081",
+      "scope": "081",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_concise_reference_review_080",
+      "closed_cycle_commit": "4d0bb88205f8058361b9154cb960b9d022d7bc54",
+      "receipt": {
+        "independent_review": "verification/m6_refine_prepare_selected_reference_081_review/README.md",
+        "independent_result": "verification/m6_refine_prepare_selected_reference_081_review/RESULT.json",
+        "inventory_sha256": "1173d7b111281e25c7b3ee91300df5491877195f9807d319344531b20112b0c4",
+        "raw_entries": 1244,
+        "removed_files": 750,
+        "removed_bytes": 366938381,
+        "formal_service_roundtrips": 42
+      }
+    }
   },
   "prior_plugin_refine_concise_reference_review_080": {
     "id": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",

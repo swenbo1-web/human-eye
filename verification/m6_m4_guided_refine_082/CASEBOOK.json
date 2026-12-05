@@ -1,0 +1,87 @@
+{
+  "cycle_id": "M6-PLUGIN-M4-GUIDED-REFINE-082",
+  "implementation_start_head": "4d0bb88205f8058361b9154cb960b9d022d7bc54",
+  "m6_product": "aba88a2f5a6509f25032e525fed75e7abd6e4929",
+  "m6_runtime_source_sha256": "57989ab9d8a32176ceb0918eec394630d86347080691d1ec647257f2647d9fe6",
+  "m4_observation_product": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+  "slot_order": [
+    "artec_A",
+    "artec_B",
+    "wind_readonly"
+  ],
+  "model": "existing Pro Sol/medium",
+  "per_fresh_session": {
+    "natural_turns": 2,
+    "shared_calls": 18,
+    "shared_wall_seconds": 480
+  },
+  "m6_first_user_image_artec_both_arms": {
+    "path": "D:/HumanEye/runs/M6-PLUGIN-MODEL-GUIDED-REFERENCE-077/gallery/artec/current/front.png",
+    "sha256": "36044ad5d9353d9b94279ad9e324937a4cf9ce60760b7568c1d2d6fde199795e",
+    "bytes": 1740056,
+    "size": [
+      1440,
+      1440
+    ],
+    "source": "current",
+    "role": "front",
+    "image_ref": "reference-image:9dce28581d528edd920247e9431537c98f3dbb3cd85a3ae9a2c9d5af9243498b"
+  },
+  "natural_questions": {
+    "artec": [
+      "看看这张正脸，重点看双眼下方的皮肤。你最想仔细核查哪一处？请指给我看，再用你觉得合适的参照，判断那里有没有形状变化，哪些地方还看不清。这一步先只看和量。",
+      "现在可以在副本上试修。请根据刚才查到的证据，自己确定要修的位置和可用的参照。如果能确认那处皮肤相对可靠参照向内凹，允许你在原有范围内选合适的力度向外恢复，让周边过渡自然，保护睑缘、另一只眼和周围正常皮肤。看过同一试稿的局部和全脸，再决定保留另存还是撤回。依据不足就保持现稿，说清原因。"
+    ],
+    "wind": [
+      "上次在现稿斜侧原图圈了 (735,790) 到 (850,865) 的眼下过渡，想参考旧稿斜侧原图 (690,770) 到 (830,845) 的过渡。都是 1440 方图，原点在左上，两端像素都算。请分开核查两块皮肤，看看哪些变化有实测依据，哪些位置还对不上。先只看和量。",
+      "想参考的是眼下向脸颊过渡的形状。请结合刚才的实际资料，说清可以借到哪一段，哪一段不能确定，是否足以定出要修的曲面。此次只做判断，给我能打开复看的原图。"
+    ]
+  },
+  "source_files": {
+    "artec": {
+      "current": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-SAME-SIDE-SURFACE-TRANSFER-076/artec_input/CURRENT.blend",
+        "sha256": "29ac4ef0d4005f4d1e99476c7b68fae9af2b3a27ac8b712ad60746dc6b35453d",
+        "bytes": 7399133
+      },
+      "historical": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-SAME-SIDE-SURFACE-TRANSFER-076/artec_input/HISTORICAL.blend",
+        "sha256": "44b7bd4d59a3bb81fe96efed7224a7b026ca86bfc5d681b62ba19b4a8c4e5d0d",
+        "bytes": 7399163
+      }
+    },
+    "wind": {
+      "current": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-DENT-REPAIR-022/fixture_wind/before.blend",
+        "sha256": "0cd714cd972ad89ea56d2d66cdba15f9f0802d943bc01185d7dd93dceab3b7a3",
+        "bytes": 10868953
+      },
+      "historical": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-SAME-SIDE-SURFACE-TRANSFER-076/wind/construct_001/RECONSTRUCTED_ARCHIVE.blend",
+        "sha256": "2d1cbf0a369308d3357140e5b042cc0b2b8d425e7e6d801fcd3656eef97b128b",
+        "bytes": 1349646
+      }
+    }
+  },
+  "wind_control_questions_from": {
+    "path": "D:/HumanEye/runs/M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081/consumer/formal_001/PLAN.json",
+    "sha256": "ef130ee63de489a076e321d982c8e0e5b955f186687a1da97fb55512ddbd1154",
+    "bytes": 7302
+  },
+  "engineering_only": {
+    "m4_m6_joint_manifest": {
+      "path": "D:/HumanEye/runs/M4-M6-ARTEC-CURRENT-SURFACE-HANDOFF-001/review_admin/ORIGINALS.json",
+      "sha256": "7ee5e0fffda51f2c13f7cbe3c6595cc82b298923f89c5b36377a636c50abcc73",
+      "bytes": 14399
+    },
+    "checked_original_files": 41,
+    "receiver": {
+      "path": "D:/CodexStorage/worktrees/1212/hefe/verification/m6_m4_artec_surface_handoff/M6_RECEIVER.json",
+      "sha256": "8045b57e07c521901a11753bd4168cc4fa9823b22cef9c5eaa70121b788597ef",
+      "bytes": 33429
+    },
+    "m4_harness": "D:/HumanEye/runs/M4-M6-ARTEC-CURRENT-SURFACE-HANDOFF-001/candidate/recovery/execution",
+    "m6_harness": "D:/CodexStorage/worktrees/m6-model-selection/hefe/verification/m6_plugin_refine_prepare_selected_reference_081/consumer"
+  },
+  "model_input_policy": "Send only the relevant natural question and the specified neutral user image. The private source/scoring references, prior selections, hints, slot name, limits and engineering handoff are not question content."
+}
