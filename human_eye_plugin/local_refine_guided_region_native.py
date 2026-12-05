@@ -172,7 +172,10 @@ def _brief_region(result):
         if missing:
             section["missing_station_reasons"] = dict(missing)
     history = {k:v for k,v in result["same_location_history"].items() if k not in ("scope","axis")}
-    return {k:result[k] for k in ("selection","source","view_role","pose_frame","geometry_sha256","coverage")} | {
+    if history["status"]=="unknown":
+        history = {k:history[k] for k in ("status","correspondence_missing_reason","repeatability_mm",
+                                          "signed_outward_mm_range")}
+    return {k:result[k] for k in ("selection","source","view_role","pose_frame","coverage")} | {
         "same_location_history":history,"section":section}
 
 
@@ -256,8 +259,8 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
         "repair_direction":{"status":"unknown","reason":
             "No proven cross-version tissue correspondence. Separate curves cannot establish a restoration direction."
             if correspondence else "Regional samples describe observed change; an explicit point comparison and bound assessment are needed for any trial."},
-        "sample_scope":"Paired samples only. Signed movement is current minus historical along the frontal outward axis.",
-        "section_scope":"Local section at the indicated anchor. Trace pairs are [offset, outward height relative to anchor] in mm.",
+        "sample_scope":"Paired samples. Sign is current minus historical along the frontal outward axis.",
+        "section_scope":"At the stated anchor, trace pairs are [offset, relative outward height] in mm.",
         "feature_comparison":{"status":"local_sections_only" if comparable else "unknown",
             "target_minus_reference":a["value"]-b["value"] if comparable else None,
             "unit":a["unit"] if comparable else None},
