@@ -1990,11 +1990,18 @@ class LocalRefinement:
             allowed.add("relation_ref")
         if (args.keys()-allowed or args.get("session_id",default_session)!=self.session_id
                 or args.get("pictures","none") not in ("none","overview")):
-            if (getattr(self, "_reference_continuations", False) and args.keys()-allowed == {"target"}
+            extra_fields = args.keys() - allowed
+            if (getattr(self, "_reference_continuations", False)
+                    and extra_fields in ({"target"}, {"target", "preserve"})
                     and args.get("session_id", default_session) == self.session_id
                     and args.get("pictures", "none") in ("none", "overview")):
-                raise GuidedBindError("local_refine_expression_observation_arguments_invalid",
-                                      self._selected_target_read_guidance(args["op"], args["target"]))
+                from .local_refine_guided_reference import PROTECTION
+
+                preserve = args.get("preserve", list(PROTECTION))
+                if (type(preserve) is list and all(type(item) is str for item in preserve)
+                        and sorted(preserve) == sorted(PROTECTION)):
+                    raise GuidedBindError("local_refine_expression_observation_arguments_invalid",
+                                          self._selected_target_read_guidance(args["op"], args["target"]))
             raise ValueError("local_refine_expression_observation_arguments_invalid")
         service = self.service
         if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
