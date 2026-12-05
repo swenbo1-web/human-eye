@@ -30,8 +30,8 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "相同 18 次总额下，现有入口能否一次提供两框原图和短表，让模型在 Artec 自选有效参照、试笔并看稿，同时在风持保留无法确定的变形方向？",
-    "plan_revision": "8bd738b7aed458e597208523192f4b028a58af72",
+    "next_research_question": "在原 18 次调用内，双框原图与简明证据能否支持 Artec 模型从选参照走到同稿试笔与看稿，并让风持在组织不对应时如实保留修形方向未知？",
+    "plan_revision": "b171b172a52a8d3099fb9224b757cd86acc0cae0",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
@@ -43,7 +43,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "核真实两问使用次数、原图入模和签名来源，复算同稿试笔与归还，验证风持的跨稿未知、清理及可用交付。按本轮实证决定下一步。",
     "research_paused": false,
-    "phase": "contract_frozen_080",
+    "phase": "implementing_080",
     "scope": "080",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -52,7 +52,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
-    "status": "contract_frozen",
+    "status": "dispatched_awaiting_callback",
     "contract": "docs/M6_PLUGIN_REFINE_CONCISE_REFERENCE_REVIEW_080_TASK.md",
     "contract_blob": "d179e9fa6ffe400fe727975214900ab41cab0388",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -61,10 +61,17 @@
     "preflight": "verification/m6_refine_concise_reference_review_080_preflight/CHECK.json",
     "scope": "普通双区域复查交付必要原图和短表；同一材料、会话和稿件下由模型明确选参照，Artec 实际试笔看稿，风持区分能量出的走势和未知的修形方向。",
     "candidate_deployed": false,
-    "dispatch_accepted": false,
-    "dispatch_attempts": 0,
-    "awaiting_implementation_callback": false,
-    "cleanup_required": true
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "cleanup_required": true,
+    "contract_commit": "b171b172a52a8d3099fb9224b757cd86acc0cae0",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "host_id": "local",
+      "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "is_error": false
+    }
   },
   "prior_plugin_regional_reference_check_079": {
     "id": "M6-PLUGIN-REGIONAL-REFERENCE-CHECK-079",
@@ -2665,7 +2672,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "080 已固定同期对照与原调用额度。079 的 26 份原件完成校准，正式 080 尚待派发。",
+  "last_observed_status": "080 已由既有实施对话接收一次。每格原 18 次总额、480 秒，A/B 和风持的结论待实施回报。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -3421,8 +3428,8 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-REGIONAL-REFERENCE-CHECK-079",
-    "contract_commit": "8bd738b7aed458e597208523192f4b028a58af72",
+    "cycle_id": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
+    "contract_commit": "b171b172a52a8d3099fb9224b757cd86acc0cae0",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
