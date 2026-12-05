@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在用户或模型已圈定的两块皮肤内，插件能否分别核回同部位历史和缺证范围，帮助模型自行纠正要修的位置和参照，并看同稿实物决定？",
+    "next_research_question": "相同 18 次总额下，现有入口能否一次提供两框原图和短表，让模型在 Artec 自选有效参照、试笔并看稿，同时在风持保留无法确定的变形方向？",
     "plan_revision": "8bd738b7aed458e597208523192f4b028a58af72",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
@@ -38,21 +38,23 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-REGIONAL-REFERENCE-CHECK-079",
-    "continue_current_cycle": true,
+    "continue_current_cycle": false,
     "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
     "next_experiment_dispatch_allowed": false,
     "callback_action": "Independently check evidence for each region, actual second-turn calls, the model's reference choice and any preview or restoration; verify retained assets and cleanup.",
     "research_paused": false,
-    "phase": "implementing_079",
+    "phase": "reviewed_and_cleaned_079",
     "scope": "079",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_bound_reference_to_preview_078"
+    "prior_closeout_key": "prior_plugin_bound_reference_to_preview_078",
+    "closed_cycle_commit": "b75b5dc8f2eb9813d74c6e1c0230145dd9a41ef3",
+    "receipt": "verification/m6_regional_reference_check_079_review/RESULT.json"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REGIONAL-REFERENCE-CHECK-079",
-    "status": "dispatched_awaiting_callback",
+    "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REGIONAL_REFERENCE_CHECK_079_TASK.md",
     "contract_blob": "186e044c17b8c390f532d0e0bc8cc5629479aede",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -63,7 +65,7 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "cleanup_required": true,
     "contract_commit": "8bd738b7aed458e597208523192f4b028a58af72",
     "dispatch_receipt": {
@@ -71,7 +73,14 @@
       "host_id": "local",
       "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
       "is_error": false
-    }
+    },
+    "implementation_commit": "b75b5dc8f2eb9813d74c6e1c0230145dd9a41ef3",
+    "candidate_product_commit": "fe554235c10eeb1886dbb59dff4c514f9477d855",
+    "review": "verification/m6_regional_reference_check_079_review/README.md",
+    "independent_result": "verification/m6_regional_reference_check_079_review/RESULT.json",
+    "cleanup_completed": true,
+    "decision": "retain_isolated_two_region_evidence_and_engineering_preview; model_editing_not_demonstrated; wind_direction_unsupported",
+    "formal_service_roundtrips_corrected": 43
   },
   "prior_plugin_bound_reference_to_preview_078": {
     "id": "M6-PLUGIN-BOUND-REFERENCE-TO-PREVIEW-078",
@@ -2626,7 +2635,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "079 已向原实施对话派发一次并取得接收回执。按用户要求由实施完成消息唤醒复核。",
+  "last_observed_status": "079 已固定并独立复核。普通两框和工程试笔通过，Artec 两模型首问耗完原额度，风持方向缺同组织依据。正式实回 43 次；已核原件和清理。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
