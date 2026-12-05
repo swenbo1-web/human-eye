@@ -748,6 +748,10 @@ def _navigation(image, meshes, focus, view, projection, metadata):
         surface_readability='insufficient_at_global_scale_use_workspace_views')
 
 
+class RenderWorkLimitError(ValueError):
+    """The analytical raster failed its deterministic work gate."""
+
+
 def _render_inputs(meshes, quad_size):
     if type(quad_size) is not int or not 64 <= quad_size <= 512:
         raise ValueError('quad_size must be an integer in 64..512')
@@ -759,7 +763,7 @@ def _render_inputs(meshes, quad_size):
     scan_rows = [len(mesh.faces) * quad_size for mesh in meshes]
     if (not budget['within_budget'] or max(scan_rows) > MAX_MESH_SCAN_ROWS
             or sum(scan_rows) > MAX_SCENE_SCAN_ROWS):
-        raise ValueError('Rendering resource budget exceeded; geometry must not be silently simplified')
+        raise RenderWorkLimitError('Rendering resource budget exceeded; geometry must not be silently simplified')
     # Fresh meshes own projection/shading caches; callers retain original data.
     render_meshes = [MeshEntity3D.from_dict(mesh.to_dict()) for mesh in meshes]
     by_id = {m.object_id: m for m in render_meshes}

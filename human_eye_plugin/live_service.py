@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager, ExitStack
 from contextvars import ContextVar
+from dataclasses import replace
 import copy
 from fractions import Fraction
 from functools import wraps, partial
@@ -22,7 +23,7 @@ import numpy as np
 from .agent_hooks import _atomic_write, _path, _read_object, _state_lock, StateLockTimeoutError
 from .auto_router import _validated_scene, _ValidatedObservation, _trace_span, _trace_annotate as annotate
 from .host_runtime import GuardedHostRuntime, _bound_goal, _goal_fields, _capability_rejection
-from .scene_rendering import render_scene_canvas
+from .scene_rendering import RenderWorkLimitError, render_scene_canvas
 from .runtime_identity import IMPLEMENTATION_REVISION, runtime_identity, validate_expected_identity, check_source_drift, check_task_source
 from .telemetry import best_effort_trace, current_trace, set_image_request, record_image_artifact
 from .result_contract import scoped_result
@@ -40,6 +41,46 @@ _REQUEST_BUDGET = ContextVar('human_eye_live_request_budget', default=None)
 _STATE_WRITE_BUFFER_LIMIT = 512 * 1024
 _STATE_COMPARE_STREAM_CHUNKS = 2048
 _REQUEST_BUDGET_SCOPE = 'cooperative_service_entry_through_mcp_prewrite_checkpoints'
+
+# An optional visual adjunct can be unavailable without suppressing the
+# original analysis. Unexpected host, renderer and deadline errors still fail.
+_NATIVE_FIRST_LOOK_REFUSALS = frozenset({
+    'native_first_look_scene_changed',
+    'native_appearance_canvas_budget',
+    'native_appearance_display_unproved',
+    'native_appearance_evaluated_visibility_unsupported',
+    'native_appearance_geometry_budget',
+    'native_appearance_image_pipeline_unsupported',
+    'native_appearance_material_output_unsupported',
+    'native_appearance_material_surface_unsupported',
+    'native_appearance_material_unsupported',
+    'native_appearance_non_mesh_render_source_unsupported',
+    'native_appearance_opacity_unproved',
+    'native_appearance_orthographic_rgb_camera_required',
+    'native_appearance_render_configuration_unsupported',
+    'native_appearance_render_display_disagrees',
+    'native_appearance_scene_changed_during_render',
+    'native_appearance_single_sided_material_unsupported',
+    'native_appearance_single_view_layer_required',
+    'native_appearance_versioned_source_required',
+    'native_appearance_volume_or_displacement_unsupported',
+    'native_appearance_world_volume_unsupported',
+})
+
+
+def _same_first_look_source(expected, reply, current):
+    from .read_context import capture_key
+
+    start = capture_key(expected)
+    before = capture_key({'capture_state': reply['capture_state_before']})
+    after = capture_key(current)
+    # The stock render can advance the resident revision as Blender updates
+    # its depsgraph. The raw ordered meshes, display and document stay exact.
+    return (start is not None and before is not None and after is not None
+        and start[:2] == before[:2] == after[:2]
+        and start[3] == before[3] == after[3] and start[2] <= before[2] <= after[2]
+        and expected.keys() == current.keys()
+        and all(value == current[key] for key, value in expected.items() if key != 'capture_state'))
 
 _DIAGNOSTIC_MANIFEST_LIMIT = 64
 _DIAGNOSTIC_MANIFEST_BYTES = 256 * 1024
@@ -213,13 +254,14 @@ def _request(operation):
                     result = method(self, *args, **kwargs)
                 if isinstance(result, dict):
                     self._remember_execution_result(result)
-                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region'):
+                    if operation in {"observe", "preview", "transform"} and result.get('result_kind') not in ('structure_task','surface_task','task_query','surface_nearest','surface_scan','scene_directory','active_observation','source_region','registered_frame_pick'):
                         pair = (args[1] if len(args) > 1 else kwargs.get('action')) if operation != 'observe' else kwargs
                         result = scoped_result(result, operation=operation, goal=kwargs.get('goal'), pair=pair)
                     route = result.get('routing') or {}
                     record_image_artifact('service_result', image_present=(route.get('image') is not None
                         or bool(route.get('images'))
-                        or result.get('result_kind') in ('active_observation', 'source_region') and bool(result.get('frames'))))
+                        or result.get('result_kind') in ('active_observation', 'source_region') and bool(result.get('frames'))
+                        or result.get('_native_first_look') is not None))
                     for key in ('observation_id', 'scene_revision', 'cache_hit',
                                 'measurement_cache_hit', 'engine_invoked', 'requires_reobserve'):
                         if key in route:
@@ -1012,6 +1054,7 @@ class LiveSpatialService:
             scene_fingerprint=fingerprint, object_ids=[mesh.object_id for mesh in meshes[:8]])
         facts['scene_capabilities'] = capabilities
         picture = None
+        render_work_limited = False
         try:
             if not include_image:
                 raise ValueError("image_not_requested_by_text_only_host")
@@ -1026,6 +1069,7 @@ class LiveSpatialService:
                            "data": base64.b64encode(stream.getvalue()).decode("ascii")}
             facts["canvas"] = visual_metadata
         except ValueError as exc:
+            render_work_limited = isinstance(exc, RenderWorkLimitError)
             facts["canvas"] = {"omitted": "text_only_host_delivery" if not include_image
                                else "rendering_resource_or_numeric_limit", "detail": str(exc)}
         return {"schema_version": "1.0", "event": "before_model", "session_id": session_id,
@@ -1035,7 +1079,7 @@ class LiveSpatialService:
                 "allow_action": None, "measurement_valid": None, "axes_valid": None,
                 "context_text": json.dumps(facts, ensure_ascii=True), "image": picture,
                 'scene_capabilities': capabilities,
-                "requires_reobserve": True, "execution_scope": "scene_overview_only"}
+                "requires_reobserve": True, "execution_scope": "scene_overview_only"}, render_work_limited
 
     @_request('observe')
     def observe(self, session_id, task_instruction="", focal_id=None, reference_id=None, *, include_image=True,
@@ -1046,7 +1090,26 @@ class LiveSpatialService:
             raise ValueError("task_instruction must be text")
         if type(include_image) is not bool:
             raise ValueError("include_image must be boolean")
+        ordinary_first_look = (include_image and not task_instruction and query is None
+            and focal_id is None and reference_id is None and goal is None
+            and task_context is None and scene_delta is None
+            and not self.config.get('focal_name') and not self.config.get('reference_name'))
         query = validate_query(query)
+        if query['mode'] == 'native_appearance':
+            if (not include_image or task_instruction or focal_id is not None or reference_id is not None
+                    or goal is not None or scene_delta is not None or task_context is not None):
+                raise ValueError('native_appearance requires only the current scene camera and image output')
+            return self._observe_native_appearance(session_id)
+        if query['mode'] == 'registered_frame_pick':
+            intent = query.get('view_intent')
+            if (include_image != (intent is not None) or task_instruction or focal_id is not None
+                    or reference_id is not None or goal is not None or scene_delta is not None or task_context is not None):
+                if intent in ('alternate_oblique', 'alternate_oblique_native'):
+                    raise ValueError('native_point_oblique_requires_image_and_only_frame_and_pixel')
+                if intent == 'local_native_context':
+                    raise ValueError('local_native_context_requires_image_and_only_frame_and_pixel')
+                raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
+            return self._observe_registered_frame_pick(session_id, query)
         if query['mode'] == 'source_region':
             if (task_instruction or focal_id is not None or reference_id is not None
                     or goal is not None or scene_delta is not None):
@@ -1143,6 +1206,7 @@ class LiveSpatialService:
             goal = _bound_goal(goal, focal_id, reference_id)
             visual_delivery, native_caps = self._native_visual_policy(query,include_image,focal_id,reference_id)
             projection_requested=include_image and native_caps is None
+            render_work_limited = False
             if focal_id and reference_id:
                 prepared = runtime._before_model_on_captured_scene(scene=scene,
                     session_id=session_id, task_instruction=task_instruction,
@@ -1166,7 +1230,8 @@ class LiveSpatialService:
                     routing['context_text'] = json.dumps(facts, ensure_ascii=True, allow_nan=False)
             else:
                 observation_capture = None
-                routing = self._overview(scene, meshes, fingerprint, session_id, projection_requested)
+                routing, render_work_limited = self._overview(
+                    scene, meshes, fingerprint, session_id, projection_requested)
                 facts = json.loads(routing['context_text'])
                 facts['scene_memory'] = runtime.router.scene_cache.record_scene(scene)
                 facts['attention'] = {'decision': 'hold', 'reason_codes': ['contact_pair_not_established']}
@@ -1278,6 +1343,18 @@ class LiveSpatialService:
                             'execution_authority': False}
         self.record_event("observe", session_id=session_id, status=status,
             scene_revision=routing["scene_revision"], engine_invoked=routing["engine_invoked"])
+        if ordinary_first_look and routing.get('image') is None and not routing.get('images'):
+            work = routing.get('geometry_work_budget', {})
+            reason = None
+            if status == 'overview' and render_work_limited:
+                reason = 'overview_render_work_limit'
+            elif (status == 'blocked' and routing.get('reason_codes') == ['geometry_resource_limit']
+                    and work.get('within_budget') is False and work.get('purpose') == 'mesh_validation'):
+                reason = 'geometry_resource_limit'
+            if reason is not None:
+                native = self._try_native_first_look(session_id, captured)
+                if native is not None:
+                    result['_native_first_look'] = {**native, 'reason': reason}
         return result
 
     @_request('arm_twist_observe')
@@ -1676,6 +1753,356 @@ class LiveSpatialService:
                                                  'elapsed_ns': closed - started}
             return result
 
+    def _register_observation_frames(self, cards):
+        with self._read_context.lock:
+            self._read_context.register_observation_frames(cards)
+
+    def _native_appearance_deadline(self, stage):
+        remaining = self._check_request_budget(stage)
+        duration = min(30., getattr(self.host, 'timeout_s', 30.))
+        return time.perf_counter_ns() + int(min(duration, remaining if remaining is not None else duration) * 1e9)
+
+    def _try_native_first_look(self, session_id, expected_capture):
+        from .blender_process import HostRemoteError
+        from .read_context import capture_key
+
+        if (capture_key(expected_capture) is None
+                or not callable(getattr(self.host, 'render_native_appearance', None))
+                or not callable(getattr(self.host, 'pick_native_appearance', None))):
+            return None
+        try:
+            native = self._observe_native_appearance(session_id, expected_capture=expected_capture)
+        except (ValueError, HostRemoteError) as exc:
+            reason = str(exc)
+            if isinstance(exc, HostRemoteError):
+                if exc.error['type'] != 'ValueError' or exc.error['mutation_uncertain'] is not False:
+                    raise
+                reason = exc.error['message']
+            if reason not in _NATIVE_FIRST_LOOK_REFUSALS:
+                raise
+            self.record_event('native_first_look_refused', session_id=session_id, reason=reason)
+            return None
+        return native if native.get('status') == 'complete' else None
+
+    def _observe_native_appearance(self, session_id, *, expected_capture=None):
+        from .active_observation_host import source_binding
+        from .registered_frame_pick import prepare_native_appearance
+
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        render = getattr(self.host, 'render_native_appearance', None)
+        if not callable(render):
+            raise ValueError('native_appearance_unsupported_by_current_host')
+        context = self._read_context
+        with context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            deadline = self._native_appearance_deadline('before_native_appearance_render')
+            self.record_event('native_appearance_render_request', session_id=session_id)
+            with span('host.native_appearance_render', kind='host'):
+                reply = render(deadline)
+            self._check_request_budget('after_native_appearance_render')
+            with span('host.capture', kind='host'):
+                capture = self.host.capture_scene()
+            self._check_request_budget('after_native_appearance_capture')
+            if expected_capture is not None and not _same_first_look_source(expected_capture, reply, capture):
+                raise ValueError('native_first_look_scene_changed')
+            binding = source_binding(capture)
+            directory = self.state_path.with_name(self.state_path.name + '.active_observation')
+            card, frame = prepare_native_appearance(reply, capture, binding, directory)
+            context.activate(capture, 'native_appearance', None)
+            value = dict(result_kind='active_observation', observation_status='native_appearance',
+                status='complete', session_id=session_id, binding=binding, frames=[frame],
+                _registered_pick_source=card, read_only=True, execution_authority=False,
+                facts={'native_appearance': {**copy.deepcopy(card.native_binding),
+                    'capture_state_before': reply['capture_state_before'], 'render_restored': True,
+                    'scope': 'original_opaque_scene_camera_geometric_first_layer'}},
+                work={'capture_calls': 1, 'raster_attempts': 1, 'raster_completed': 1,
+                      'PNG_bytes': card.png_bytes, 'NPZ_bytes': 0},
+                stages={'host_render_ns': reply['render_elapsed_ns']})
+            self._bind_read_result(value, source_check)
+        return value
+
+    def _observe_registered_frame_pick(self, session_id, query):
+        from .active_observation_host import source_binding
+        from .registered_frame_pick import (NativeAppearanceFrame, _MAX_PNG_BYTES, _verified_payload,
+                                            frame_source, native_sample, sample)
+
+        if not self.config.get('enabled', True):
+            return {'status': 'disabled', 'session_id': session_id, 'routing': None}
+        started = time.perf_counter_ns()
+        context = self._read_context
+        with context.lock, self._observation_scope():
+            rejected, source_check = self._read_source_identity()
+            if rejected is not None:
+                return copy.deepcopy(rejected)
+            card = context.registered_observation_frame(query['frame'])
+            if card is None:
+                raise ValueError('registered_frame_pick_frame_not_registered_or_expired')
+            pixel = query['pixel']
+            if card.size != (pixel['width'], pixel['height']):
+                raise ValueError('registered_frame_pick_frame_size_mismatch')
+            intent = query.get('view_intent')
+            oblique = intent in ('alternate_oblique', 'alternate_oblique_native')
+            if oblique and not isinstance(card, NativeAppearanceFrame):
+                raise ValueError('native_point_oblique_requires_registered_native_frame')
+            if isinstance(card, NativeAppearanceFrame):
+                local_context = intent == 'local_native_context'
+                deadline = self._native_appearance_deadline(
+                    'before_local_native_context_render' if local_context else 'before_native_appearance_pick')
+                png = _verified_payload(card.png_path, card.png_bytes, card.token['image_sha256'], _MAX_PNG_BYTES)
+                if local_context:
+                    value = self._observe_local_native_context(session_id, card, pixel, len(png), deadline)
+                else:
+                    with span('host.native_appearance_pick', kind='host'):
+                        reply = self.host.pick_native_appearance(card.native_frame_id, pixel, deadline)
+                    self._check_request_budget('after_native_appearance_pick')
+                    value = native_sample(card, reply, pixel, len(png))
+                    if oblique:
+                        value = self._observe_native_point_oblique(session_id, card, value,
+                            native_appearance=intent == 'alternate_oblique_native')
+            else:
+                self._check_request_budget('before_registered_frame_pick_capture')
+                capture_started = time.perf_counter_ns()
+                with span('host.capture', kind='host'):
+                    capture = self.host.capture_scene()
+                capture_closed = time.perf_counter_ns()
+                self._check_request_budget('after_registered_frame_pick_capture')
+                binding = source_binding(capture)
+                if frame_source(capture, binding) != card.source:
+                    context.expire_observation_frames()
+                    raise ValueError('registered_frame_pick_current_source_mismatch')
+                validate_closed = time.perf_counter_ns()
+                value = sample(card, capture, binding, pixel, self._check_request_budget)
+            self._bind_read_result(value, source_check)
+        if not isinstance(card, NativeAppearanceFrame):
+            value['stages'].update(host_capture_ns=capture_closed - capture_started,
+                current_binding_ns=validate_closed - capture_closed)
+        value['stages']['service_total_ns'] = time.perf_counter_ns() - started
+        self.record_event('observe', session_id=session_id, status=value['status'],
+            observation_mode='registered_frame_pick', task_work=value['work'])
+        return value
+
+    def _observe_local_native_context(self, session_id, parent, pixel, parent_png_bytes, deadline):
+        from .native_appearance import native_context_window
+        from .registered_frame_pick import prepare_native_appearance
+
+        render = getattr(self.host, 'render_native_context', None)
+        if not callable(render):
+            raise ValueError('local_native_context_unsupported_by_current_host')
+        window = native_context_window(pixel)
+        self.record_event('native_appearance_render_request', session_id=session_id)
+        with span('host.native_context_render', kind='host'):
+            reply = render(parent.native_frame_id, pixel, deadline)
+        capture, binding, source = self._restore_native_parent(parent, reply, 'local_native_context')
+        self._check_request_budget('after_local_native_context_restore')
+        if 'context_error' in reply:
+            raise ValueError(reply['context_error'])
+        child_header = reply.get('binding')
+        child_pose = child_header.get('camera') if isinstance(child_header, dict) else None
+        parent_pose = parent.native_binding['camera']
+        if (reply.get('parent_window') != window
+                or reply.get('native_frame_id') == parent.native_frame_id
+                or not isinstance(child_pose, dict)
+                or child_header != {**reply['parent_binding'], 'camera': child_pose}
+                or {key: item for key, item in child_pose.items() if key != 'projection_matrix'} !=
+                   {key: item for key, item in parent_pose.items() if key != 'projection_matrix'}):
+            raise ValueError('local_native_context_child_binding_mismatch')
+        directory = self.state_path.with_name(self.state_path.name + '.active_observation')
+        card, frame = prepare_native_appearance(reply, capture, binding, directory, source=source)
+        return dict(result_kind='active_observation', observation_status='native_appearance',
+            status='complete', session_id=session_id, binding=binding, frames=[frame],
+            _registered_pick_source=card, read_only=True, execution_authority=False,
+            local_native_context={'parent_frame': dict(parent.token), 'parent_pixel': dict(pixel),
+                'parent_window': window, 'parent_size_px': list(parent.size),
+                'child_size_px': list(card.size), 'child_camera': copy.deepcopy(child_pose)},
+            facts={'native_appearance': {**copy.deepcopy(card.native_binding),
+                'capture_state_before': reply['capture_state_before'], 'render_restored': True,
+                'scope': 'original_opaque_local_camera_geometric_first_layer'}},
+            work={'capture_calls': 1, 'raster_attempts': 1, 'raster_completed': 1,
+                  'PNG_bytes': card.png_bytes, 'prior_PNG_bytes_read': parent_png_bytes, 'NPZ_bytes': 0},
+            stages={'host_render_ns': reply['render_elapsed_ns']})
+
+    def _restore_native_parent(self, parent, reply, entry):
+        from .active_observation_host import source_binding
+        from .registered_frame_pick import frame_source
+
+        parent_header = parent.native_binding
+        old_state = parent_header['capture_state']
+        if (reply.get('parent_native_frame_id') != parent.native_frame_id
+                or reply.get('capture_state_before') != old_state or reply.get('render_restored') is not True):
+            raise ValueError(entry + '_parent_binding_mismatch')
+        with span('host.capture', kind='host'):
+            capture = self.host.capture_scene()
+        binding = source_binding(capture)
+        source = frame_source(capture, binding)
+        state = capture.get('capture_state')
+        if (source is None or source.generation[:2] != parent.source.generation[:2]
+                or any(state[key] != old_state[key] for key in ('instance_id', 'epoch', 'selection_key'))
+                or state['revision'] < old_state['revision']
+                or source.ordered_sha256 != parent.source.ordered_sha256
+                or source.display_identity != parent.source.display_identity or source.mask != parent.source.mask
+                or capture['revision'] != parent_header['source_revision']
+                or capture['host_identity'] != parent_header['host_identity']
+                or reply.get('parent_binding') != {**parent_header, 'capture_state': state}):
+            raise ValueError(entry + '_parent_binding_mismatch')
+        # Only the requested parent proved continuity through the temporary camera.
+        context = self._read_context
+        context.activate(capture, entry, parent.token)
+        context.register_observation_frames([replace(parent, source=source, source_binding=binding,
+                                                     native_binding=copy.deepcopy(reply['parent_binding']))])
+        return capture, binding, source
+
+    def _observe_native_point_oblique(self, session_id, card, picked, *, native_appearance=False):
+        from .active_observation_host import source_binding
+        from .read_context import query_key
+        from .registered_frame_pick import _MAX_ARRAYS_BYTES, _verified_payload, frame_source
+        from .source_region import prepare_region
+        from .source_region_oblique import observe_native_point_oblique
+
+        # The native card has already been checked against the current host
+        # ray reply, and its original PNG has just been verified.
+        picked['local_image_path'] = str(card.png_path)
+        if picked['hit'] is None:
+            proof = {'status': 'unknown', 'reason': picked['reason'], 'prior_frame': dict(card.token),
+                     'prior_pixel': picked['pixel'], 'prior_local_image_path': picked['local_image_path'],
+                     'correspondences': []}
+            return {**picked, 'oblique_observation': proof}
+
+        self._check_request_budget('before_native_point_oblique_capture')
+        capture_started = time.perf_counter_ns()
+        with span('host.capture', kind='host'):
+            capture = self.host.capture_scene()
+        capture_closed = time.perf_counter_ns()
+        self._check_request_budget('after_native_point_oblique_capture')
+        binding = source_binding(capture)
+        context = self._read_context
+        if frame_source(capture, binding) != card.source:
+            context.expire_observation_frames()
+            raise ValueError('native_point_oblique_current_source_mismatch')
+        context.activate(capture, 'native_point_oblique', card.token)
+        region_ref = picked['region_ref']
+        key = query_key({'pixel': picked['pixel'], 'hit': picked['hit']})
+        directory = self.state_path.with_name(self.state_path.name + '.source_region') / uuid.uuid4().hex
+        if native_appearance:
+            prepared = prepare_region(capture, {'region_ref': region_ref}, self._check_request_budget,
+                                      _binding=binding, _ordered_geometry_sha256=card.source.ordered_sha256)
+            value = self._observe_native_oblique_appearance(session_id, prepared, card, picked, directory)
+            value['stages'].update(host_capture_ns=capture_closed - capture_started,
+                                   host_ray_ns=picked['stages']['host_ray_ns'])
+            return value
+
+        def before_construction(view_name):
+            self._check_request_budget('before_native_point_oblique_raster')
+            self.record_event('source_region_render_attempt', session_id=session_id, view_name=view_name,
+                attempt=1, region_id=region_ref['region_id'], binding_digest=binding['source_binding_sha256'])
+
+        def compute():
+            prepared = prepare_region(capture, {'region_ref': region_ref}, self._check_request_budget,
+                                      _binding=binding, _ordered_geometry_sha256=card.source.ordered_sha256)
+            return observe_native_point_oblique(prepared, card, picked, directory,
+                construction_callback=before_construction, check_budget=self._check_request_budget)
+
+        value, reused = context.result(key, compute, cache_partial=False)
+        # Report this call's verified host ray, including on a warm reuse.
+        value['oblique_observation']['prior_pick'] = picked
+        if reused:
+            frame, = value['frames']
+            size = frame['compressed_array_file_bytes']
+            _verified_payload(Path(frame['arrays_path']), size, frame['arrays_sha256'], _MAX_ARRAYS_BYTES)
+            value['generation_work'], value['generation_stages'] = value['work'], value['stages']
+            value['work'] = {'raster_attempts': 0, 'raster_completed': 0, 'frame_reuses': 1,
+                             'prior_PNG_bytes_read': picked['work']['PNG_bytes_read'],
+                             'oblique_NPZ_bytes_read': size}
+            value['stages'] = {}
+        value['work'].update(capture_calls=1, host_ray_calls=1, prepare_cache_hit=reused,
+                             bvh_builds=picked['work']['bvh_builds'])
+        value['stages'].update(host_capture_ns=capture_closed - capture_started,
+                               host_ray_ns=picked['stages']['host_ray_ns'])
+        if value['frames']:
+            value['_registered_pick_source'] = card.source
+        value['session_id'] = session_id
+        self._check_request_budget('before_native_point_oblique_result')
+        return value
+
+    def _observe_native_oblique_appearance(self, session_id, prepared, parent, picked, directory):
+        from .registered_frame_pick import prepare_native_appearance
+        from .source_region import _source_ref
+        from .source_region_oblique import observe_native_point_oblique, verify_native_oblique_witness
+
+        proposal_result = observe_native_point_oblique(prepared, parent, picked, directory,
+            construction_callback=None, check_budget=self._check_request_budget, proposal_only=True)
+        proposal = proposal_result.pop('_native_oblique_proposal', None)
+        work, stages = proposal_result['work'], proposal_result['stages']
+        work.update(capture_calls=1, host_ray_calls=1, bvh_builds=picked['work']['bvh_builds'],
+                    native_raster_attempts=0, native_raster_completed=0, analytic_raster_attempts=0)
+        proof = dict(prior_frame=dict(parent.token), prior_pixel=picked['pixel'], prior_pick=picked,
+                     prior_local_image_path=picked['local_image_path'], prior_image_currency='historical_issued_image',
+                     correspondences=[])
+        current_ref = picked['region_ref']
+
+        def unknown(reason):
+            return {**picked, 'status': 'unknown', 'reason': reason, 'region_ref': current_ref,
+                    'work': work, 'stages': stages,
+                    'oblique_observation': {**proof, 'status': 'unknown', 'reason': reason}}
+
+        if proposal is None:
+            return unknown(proposal_result['oblique_observation']['reason'])
+        render = getattr(self.host, 'render_native_oblique', None)
+        if not callable(render):
+            return unknown('native_oblique_unsupported_by_current_host')
+        _, row, _, point = proposal['sample']
+        source_point = dict(object_index=prepared.object_index, source_triangle_index=row,
+                            point_world_m=point.tolist())
+        deadline = self._native_appearance_deadline('before_native_oblique_render')
+        self.record_event('native_appearance_render_request', session_id=session_id)
+        with span('host.native_oblique_render', kind='host'):
+            reply = render(parent.native_frame_id, picked['pixel'], proposal['camera_axes'], source_point, deadline)
+        capture, binding, source = self._restore_native_parent(parent, reply, 'native_oblique')
+        current_ref = _source_ref(None, binding, prepared.object_index, [row], source.ordered_sha256)
+        attempts = reply.get('render_attempts')
+        elapsed = reply.get('render_elapsed_ns')
+        completed = reply.get('native_frame_id') is not None
+        if (type(attempts) is not int or attempts not in (0, 1) or completed and attempts != 1
+                or type(elapsed) is not int or elapsed < 0):
+            raise ValueError('native_oblique_render_receipt_invalid')
+        work.update(capture_calls=2, raster_attempts=attempts, raster_completed=int(completed),
+                    native_raster_attempts=attempts, native_raster_completed=int(completed))
+        stages['host_render_ns'] = elapsed
+        self._check_request_budget('after_native_oblique_restore')
+        if 'oblique_error' in reply:
+            if completed or 'image_base64' in reply or not isinstance(reply['oblique_error'], str):
+                raise ValueError('native_oblique_invalid_failed_render_receipt')
+            return unknown(reply['oblique_error'])
+        header = reply.get('binding')
+        pose = header.get('camera') if isinstance(header, dict) else None
+        reproduction = reply.get('reproduction')
+        if (not completed or reply['native_frame_id'] == parent.native_frame_id or not isinstance(pose, dict)
+                or header != {**reply['parent_binding'], 'camera': pose}
+                or not isinstance(reproduction, dict) or not reproduction):
+            raise ValueError('native_oblique_child_binding_mismatch')
+        witness = verify_native_oblique_witness(prepared, proposal, parent, pose, reply.get('same_surface'),
+                                                 self._check_request_budget, work)
+        if witness is None:
+            return unknown('native_oblique_actual_camera_first_layer_unproved')
+        angle, match = witness
+        destination = self.state_path.with_name(self.state_path.name + '.active_observation')
+        card, frame = prepare_native_appearance(reply, capture, binding, destination, source=source)
+        work['PNG_bytes'] = card.png_bytes
+        proof.update(status='observed_same_surface', angle_degrees=angle, correspondences=[match],
+                     new_frame=dict(card.token), image_kind='original_native_appearance',
+                     reproduction=copy.deepcopy(reproduction),
+                     scope='same_continuous_point_and_native_pixel_first_layer')
+        return dict(result_kind='active_observation', observation_status='native_appearance',
+                    status='complete', session_id=session_id, binding=binding, frames=[frame],
+                    region_ref=current_ref, oblique_observation=proof, _registered_pick_source=card,
+                    read_only=True, execution_authority=False,
+                    facts={'native_appearance': {**copy.deepcopy(card.native_binding),
+                           'capture_state_before': reply['capture_state_before'], 'render_restored': True,
+                           'scope': 'original_opaque_oblique_camera_geometric_first_layer'}},
+                    work=work, stages=stages)
+
     def _observe_source_region(self, session_id, query, *, include_image):
         from .active_observation_host import source_binding
         from .read_context import query_key
@@ -1771,11 +2198,13 @@ class LiveSpatialService:
                     construction_callback=before_construction, check_budget=self._check_request_budget)
                 measurement_work = {}
                 measurement_started = time.perf_counter_ns()
-                measurement_key = query_key({'mode': 'source_region', 'region_id': region_id,
-                    'reference': query['reference'], 'requested_facts': query['requested_facts']})
-                task, task_hit = context.result(measurement_key, lambda: measure_region(
-                    prepared, query['reference'], context.scene_cache,
-                    self._check_request_budget, measurement_work))
+                task, task_hit = None, False
+                if 'reference' in query:
+                    measurement_key = query_key({'mode': 'source_region', 'region_id': region_id,
+                        'reference': query['reference'], 'requested_facts': query['requested_facts']})
+                    task, task_hit = context.result(measurement_key, lambda: measure_region(
+                        prepared, query['reference'], context.scene_cache,
+                        self._check_request_budget, measurement_work))
                 measurement_closed = time.perf_counter_ns()
             except Exception as error:
                 self.record_event('source_region_failed', session_id=session_id,
@@ -1783,9 +2212,14 @@ class LiveSpatialService:
                     error_type=type(error).__name__)
                 raise
             result['session_id'] = session_id
-            result['task_result'] = task
             self._bind_read_result(result, source_check)
-            self._bind_read_result(task, source_check)
+            if task is not None:
+                result['task_result'] = task
+                self._bind_read_result(task, source_check)
+            if result['frames']:
+                from .registered_frame_pick import frame_source
+                result['_registered_pick_source'] = frame_source(captured, binding, display=display,
+                    ordered_sha=ordered_geometry_sha256)
             result.setdefault('work', {}).update(capture_calls=1, prepare_cache_hit=prepare_hit,
                 prepare_calls=0 if prepare_hit else 1, ordered_geometry_identity_calls=1,
                 display_source_validation_calls=1 + int(not prepare_hit),
@@ -1795,8 +2229,9 @@ class LiveSpatialService:
                 region_array_preparation_calls=int(not prepare_hit), camera_preparation_calls=int(not prepare_hit))
             if task_hit:
                 measurement_work = {key: 0 for key in measurement_work}
-            measurement_work['result_cache_hit'] = task_hit
-            result['work']['task_query'] = measurement_work
+            if task is not None:
+                measurement_work['result_cache_hit'] = task_hit
+                result['work']['task_query'] = measurement_work
             result.setdefault('stages', {}).update(
                 host_capture={'started_ns': capture_started, 'closed_ns': capture_closed,
                               'elapsed_ns': capture_closed - capture_started},
@@ -1846,6 +2281,7 @@ class LiveSpatialService:
                                     focus=None, instruction=None):
         from .active_observation_host import source_binding, observe_capture
         from .read_context import capture_key, query_key
+        from .registered_frame_pick import frame_source
         if not self.config.get('enabled', True):
             return {'status': 'disabled', 'session_id': session_id, 'routing': None}
         context = self._read_context
@@ -1882,8 +2318,13 @@ class LiveSpatialService:
                 task_view, task_sources, task_work = self._prepare_observation_task_view(captured, task_query)
                 task_prepare_closed = time.perf_counter_ns()
             resolution = None
+            pick_source = None
             if focus is None and instruction is None:
-                context.activate(captured, 'active_observation', binding)
+                if include_image and not target_capture and region_task is None:
+                    pick_source = frame_source(captured, binding)
+                selection = (binding if pick_source is None else
+                             [binding, pick_source.display_identity, pick_source.ordered_sha256])
+                context.activate(captured, 'active_observation', selection)
             else:
                 from .observation_focus import observe_focus
                 from .source_region import display_state, ordered_geometry_identity
@@ -1895,6 +2336,8 @@ class LiveSpatialService:
                                         elapsed_ns=validation_end - validation_start)
                 display = display_state(captured, binding)
                 ordered_sha = ordered_geometry_identity(captured, binding)
+                if include_image:
+                    pick_source = frame_source(captured, binding, display=display, ordered_sha=ordered_sha)
                 self._check_request_budget('after_focus_capture_validation')
                 selection = dict(session=session_id,
                     selector=selector, focus=focus, source=binding['source_binding_sha256'],
@@ -1966,6 +2409,8 @@ class LiveSpatialService:
                 raise
             lookup_closed = time.perf_counter_ns()
             generation_work = copy.deepcopy(result.get('work', {}))
+            if pick_source is not None and result.get('frames'):
+                result['_registered_pick_source'] = pick_source
             result['generation_work'] = generation_work
             result['generation_stages'] = copy.deepcopy(result.get('stages', {}))
             if hit:

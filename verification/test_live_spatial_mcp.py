@@ -78,11 +78,11 @@ class LiveSpatialMCPTests(unittest.TestCase):
         self.assertEqual(response["result"]["serverInfo"]["name"], "human-eye-live-spatial")
         self.assertEqual(self.service.calls, [])
 
-    def test_tool_list_preserves_three_tools_and_adds_bounded_goal(self):
+    def test_tool_list_preserves_six_tools_and_bounded_goal(self):
         tools = self.request("tools/list")["result"]["tools"]
         self.assertEqual([tool["name"] for tool in tools], [
             "human_eye_scene_observe", "human_eye_transform", "human_eye_connection_status",
-            "human_eye_clearance_segment", "human_eye_arm_twist_observe"])
+            "human_eye_clearance_segment", "human_eye_arm_twist_observe", "human_eye_surface_nearest"])
         for tool in tools:
             self.assertFalse(tool["inputSchema"]["additionalProperties"])
         action = tools[1]["inputSchema"]["properties"]["action"]

@@ -98,7 +98,19 @@ _QUERY_SCHEMA = {
     "type": "object",
     "description": "Selectors use name OR id. Legacy exact_pairs/nearest/top1 use object_ids/max_exact_pairs. nearest needs complete exact nonpenetrating order; top1 may prune by strict outward bounds and reports ties. Unknown/budget-limited proofs do not certify nearest.",
     "properties": {
-        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region"]},
+        "mode": {"type": "string", "enum": ["directory", "task", "surface_nearest", "surface_scan", "overview", "exact_pairs", "nearest", "top1", "mesh_structure", "mesh_surface", "active_observation", "source_region", "registered_frame_pick", "native_appearance"]},
+        "frame": {"type": "object", "required": ["image_ref", "frame_identity", "image_sha256"],
+            "additionalProperties": False, "properties": {
+                "image_ref": {"type": "string", "pattern": "^(active-host-image|source-region-image|native-appearance-image):[0-9a-f]{64}$"},
+                "frame_identity": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                "image_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}},
+        "view_intent": {"enum": ["alternate_oblique", "alternate_oblique_native", "local_native_context"]},
+        "pixel": {"type": "object", "required": ["row", "column", "width", "height"],
+            "additionalProperties": False, "properties": {
+                "row": {"type": "integer", "minimum": 0},
+                "column": {"type": "integer", "minimum": 0},
+                "width": {"type": "integer", "minimum": 2, "maximum": 2048},
+                "height": {"type": "integer", "minimum": 2, "maximum": 2048}}},
         "region": {"type": "object", "required": ["object"],
             "properties": {"object": copy.deepcopy(SELECTOR_SCHEMA),
                 "source_triangle_indices": copy.deepcopy(_SOURCE_TRIANGLE_ROWS_SCHEMA),
@@ -161,12 +173,27 @@ _QUERY_SCHEMA = {
         "visual_diagnostic": {"type": "string", "enum": ["contact_section"],
             "description": "Analytical full-mesh contact section beside natural views; not visibility evidence or action permission."},
     },
-    "allOf": [{"if": {"properties": {"mode": {"const": "source_region"}}, "required": ["mode"]},
-               "then": {"required": ["reference", "requested_facts"],
-                        "properties": {"mode": {}, "region": {}, "region_ref": {}, "reference": {},
+    "allOf": [{"if": {"required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}},
+               "then": {"required": ["frame", "pixel"],
+                        "properties": {"mode": {}, "frame": {}, "pixel": {}, "view_intent": {}},
+                        "if": {"required": ["view_intent"]},
+                        "then": {"properties": {"frame": {"properties": {"image_ref": {
+                            "pattern": "^native-appearance-image:[0-9a-f]{64}$"}}}}},
+                        "additionalProperties": False},
+               "else": {"properties": {"frame": False, "pixel": False, "view_intent": False}}},
+              {"if": {"required": ["mode"], "properties": {"mode": {"const": "native_appearance"}}},
+               "then": {"properties": {"mode": {}}, "additionalProperties": False}},
+              {"if": {"properties": {"mode": {"const": "source_region"}}, "required": ["mode"]},
+               "then": {"properties": {"mode": {}, "region": {}, "region_ref": {}, "reference": {},
                             "requested_facts": {"const": ["surface_proximity"]}},
-                        "oneOf": [{"required": ["region"], "not": {"required": ["region_ref"]}},
-                                  {"required": ["region_ref"], "not": {"required": ["region"]}}],
+                        "oneOf": [
+                            {"required": ["region", "reference", "requested_facts"],
+                             "not": {"required": ["region_ref"]}},
+                            {"required": ["region_ref", "reference", "requested_facts"],
+                             "not": {"required": ["region"]}},
+                            {"required": ["region_ref"],
+                             "not": {"anyOf": [{"required": ["region"]}, {"required": ["reference"]},
+                                               {"required": ["requested_facts"]}]}}],
                         "additionalProperties": False}},
               {"if": {"properties": {"mode": {"const": "active_observation"}}, "required": ["mode"]},
                "then": {"properties": {"mode": {}, "objects": {"maxItems": 1}, "task_query": {}, 'region_task': {}, 'focus': {}},
@@ -259,8 +286,23 @@ LIVE_MCP_TOOLS_SCHEMA = [
             "object-table references, original distance_m and derived distance_mm. Explicit full returns detailed current "
             "evidence with witnesses. Combine observations using their scene/source binding."
             " For finite active observation use {\"query\":{\"mode\":\"active_observation\"},\"include_image\":true}; add query.objects=[{\"name\":\"Target\"}] for one visual target with scene occluders. Returns brief source-bound region locations, owned-pixel anchors and remaining unknowns with up to six 512px native PNGs. Optional query.task_query supplies one ordered task query over whole objects. Its task_result, requested values, witnesses and source bindings appear in both brief and full. Explicit response_detail=full includes diagnostics."
+            " A plain image observation that reaches a supported geometry work limit may deliver native_first_look "
+            "and a registered original without changing its analytical status or action eligibility. "
+            "Use query={mode:native_appearance} for a registered opaque scene-camera Blender original when the current host can prove its geometry, camera and display. "
+            " Originals carrying a registered_frame_pick entry can be inspected with "
+            "query={mode:registered_frame_pick,frame:<entry.frame>,pixel:{row,column,width,height}}. "
+            "Use zero-based row and column in the original PNG with the issued width and height. "
+            "The default text-only read returns the current first visible evaluated triangle and a reusable source-region reference. "
+            "On a registered native_appearance original, add query.view_intent=alternate_oblique and include_image=true "
+            "to request an original geometric side view of that exact first-layer point, when it can be verified. "
+            "Use query.view_intent=alternate_oblique_native and include_image=true for a newly rendered "
+            "Blender side view with the scene's original materials and lighting. The new frame can be picked again. "
+            "With a registered scene-camera original, use query.view_intent=local_native_context and include_image=true "
+            "to render native detail around the pixel in the same direction. Use the new frame token to inspect any pixel in that image. "
+            "Background, the layer behind the first surface and complete visibility remain unknown. "
+            "Use a current original, since locator images, scene changes and expired frames are rejected."
             " Optional query.region_task={area_min_m2,area_max_m2,normal_z_min} discovers whole-scene rectangular regions with inclusive area and directed unit-normal z limits, then obtains needed local evidence. It combines with task_query. Its region rows and image references identify each scope and actual frame, including repeated view names."
-            " For an explicit evaluated triangle subset use query={mode:source_region,region:{object:{name:Target},source_triangle_indices:[0,1]},reference:{name:Reference},requested_facts:[surface_proximity]}. For world bounds, replace source_triangle_indices with world_box_m:{min:[0,0,0],max:[1,1,1]} to select triangles whose three vertices are inside the closed box. A returned top-level region_ref replaces region on later requests. Image depth uses the captured active view layer's effective visible meshes, retaining complete source indices. Measurements cover every selected triangle, including unseen portions and an explicitly selected hidden reference. Missing current display evidence or zero selected image pixels returns partial/evidence_insufficient with the measured task_result preserved. Default brief includes distance, nearest points with source faces, and region_ref. Use response_detail=full for face mappings and diagnostics."
+            " For an explicit evaluated triangle subset use query={mode:source_region,region:{object:{name:Target},source_triangle_indices:[0,1]},reference:{name:Reference},requested_facts:[surface_proximity]}. For world bounds, replace source_triangle_indices with world_box_m:{min:[0,0,0],max:[1,1,1]} to select triangles whose three vertices are inside the closed box. A returned top-level region_ref replaces region on later requests. Use query={mode:source_region,region_ref:<issued>} for observation alone without a measurement reference. Image depth uses the captured active view layer's effective visible meshes, retaining complete source indices. Measurements cover every selected triangle, including unseen portions and an explicitly selected hidden reference. Missing current display evidence or zero selected image pixels returns partial/evidence_insufficient with the measured task_result preserved. Default brief includes distance, nearest points with source faces, and region_ref. Use response_detail=full for face mappings and diagnostics."
         ),
         "inputSchema": {
             "type": "object",
@@ -272,7 +314,7 @@ LIVE_MCP_TOOLS_SCHEMA = [
                 "goal": copy.deepcopy(_GOAL_SCHEMA),
                 "query": copy.deepcopy(_QUERY_SCHEMA),
                 "include_image": {"type": "boolean", "default": True,
-                    "description": "False returns text evidence without rendering. surface_scan defaults to false and accepts only false. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
+                    "description": "False returns text evidence without rendering. surface_scan and plain registered_frame_pick are text-only. A registered native pixel with a view_intent requires true. mesh_structure diagnose requires false and reads only the registered target raw mesh; patch may explicitly request images. Other observation modes retain default true."},
             },
             "allOf": [{"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"enum": ["active_observation", "source_region"]}}}}},
@@ -281,6 +323,15 @@ LIVE_MCP_TOOLS_SCHEMA = [
               {"if": {"required": ["query"], "properties": {"query": {
                     "required": ["mode"], "properties": {"mode": {"const": "source_region"}}}}},
                 "then": {"properties": {"task_instruction": {"const": ""}}}},
+              {"if": {"required": ["query"], "properties": {"query": {"required": ["view_intent"]}}},
+               "then": {"required": ["include_image"],
+                        "properties": {"include_image": {"const": True}}}},
+              {"if": {"required": ["query"], "properties": {"query": {
+                    "required": ["mode"], "properties": {"mode": {"const": "registered_frame_pick"}}}}},
+                "then": {"properties": {"task_instruction": {"const": ""},
+                    "focal_id": False, "reference_id": False, "goal": False, "scene_delta": False, "task_context": False},
+                    "if": {"properties": {"query": {"not": {"required": ["view_intent"]}}}},
+                    "then": {"properties": {"include_image": {"const": False, "default": False}}}}},
               {"if": {"required": ["query", "task_instruction"], "properties": {
                     "query": {"required": ["mode"], "properties": {"mode": {"const": "active_observation"}}},
                     "task_instruction": {"minLength": 1}}},
@@ -579,6 +630,17 @@ def _validate_arguments(name: str, arguments: Any, *, source_region_measurement=
             if (arguments.get('include_image', True) or arguments.get('task_instruction', '')
                     or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta'))):
                 raise ValueError('directory requires include_image=false and no instruction, pair, goal or scene_delta')
+        if selected_query['mode'] == 'registered_frame_pick':
+            intent = selected_query.get('view_intent')
+            if intent is not None and arguments.get('include_image') is not True:
+                reason = ('native_point_oblique_requires_include_image_true' if intent != 'local_native_context'
+                          else 'local_native_context_requires_include_image_true')
+                raise ValueError(reason)
+            if ((intent is None and arguments.get('include_image', False)) or arguments.get('task_instruction', '')
+                    or any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta', 'task_context'))):
+                if intent == 'local_native_context':
+                    raise ValueError('local_native_context_requires_image_and_only_frame_and_pixel')
+                raise ValueError('registered_frame_pick accepts only its frame and pixel, without image output')
         if selected_query['mode'] == 'active_observation':
             if any(field in arguments for field in ('focal_id', 'reference_id', 'goal', 'scene_delta')):
                 raise ValueError('active_observation accepts visual observation without instruction, pair, goal or scene_delta')
@@ -1953,11 +2015,13 @@ def _validate_source_region_projection(value):
     """Share the existing source-selection and frame checks across both details."""
     from .query_policy import validate_source_region_query
 
-    task = value['task_result']
+    task = value.get('task_result')
     reference = value['region_ref']
-    validate_source_region_query({'mode': 'source_region', 'region_ref': reference,
-        'reference': {'id': task['reference']['object_id']}, 'requested_facts': ['surface_proximity']})
-    if (value['result_kind'] != 'source_region' or task['region_ref'] != reference
+    query = {'mode': 'source_region', 'region_ref': reference}
+    if task is not None:
+        query.update(reference={'id': task['reference']['object_id']}, requested_facts=['surface_proximity'])
+    validate_source_region_query(query)
+    if (value['result_kind'] != 'source_region' or task is not None and task['region_ref'] != reference
             or value['facts']['region']['source_triangle_indices'] != reference['source_triangle_indices']):
         raise ValueError('source_region_result_scope_mismatch')
     for frame in value['frames']:
@@ -2142,6 +2206,111 @@ def _focus_locator_block(value, frame, image_root, audit):
         return None
     finally:
         diagnostic['elapsed_ns'] = time.perf_counter_ns() - started
+
+
+def _source_region_oblique_reply(value, frames, image_root, is_error):
+    """Bind the alternate geometric PNG and its sampled pixels to the declared frame."""
+    from .active_observation import fingerprint
+    from .registered_frame_pick import validate_frame_token
+
+    proof = value['oblique_observation']
+    prior = validate_frame_token(proof['prior_frame'])
+    matches = proof.get('correspondences')
+    prior_pick = proof.get('prior_pick') if prior['image_ref'].startswith('native-appearance-image:') else None
+    if proof.get('status') == 'unknown':
+        if (is_error or value['status'] != 'partial' or frames or matches != []
+                or 'new_frame' in proof or 'local_image_path' in proof or not proof.get('reason')):
+            raise ValueError('alternate_oblique_unknown_claims_a_new_frame')
+        return proof
+    if (is_error or value['status'] != 'complete' or value.get('observation_status') != 'locally_observed'
+            or proof.get('status') != 'observed_same_surface' or proof.get('image_kind') != 'original_geometric_raster'
+            or len(frames) != 1 or image_root is None or type(matches) is not list
+            or (len(matches) != 1 if prior_pick is not None else len(matches) < 3)
+            or type(proof.get('angle_degrees')) not in (int, float) or not 25 <= proof['angle_degrees'] <= 75):
+        raise ValueError('alternate_oblique_requires_one_verified_geometry_frame')
+    actual = frames[0]
+    new = validate_frame_token(proof['new_frame'])
+    if (any(actual[key] != new[key] for key in new) or prior['frame_identity'] == new['frame_identity']
+            or prior['image_ref'] == new['image_ref']):
+        raise ValueError('alternate_oblique_new_frame_mismatch')
+    selected = value['region_ref']['source_triangle_indices']
+    visible = value['facts']['visibility']
+    if (any(visible.get(field) != actual[field] for field in ('frame_identity', 'image_ref', 'view_name'))
+            or visible.get('status') != 'observed_samples'
+            or actual['image_scope'] != visible['image_scope'] or actual['image_scope'] != value['binding']['image_scope']):
+        raise ValueError('alternate_oblique_new_frame_visibility_mismatch')
+    for point in matches:
+        if (type(point.get('source_triangle_index')) is not int
+                or point['source_triangle_index'] not in selected
+                or point['source_triangle_index'] not in visible['visible_source_triangle_indices']):
+            raise ValueError('alternate_oblique_correspondence_source_mismatch')
+        if prior_pick is not None and (point['source_triangle_index'] != prior_pick['hit']['source_triangle_index']
+                                      or point.get('prior_pixel') != prior_pick['pixel']):
+            raise ValueError('native_point_oblique_prior_pixel_mismatch')
+        for field in ('prior_pixel', 'new_pixel'):
+            pixel = point.get(field)
+            size = prior_pick['camera']['size_px'] if prior_pick is not None and field == 'prior_pixel' else (512, 512)
+            width, height = size
+            if (type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
+                    or any(type(value) is not int for value in pixel.values())
+                    or (pixel['width'], pixel['height']) != (width, height)
+                    or not (0 <= pixel['row'] < height and 0 <= pixel['column'] < width)):
+                raise ValueError('alternate_oblique_correspondence_pixel_invalid')
+    expected_ref = 'source-region-image:' + fingerprint((
+        value['region_ref']['region_id'], actual['frame_identity'], actual['image_sha256']))
+    local_path = _observation_image_path(Path(actual['image_path']), image_root, strict_spelling=True)
+    if local_path is None or expected_ref != actual['image_ref']:
+        raise ValueError('alternate_oblique_original_image_binding_mismatch')
+    return {**proof, 'local_image_path': local_path, 'image_block_index': 1}
+
+
+def _native_appearance_oblique_reply(value, frames, image_root, is_error):
+    """Bind an actual native PNG block to the verified side ray and frame token."""
+    from .registered_frame_pick import NativeAppearanceFrame, validate_frame_token
+    from .source_region import _generation
+
+    proof = value['oblique_observation']
+    prior = validate_frame_token(proof['prior_frame'])
+    new = validate_frame_token(proof['new_frame'])
+    card = value.get('_registered_pick_source')
+    if (is_error or value['status'] != 'complete' or proof['status'] != 'observed_same_surface'
+            or proof['image_kind'] != 'original_native_appearance' or len(frames) != 1
+            or image_root is None or not isinstance(card, NativeAppearanceFrame) or card.token != new
+            or not all(token['image_ref'].startswith('native-appearance-image:') for token in (prior, new))
+            or any(prior[key] == new[key] for key in ('frame_identity', 'image_ref'))
+            or any(frames[0].get(key) != item for key, item in new.items())
+            or type(proof.get('angle_degrees')) not in (int, float) or not 25 <= proof['angle_degrees'] <= 75
+            or type(proof.get('correspondences')) is not list or len(proof['correspondences']) != 1):
+        raise ValueError('native_oblique_requires_verified_native_frame_and_witness')
+    point = proof['correspondences'][0]
+    picked = proof['prior_pick']
+    selected = value['region_ref']
+    proposed = point.get('new_projected_pixel')
+    pixel = point.get('new_pixel')
+    row = point.get('source_triangle_index')
+    if (type(row) is not int or row != picked['hit']['source_triangle_index']
+            or selected['source_triangle_indices'] != [row]
+            or any(selected[key] != picked['region_ref'][key] for key in (
+                'schema', 'host_id', 'instance_id', 'document_epoch', 'ordered_geometry_sha256'))
+            or point.get('prior_pixel') != picked['pixel']
+            or type(proposed) is not dict or set(proposed) != {'row', 'column'}
+            or not all(type(v) in (float, int) and math.isfinite(v) for v in proposed.values())
+            or type(pixel) is not dict or set(pixel) != {'row', 'column', 'width', 'height'}
+            or any(type(v) is not int for v in pixel.values())
+            or (pixel['width'], pixel['height']) != card.size
+            or not 0 <= pixel['row'] < card.size[1] or not 0 <= pixel['column'] < card.size[0]
+            or any(pixel[axis] != round(proposed[axis]) for axis in ('row', 'column'))):
+        raise ValueError('native_oblique_witness_source_or_pixel_mismatch')
+    appearance = value['facts']['native_appearance']
+    path = Path(frames[0]['image_path'])
+    if (path != card.png_path or path.parent != image_root.resolve(strict=True)
+            or path.name != new['frame_identity'] + '.png'
+            or str(path.resolve(strict=True)) != str(path)
+            or appearance['camera'] != card.native_binding['camera']
+            or appearance['capture_state'] != card.source_binding['capture_state']
+            or selected['capture_generation'] != _generation(card.source_binding)):
+        raise ValueError('native_oblique_original_image_binding_mismatch')
+    return {**proof, 'local_image_path': str(path), 'image_block_index': 1}
 
 
 def _source_region_sample_image_path(value, frame, image_root, lookup_sample_path):
@@ -2349,24 +2518,28 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 source_region_image_root=None, target_observation_image_root=None,
                                 source_region_sample_path=None, source_region_blocker_rows=None,
                                 region_task_observation_producer=None, source_region_measurement_evidence=False,
-                                source_region_image_evidence=False):
+                                source_region_image_evidence=False, frame_pick_offer=None):
     started = time.perf_counter_ns()
     audit.update(status='encoding', started_ns=started, frames=[],
         native_blocks_constructed=0, mcp_content_ready=False,
         consumer_read_status='unconfirmed')
     source_region = value.get('result_kind') == 'source_region'
+    native_appearance = value.get('observation_status') == 'native_appearance'
+    if native_appearance or (source_region and 'task_result' not in value):
+        response_detail = 'full'
     metadata = {}
     if not source_region:
         metadata = {key: copy.deepcopy(value[key]) for key in (
             'status', 'result_kind', 'observation_status', 'session_id', 'facts',
             'work', 'generation_work', 'stages', 'generation_stages',
-            'read_only', 'execution_authority', 'target_view_classifications', 'task_result',
+            'read_only', 'execution_authority', 'target_view_classifications', 'task_result', 'local_native_context',
         ) if key in value}
     if 'binding' in value and not source_region:
         metadata['binding'] = {key: copy.deepcopy(item) for key, item in value['binding'].items()
             if key != 'camera_specification'}
     frames = value.get('frames')
-    content = []
+    oblique = None
+    content, dimensions = [], []
     try:
         if type(frames) is not list or len(frames) > (1 if source_region else 6):
             raise ValueError('Active observation requires at most six frame references')
@@ -2379,7 +2552,13 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                 rectangular.pop('localized_probe', None)
         if source_region:
             _validate_source_region_projection(value)
+            if 'oblique_observation' in value:
+                oblique = _source_region_oblique_reply(value, frames, source_region_image_root, is_error)
         else:
+            if native_appearance and 'oblique_observation' in value:
+                oblique = _native_appearance_oblique_reply(value, frames, target_observation_image_root, is_error)
+                metadata['region_ref'] = copy.deepcopy(value['region_ref'])
+                metadata['oblique_observation'] = oblique
             metadata['frames'] = [{key: copy.deepcopy(frame[key]) for key in (
                 'scene_identity', 'candidate_identity', 'view_name', 'image_ref',
                 'image_path', 'image_sha256', 'PNG_bytes', 'arrays_path', 'arrays_sha256',
@@ -2410,8 +2589,18 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             if hashlib.sha256(raw).hexdigest() != frame['image_sha256']:
                 raise ValueError('Active observation PNG source binding changed')
             public = _public_native_png(raw)
-            if public != raw or public[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00':
+            if native_appearance:
+                # The stock scene render's original bytes, including ancillary
+                # chunks, are its frame identity. The parser above validates
+                # the PNG; the analytical route preserves its old projection.
+                public = raw
+            elif public != raw or public[16:24] != b'\x00\x00\x02\x00\x00\x00\x02\x00':
                 raise ValueError('Active observation requires the registered 512px PNG bytes')
+            if native_appearance and frame_pick_offer is None:
+                raise ValueError('Native appearance requires a registered original')
+            if frame_pick_offer is not None:
+                from .registered_frame_pick import png_size
+                dimensions.append(png_size(public))
             row.update(validate_ns=time.perf_counter_ns()-mark, status='encoding')
             mark = time.perf_counter_ns()
             data = base64.b64encode(public).decode('ascii')
@@ -2464,9 +2653,12 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             projected = metadata
         else:
             if source_region:
-                metadata = copy.deepcopy(value)
+                metadata = copy.deepcopy({key: item for key, item in value.items() if key != '_registered_pick_source'})
                 metadata['facts']['visibility'].pop('sampled_pixel', None)
             metadata['image_delivery'] = image_delivery
+        if oblique is not None:
+            metadata.pop('oblique_observation')
+            metadata = {'oblique_observation': oblique, 'region_ref': metadata.pop('region_ref'), **metadata}
         if region_task:
             metadata['image_delivery']['selected_image_count'] = len(frames)
             projected = _project_region_task_brief(metadata,
@@ -2502,6 +2694,22 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 for key in ('binding_sha256', 'source_binding_sha256'))):
                     # Keep the bound measurement together at the end of the full reply.
                     metadata['task_result'] = metadata.pop('task_result')
+        if oblique is not None and frames and (frame_pick_offer is None or not dimensions):
+            raise ValueError('alternate_oblique_new_frame_registration_required')
+        if 'local_native_context' in value and (frame_pick_offer is None or len(dimensions) != 1):
+            raise ValueError('local_native_context_requires_registered_child_frame')
+        if frame_pick_offer is not None and not is_error and dimensions:
+            rows = frame_pick_offer(value, dimensions)
+            if oblique is not None and frames and (len(rows) != 1 or rows[0]['frame'] != oblique['new_frame']):
+                raise ValueError('alternate_oblique_new_frame_registration_mismatch')
+            if native_appearance and len(rows) != 1:
+                raise ValueError('Native appearance requires one registered original')
+            context = value.get('local_native_context')
+            if context is not None and rows[0]['frame']['image_ref'] == context['parent_frame']['image_ref']:
+                raise ValueError('local_native_context_requires_distinct_child_frame')
+            if rows:
+                # Keep the original-frame token available during brief clipping.
+                metadata = {'registered_frame_pick': rows, **metadata}
         text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         audit.update(status='constructed', mcp_content_ready=True,
             public_text_bytes=len(text.encode('utf8')),
@@ -2570,7 +2778,8 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                  active_delivery_audit=None, observation_task_query=None, source_region_image_root=None,
                  target_observation_image_root=None, source_region_sample_path=None,
                  source_region_blocker_rows=None, region_task_observation_producer=None,
-                 source_region_measurement_evidence=False, source_region_image_evidence=False) -> dict:
+                 source_region_measurement_evidence=False, source_region_image_evidence=False,
+                 frame_pick_offer=None) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Live service returned an invalid result")
     if value.get('result_kind') in ('active_observation', 'source_region'):
@@ -2582,7 +2791,7 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
             source_region_sample_path=source_region_sample_path, source_region_blocker_rows=source_region_blocker_rows,
             region_task_observation_producer=region_task_observation_producer,
             source_region_measurement_evidence=source_region_measurement_evidence,
-            source_region_image_evidence=source_region_image_evidence)
+            source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
     if response_detail is None:
         response_detail = 'brief' if value.get('result_kind') == 'surface_scan' else 'full'
     if (value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory')
@@ -2603,7 +2812,9 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                          surface_scan_display_error=type(error).__name__)
         record_image_artifact('mcp_content', native_block_count=0)
         return {'content': [{'type': 'text', 'text': text}], 'isError': bool(is_error)}
-    metadata = copy.deepcopy(value)
+    native_first_look = value.get('_native_first_look')
+    metadata = copy.deepcopy({key: item for key, item in value.items() if key != '_native_first_look'}
+                             if native_first_look is not None else value)
     _project_capability_aliases(metadata)
     _project_support_plane_discovery_aliases(metadata)
     routing = metadata.get("routing")
@@ -2671,6 +2882,20 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
         except Exception:
             # Encoding can only fall back to the unchanged complete payload.
             pass
+    if native_first_look is not None:
+        if content:
+            raise ValueError('First-look evidence requires an empty original image packet')
+        image_result = _active_observation_content(native_first_look, is_error=False,
+            audit={} if active_delivery_audit is None else active_delivery_audit,
+            frame_pick_offer=frame_pick_offer)
+        visual = json.loads(image_result['content'][0]['text'])
+        # Keep the point-check token near the start of the public text. The
+        # MCP call delivered evidence even if the analytical route was blocked.
+        text = json.dumps({'registered_frame_pick': visual.pop('registered_frame_pick'),
+            'native_first_look': {'reason': native_first_look['reason'], **visual},
+            **json.loads(text)}, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
+        content.extend(image_result['content'][1:])
+        is_error = False
     content.insert(0, {"type": "text", "text": text})
     if metadata.get('result_kind') in ('structure_task','surface_task') and 'task_budget' in metadata:
         budget=metadata['task_budget']
@@ -2718,13 +2943,13 @@ class LiveSpatialMCPServer:
                       'human_eye_connection_status': 'mcp.status'}
         args = arguments if isinstance(arguments, dict) else {}
         query = args.get('query')
-        scan = isinstance(query, dict) and query.get('mode') == 'surface_scan'
+        text_only = isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick')
         operation = operations.get(name, 'mcp.invalid') if isinstance(name, str) else 'mcp.invalid'
         with factory(operation,
                      session_id=args.get('session_id', self.default_session_id)) as trace:
             set_image_request(False if name in {'human_eye_spatial_relations', 'human_eye_surface_nearest', 'human_eye_arm_twist_observe'} else
                               args.get('include_image', False) if name == 'human_eye_clearance_segment' else
-                              args.get('include_image', not scan) if name == 'human_eye_scene_observe' else
+                              args.get('include_image', not text_only) if name == 'human_eye_scene_observe' else
                               True if name == 'human_eye_transform' else None,
                               source_name='mcp_transport')
             if mcp_request_id is not _NO_RPC_ID:
@@ -2808,7 +3033,7 @@ class LiveSpatialMCPServer:
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
         if name == "human_eye_scene_observe":
             query = args.get('query')
-            if isinstance(query, dict) and query.get('mode') == 'surface_scan':
+            if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick'):
                 args.setdefault('include_image', False)
             witness_triangles = (
                 self.region_task_evidence and not self.spatial_task_only and args.get('include_image') is False
@@ -2833,6 +3058,8 @@ class LiveSpatialMCPServer:
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown'}
             if value.get('result_kind') in ('active_observation', 'source_region'):
                 is_error = value.get('status') not in {'complete', 'partial', 'unknown', 'predicted'}
+            if value.get('result_kind') == 'registered_frame_pick':
+                is_error = value.get('status') not in {'observed', 'unknown'}
             if value.get('result_kind') in ('structure_task','surface_task') and value.get('status')=='receipt':is_error=False
         elif name == 'human_eye_arm_twist_observe':
             value = self.service.observe_arm_twist(session_id, args['selection'], **context_kwargs)
@@ -2847,12 +3074,68 @@ class LiveSpatialMCPServer:
         else:
             value = self.service.status()
             is_error = value.get("status") in {"blocked", "error", "unavailable", "disconnected"}
+        frame_pick_cards = []
+        register_frames = getattr(self.service, '_register_observation_frames', None)
         with span('mcp.content_encode', kind='encoding'):
             if spatial_relations:
                 value = _project_spatial_relations(value)
             kind = value.get('result_kind')
             response_detail = args.get('response_detail')
             query = args.get('query')
+            native_oblique = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
+                              and query.get('view_intent') == 'alternate_oblique')
+            native_appearance_oblique = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
+                                         and query.get('view_intent') == 'alternate_oblique_native')
+            local_context_requested = (isinstance(query, dict) and query.get('mode') == 'registered_frame_pick'
+                                       and query.get('view_intent') == 'local_native_context')
+            local_context = value.get('local_native_context')
+            if ('local_native_context' in value or local_context_requested and not is_error) and (
+                    not local_context_requested or kind != 'active_observation'
+                    or value.get('status') != 'complete' or value.get('observation_status') != 'native_appearance'
+                    or not isinstance(local_context, dict)
+                    or local_context.get('parent_frame') != query['frame']
+                    or local_context.get('parent_pixel') != query['pixel']
+                    or value.get('hit') is not None or value.get('region_ref') is not None):
+                raise ValueError('local_native_context_response_does_not_match_request')
+            if native_appearance_oblique and not is_error:
+                proof = value.get('oblique_observation')
+                if (not isinstance(proof, dict) or proof.get('prior_frame') != query['frame']
+                        or proof.get('prior_pixel') != query['pixel']):
+                    raise ValueError('native_appearance_oblique_response_does_not_match_request')
+                picked = proof.get('prior_pick')
+                if picked is not None and (
+                        not isinstance(picked, dict) or picked.get('status') != 'observed'
+                        or picked.get('frame') != query['frame'] or picked.get('pixel') != query['pixel']
+                        or picked.get('hit') is None or picked.get('region_ref') is None):
+                    raise ValueError('native_appearance_oblique_parent_pick_mismatch')
+                if (kind != 'active_observation' or value.get('observation_status') != 'native_appearance'
+                        or proof.get('status') != 'observed_same_surface' or picked is None):
+                    if (kind != 'registered_frame_pick' or value.get('status') != 'unknown'
+                            or value.get('frame') != query['frame'] or value.get('pixel') != query['pixel']
+                            or value.get('frames') or ('new_frame' in proof or 'local_image_path' in proof)
+                            or proof.get('status') != 'unknown' or proof.get('correspondences') != []
+                            or (value.get('hit') is None) != (value.get('region_ref') is None)
+                            or (picked is None) != (value.get('hit') is None)
+                            or picked is not None and value['hit'] != picked['hit']):
+                        raise ValueError('native_appearance_oblique_response_does_not_match_request')
+            elif native_oblique and not is_error:
+                proof = value.get('oblique_observation')
+                if not isinstance(proof, dict) or proof.get('prior_frame') != query['frame']:
+                    raise ValueError('native_point_oblique_response_does_not_match_request')
+                if kind == 'source_region':
+                    picked = proof.get('prior_pick')
+                    if (not isinstance(picked, dict) or picked.get('status') != 'observed'
+                            or picked.get('frame') != query['frame'] or picked.get('pixel') != query['pixel']
+                            or value.get('region_ref') is None or picked.get('region_ref') != value['region_ref']):
+                        raise ValueError('native_point_oblique_response_does_not_match_request')
+                elif (kind != 'registered_frame_pick' or value.get('status') != 'unknown'
+                      or value.get('frame') != query['frame'] or value.get('pixel') != query['pixel']
+                      or value.get('hit') is not None or value.get('region_ref') is not None or value.get('frames')
+                      or proof.get('prior_pixel') != query['pixel'] or proof.get('status') != 'unknown'
+                      or proof.get('correspondences') != [] or 'new_frame' in proof or 'local_image_path' in proof):
+                    raise ValueError('native_point_oblique_response_does_not_match_request')
+            elif 'oblique_observation' in value:
+                raise ValueError('alternate_oblique_response_does_not_match_request')
             region_task_evidence = (self.region_task_evidence and not is_error
                 and name == 'human_eye_scene_observe' and kind == 'active_observation'
                 and isinstance(query, dict) and query.get('mode') == 'active_observation'
@@ -2867,7 +3150,8 @@ class LiveSpatialMCPServer:
                 and args.get('include_image', True) is True and _complete_source_measurement(value))
             if (region_task_evidence or source_region_measurement_evidence) and response_detail == 'full':
                 response_detail = 'brief'
-            delivery_audit = {} if kind in ('active_observation', 'source_region') else None
+            first_look = value.get('_native_first_look')
+            delivery_audit = {} if kind in ('active_observation', 'source_region') or first_look is not None else None
             image_root, target_image_root = None, None
             if delivery_audit is not None:
                 state_path = getattr(self.service, 'state_path', None)
@@ -2875,9 +3159,23 @@ class LiveSpatialMCPServer:
                     if kind == 'source_region':
                         image_root = state_path.with_name(state_path.name + '.source_region')
                     elif (value.get('observation_status') == 'directed_focus'
+                          or native_appearance_oblique and value.get('observation_status') == 'native_appearance'
                           or isinstance(value.get('binding'), dict) and value['binding'].get(
                               'capture_scope') == 'target_observation_meshes'):
                         target_image_root = state_path.with_name(state_path.name + '.active_observation')
+            frame_pick_offer = None
+            registered_value = value if first_look is None else first_look
+            if registered_value.get('_registered_pick_source') is not None and callable(register_frames):
+                state_path = self.service.state_path
+                suffix = '.source_region' if kind == 'source_region' else '.active_observation'
+                root = state_path.with_name(state_path.name + suffix)
+
+                def frame_pick_offer(value, dimensions):
+                    from .registered_frame_pick import offered_frames
+                    cards = offered_frames(value, dimensions, root)
+                    frame_pick_cards.extend(card for _, card in cards)
+                    return [card.public_token(index) for index, card in cards]
+
             try:
                 displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
                 result = _tool_result(displayed, is_error=is_error,
@@ -2897,15 +3195,19 @@ class LiveSpatialMCPServer:
                     region_task_observation_producer=(getattr(self.service, '_region_task_observation_producer', None)
                           if region_task_evidence else None),
                     source_region_measurement_evidence=source_region_measurement_evidence,
-                    source_region_image_evidence=source_region_image_evidence)
+                    source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
             finally:
                 recorder = getattr(self.service, 'record_event', None)
                 if delivery_audit is not None and callable(recorder):
                     recorder('source_region_mcp_content' if value.get('result_kind') == 'source_region'
                         else 'active_observation_mcp_content', session_id=session_id,
                         image_delivery=delivery_audit)
-        if value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory', 'active_observation', 'source_region'):
+        if value.get('_native_first_look') is not None or value.get('result_kind') in (
+                'task_query', 'surface_nearest', 'surface_scan', 'scene_directory',
+                'active_observation', 'source_region', 'registered_frame_pick'):
             self.service._check_request_budget('before_task_publication')
+        if frame_pick_cards:
+            register_frames(frame_pick_cards)
         return result
 
     def handle_jsonrpc_message(self, req: Any) -> dict | None:
