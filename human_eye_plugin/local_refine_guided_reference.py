@@ -41,11 +41,8 @@ def checked_bytes(pin, limit):
 
 
 def configuration(raw, digest, workspace):
-    required = {"manifest", "case", "allow_selection"}
-    if (type(raw) is not dict or not required <= raw.keys() or raw.keys() - required - {"continuation_actions"}
+    if (type(raw) is not dict or set(raw) != {"manifest", "case", "allow_selection"}
             or raw["case"] not in ("artec", "wind") or type(raw["allow_selection"]) is not bool
-            or type(raw.get("continuation_actions", False)) is not bool
-            or raw.get("continuation_actions", False) and not raw["allow_selection"]
             or not Path(raw["manifest"]["path"]).resolve(strict=True).is_relative_to(workspace)):
         raise ValueError("guided_reference_private_manifest_required")
     bundle = json.loads(checked_bytes(raw["manifest"], 128*1024))
