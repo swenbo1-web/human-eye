@@ -1,0 +1,78 @@
+{
+  "cycle_id": "M6-PLUGIN-REFINE-SELECTED-POINT-REINSPECTION-083",
+  "implementation_start_head": "c5995212cb4941e3abb0163bf5cb32dc0f3a116d",
+  "reviewed_082_planning_commit": "c7d9c614eaed99e217673d509e1dcf4fb9b516f5",
+  "m6_baseline": {
+    "commit": "aba88a2f5a6509f25032e525fed75e7abd6e4929",
+    "source_sha256": "57989ab9d8a32176ceb0918eec394630d86347080691d1ec647257f2647d9fe6"
+  },
+  "m4_dense_observer_both_artec_arms": {
+    "commit": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "source_sha256": "2f20a3f9f5f440cc6e784ed28c64700015b3c397b58a1000e214538d9c6ff1c6"
+  },
+  "inputs_from_082": {
+    "casebook": "verification/m6_m4_guided_refine_082/CASEBOOK.json",
+    "sha256": "a9ff06b4a8ab114c26a626e52c77e7d9a79183f0e9434d1eb880393befa8ad43",
+    "inherit": [
+      "source_files",
+      "m6_first_user_image_artec_both_arms"
+    ],
+    "artec_q1_attachment_sha256": "36044ad5d9353d9b94279ad9e324937a4cf9ce60760b7568c1d2d6fde199795e"
+  },
+  "model": "existing Pro Sol/medium",
+  "fresh_slots": [
+    {
+      "id": "artec_B",
+      "arm": "082 dual ordinary services plus caller-selected point reinspection",
+      "turns": 2,
+      "case": "artec"
+    },
+    {
+      "id": "artec_A",
+      "arm": "082 dual ordinary services, original separate tools",
+      "turns": 2,
+      "case": "artec"
+    },
+    {
+      "id": "wind_readonly",
+      "arm": "ordinary M6 regional comparison, no editing",
+      "turns": 1,
+      "case": "wind"
+    }
+  ],
+  "per_session": {
+    "max_scene_business_requests": 18,
+    "wall_seconds": 480,
+    "shared_across_turns": true,
+    "artec_strokes": 1,
+    "wind_strokes": 0
+  },
+  "natural_questions": {
+    "artec": [
+      "请看这张正脸，重点是两只眼睛下方的皮肤。先按第一眼的判断指出最想核查的位置，如果另有容易混淆的一处，也标出它的位置和先后。可以用原图上的点或小框。再用你觉得有用的办法核实，告诉我哪些起伏有依据、哪些还看不清。这一步只看和量。",
+      "现在可以在副本上试修。你会保留刚才的位置，还是改选？请根据实测告诉我理由。如果能确认选中的同一处皮肤相对可靠参照向内凹，可以在原许可内选力度向外恢复，让周边过渡自然，保护睑缘、另一只眼和周围正常皮肤。看过同一试稿修前、修后的局部和全脸后，决定保留另存还是实际撤回；依据不足就保持现稿。给我可以打开复看的结果。"
+    ],
+    "wind": [
+      "想用旧稿眼下接脸颊的过渡作参考。现稿斜侧 1440 方图的框是 (735,790) 到 (850,865)，旧稿斜侧同尺寸的框是 (690,770) 到 (830,845)，都是左上角起算、两端都算。请分别核实这两处实际的形状，说明据此能给现稿什么修整建议，还有什么定不下来。此次只判断，给我两份能打开复看的原图。"
+    ]
+  },
+  "formal_model_input": "Send only the matching question and the registered unmarked front PNG on Artec Q1. Ordinary tool metadata may explain the caller-selected option. No example coordinates, special source or scoring material, previous answer or hidden method hint.",
+  "engineering_only": {
+    "offline_pixel_replay": "POINT_CALIBRATION.json",
+    "sha256": "e2ea95f3e998e9ee6a5dc61b68350716bbaf877343c3098fc98fc02f4303612c",
+    "review_082": "verification/m6_m4_guided_refine_082_review/RESULT.json",
+    "review_sha256": "05acf2ef9d4cb70421878c7e4333a658854d3e07cd7b8ceb3fe032207114211f",
+    "ordinary_082_root": "D:/HumanEye/runs/M6-PLUGIN-M4-GUIDED-REFINE-082",
+    "ordinary_082_inventory_sha256": "cd95334427352629b5b538b6ad3ae93b6e328ae268651178f9503549c495c77a",
+    "qualified_stock_comparison_082_sha256": "55c82ed40c001fad8b1c2d7d3d9a7309fe9976407a8541720a300a395509258b"
+  },
+  "decision_units": [
+    "per-model initial position and ranking before evidence",
+    "explicit use and actual M4 child photo received at the model-selected point",
+    "independent current surface correspondence",
+    "choice retained or changed with stated evidence",
+    "actual bound position and historical material identity",
+    "review, user link, verified save or exact revert",
+    "read-only unsupported direction in Wind"
+  ]
+}
