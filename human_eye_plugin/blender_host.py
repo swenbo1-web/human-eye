@@ -3191,6 +3191,34 @@ class BlenderSceneHost:
                     'native_revision_after':None,'plan':None,'frames':[],'error':None,'execution_authority':False}
             return json.loads(json.dumps(self._last_native_multiscale_audit,allow_nan=False))
 
+    def _native_appearance_module(self):
+        from pathlib import Path
+        source = Path(__file__).resolve().with_name('native_appearance.py')
+        if source.resolve() != source:
+            raise BlenderHostError('native_appearance_source_path_changed')
+        with source.open('rb') as stream:
+            raw = stream.read(64 * 1024 + 1)
+        if hashlib.sha256(raw).hexdigest() != '2c4c529245fc1928582f6c81e313bc700d70fca9f5a5ca5817ce35afd39d93bf':
+            raise BlenderHostError('native_appearance_source_mismatch')
+        module = getattr(self, '_native_appearance_module_cache', None)
+        if module is None:
+            module = self._readonly_checked_module(source, raw, '_human_eye_native_appearance')
+            self._native_appearance_module_cache = module
+        return module
+
+    def render_native_appearance(self, deadline_ns):
+        return self._native_appearance_module().render(self, deadline_ns)
+
+    def render_native_context(self, native_frame_id, pixel, deadline_ns):
+        return self._native_appearance_module().render_context(self, native_frame_id, pixel, deadline_ns)
+
+    def render_native_oblique(self, native_frame_id, pixel, camera_axes, source, deadline_ns):
+        return self._native_appearance_module().render_oblique(
+            self, native_frame_id, pixel, camera_axes, source, deadline_ns)
+
+    def pick_native_appearance(self, native_frame_id, pixel, deadline_ns):
+        return self._native_appearance_module().pick(self, native_frame_id, pixel, deadline_ns)
+
     def native_observation_capabilities(self):
         """Negotiate an independent read channel without capturing or binding."""
         from pathlib import Path

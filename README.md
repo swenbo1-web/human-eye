@@ -41,3 +41,11 @@ Human Eye 把 Blender 当前场景里的空间问题转成可核查的答案。�
 该场景选中 M21 与 M13，最近表面的间隙是 0.5 m。观察回包在 `facts.focus` 给出目标、参照、最近点及当前源三角。遇到遮挡时产品可在工作量上限内另选一个视角。对比度过低且有可验证目标像素时，同一次回包还提供 `focus_locator`，标明原图和同帧定位图的路径与图块索引。单帧证据仅覆盖实际采样到的表面。
 
 如果任务表达超出支持范围，查看 `facts.task_focus.reason`。也可以用 `query.objects` 指定当前目标，在 `query.focus.task_region` 中指定 `reference` 并设置 `relation` 为 `nearest_surface`。回包的 `unknown` 表示这次观察尚未取得所需证据。[桌面集成验收及普通调用](https://github.com/swenbo1-web/human-eye/blob/605faeeb87c81e95e62b30fb895f964abc52e20f/verification/m4_active_observation_desktop_integration_001/REHEARSAL_READER.md)
+
+### 从原图上的一个点换视复看
+
+用 `human_eye_scene_observe` 发送 `{"query":{"mode":"native_appearance"},"include_image":true}`。在返回的 Blender 原图上选点，从同一回包的 `registered_frame_pick` 取 `frame`、`width` 和 `height`。像素从零开始，`row` 自上向下、`column` 自左向右。
+
+使用 `query.mode="registered_frame_pick"`，传入原样的 `query.frame` 和 `query.pixel={row,column,width,height}`。设 `include_image=false` 可读到这个像素的首层表面。需要同点的原生斜照时，在同一请求加 `query.view_intent="alternate_oblique_native"` 并设 `include_image=true`。成功回包的 `oblique_observation` 给出连续世界点和新图像素，可用新帧凭据复点。若搜索的方向都受遮挡，回包保留原点证据并将斜视标为 `unknown`。
+
+要继续检查该表面，在同一服务以 `query.mode="source_region"`、完整的 `query.region_ref` 和 `include_image=false` 读取最新区域。切换文档后请从新图选点。

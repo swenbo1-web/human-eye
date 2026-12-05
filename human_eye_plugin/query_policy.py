@@ -117,10 +117,13 @@ def validate_source_region_query(value):
         raise ValueError('source_region query contains unsupported fields')
     if ('region' in value) == ('region_ref' in value):
         raise ValueError('source_region requires exactly one of region or region_ref')
-    if value.get('requested_facts') != ['surface_proximity']:
-        raise ValueError('source_region requested_facts must be [surface_proximity]')
-    result = {'mode': 'source_region', 'reference': validate_object_selector(value.get('reference')),
-              'requested_facts': ['surface_proximity']}
+    if set(value) == {'mode', 'region_ref'}:
+        result = {'mode': 'source_region'}
+    else:
+        if value.get('requested_facts') != ['surface_proximity']:
+            raise ValueError('source_region requested_facts must be [surface_proximity]')
+        result = {'mode': 'source_region', 'reference': validate_object_selector(value.get('reference')),
+                  'requested_facts': ['surface_proximity']}
     if 'region' in value:
         region = value['region']
         if type(region) is not dict or set(region) not in (
@@ -206,6 +209,13 @@ def validate_query(query, *, object_ids=None, focal_id=None):
     allocation. Explicit label IDs are a separately bounded visual request,
     normalized by full ID; they do not consume exact-pair work slots.
     """
+    if type(query) is dict and query.get('mode') == 'native_appearance':
+        if set(query) != {'mode'}:
+            raise ValueError('native_appearance accepts no caller camera, image or selectors')
+        return {'mode': 'native_appearance'}
+    if type(query) is dict and query.get('mode') == 'registered_frame_pick':
+        from .registered_frame_pick import validate_query as validate_frame_pick
+        return validate_frame_pick(query)
     if type(query) is dict and query.get('mode') == 'source_region':
         return validate_source_region_query(query)
     if type(query) is dict and query.get('mode') == 'active_observation':
