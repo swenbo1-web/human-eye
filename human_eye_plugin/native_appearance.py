@@ -12,6 +12,10 @@ import time
 import uuid
 import zlib
 
+# Bound the full native source before issuing a frame or building its pick BVH.
+_MAX_NATIVE_VERTICES = 196_608
+_MAX_NATIVE_TRIANGLES = 393_216
+
 
 def require(ok, code):
     if not ok:
@@ -141,8 +145,8 @@ def _header(host, capture, deadline):
                 and not getattr(obj, 'is_instancer', False),
                 'native_appearance_non_mesh_render_source_unsupported')
     require(len(by_id) <= 32 and
-            sum(len(mesh['faces']) for mesh in capture['meshes']) <= 131072 and
-            sum(len(mesh['vertices']) for mesh in capture['meshes']) <= 65536,
+            sum(len(mesh['faces']) for mesh in capture['meshes']) <= _MAX_NATIVE_TRIANGLES and
+            sum(len(mesh['vertices']) for mesh in capture['meshes']) <= _MAX_NATIVE_VERTICES,
             'native_appearance_geometry_budget')
     materials, visible = {}, []
     for mesh in capture['meshes']:

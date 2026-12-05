@@ -3198,7 +3198,7 @@ class BlenderSceneHost:
             raise BlenderHostError('native_appearance_source_path_changed')
         with source.open('rb') as stream:
             raw = stream.read(64 * 1024 + 1)
-        if hashlib.sha256(raw).hexdigest() != '2c4c529245fc1928582f6c81e313bc700d70fca9f5a5ca5817ce35afd39d93bf':
+        if hashlib.sha256(raw).hexdigest() != '4e89dc12fae92c56a33de570cf3771ae929a20daf651bbaffb1b843d62a0e621':
             raise BlenderHostError('native_appearance_source_mismatch')
         module = getattr(self, '_native_appearance_module_cache', None)
         if module is None:
