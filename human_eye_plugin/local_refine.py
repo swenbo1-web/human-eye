@@ -191,6 +191,7 @@ class LocalRefinement:
                      "armed_input": str(source), "expected_input_sha256": digest}
         self.guided_reference_catalogue = None
         self.point_reinspection = None
+        self._reference_continuations = False
         if "guided_reference" in settings:
             from .local_refine_guided_reference import configuration
 
@@ -198,6 +199,7 @@ class LocalRefinement:
                 raise ValueError("guided_reference_requires_one_registered_refine_route")
             self.guided_reference_catalogue, self.spec["guided_reference"] = configuration(
                 settings["guided_reference"],digest,workspace)
+            self._reference_continuations = settings["guided_reference"].get("continuation_actions", False)
             self._guidance_images_issued = set()
             self._selected_reference = None
             self._selected_reference_request = None
@@ -522,6 +524,14 @@ class LocalRefinement:
                 from .local_refine_point_reinspection import describe as describe_reinspection
 
                 tool = describe_reinspection(tool)
+            if getattr(self, "_reference_continuations", False):
+                tool["description"] = (
+                    "Use compare_reference for an exact current and reference location you have chosen. "
+                    "If its original images are missing, follow the returned read_missing_originals request. "
+                    "For a supported point pair, choose an allowed strength only in the user's edit phase, "
+                    "then use the matching prepare_with_confirmed_strength request. "
+                    "Coarse-eye and seam observations select their own regions and do not accept a target. "
+                ) + tool["description"]
         return tool
 
     def _tool_schema(self):
@@ -1980,6 +1990,11 @@ class LocalRefinement:
             allowed.add("relation_ref")
         if (args.keys()-allowed or args.get("session_id",default_session)!=self.session_id
                 or args.get("pictures","none") not in ("none","overview")):
+            if (getattr(self, "_reference_continuations", False) and args.keys()-allowed == {"target"}
+                    and args.get("session_id", default_session) == self.session_id
+                    and args.get("pictures", "none") in ("none", "overview")):
+                raise GuidedBindError("local_refine_expression_observation_arguments_invalid",
+                                      self._selected_target_read_guidance(args["op"], args["target"]))
             raise ValueError("local_refine_expression_observation_arguments_invalid")
         service = self.service
         if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
@@ -2015,6 +2030,74 @@ class LocalRefinement:
             raise ValueError("guided_reference_relation_expired_repeat_comparison_on_current_original")
         return current
 
+    def _selected_target_read_guidance(self, op, target):
+        from .local_refine_guided_reference import COMPARE, GALLERY, PROTECTION, catalogue, request, resolve_regions
+
+        fields = {
+            "operation": op, "writes": 0, "geometry_edit_authorized": False,
+            "selection_needed": ["historical original and corresponding location", "comparison feature"],
+            "guidance": "This observation does not accept target. To measure the location you selected, "
+                        "use compare_reference with your current location and a separately chosen historical "
+                        "location. Point pairs use exact image_refs, a feature and the registered protection.",
+        }
+        # Reuse the ordinary coordinate grammar to describe the rejected target.
+        # The duplicate target here is validation only, not a reference selection.
+        try:
+            point = {"op": COMPARE, "target": target, "reference": target,
+                     "feature": "cheekward_slope", "preserve": list(PROTECTION)}
+            picked, _ = request(point, self.session_id, self.session_id, True)
+            selected, _ = resolve_regions(picked, self.guided_reference_catalogue)
+            current = selected["target"]
+            ref = current["image_ref"]
+            if catalogue(self.guided_reference_catalogue)[ref]["source"] == "current":
+                fields["caller_selected_current"] = current
+                if ref not in self._guidance_images_issued:
+                    fields["next_actions"] = {"read_selected_current_original": self._action(GALLERY, image_refs=[ref])}
+        except ValueError:
+            return fields
+        return fields
+
+    def _require_selected_originals(self, args):
+        from .local_refine_guided_reference import GALLERY, catalogue
+
+        pair = list(dict.fromkeys(args[role]["image_ref"] for role in ("target", "reference")))
+        missing = [ref for ref in pair if ref not in self._guidance_images_issued]
+        if not missing:
+            return
+        reason = "guided_reference_read_exact_original_images_first"
+        if getattr(self, "_reference_continuations", False) and set(pair) <= catalogue(self.guided_reference_catalogue).keys():
+            retry = {**args, "session_id": self.session_id}
+            raise GuidedBindError(reason, {
+                "operation": args["op"], "writes": 0, "geometry_edit_authorized": False,
+                "next_actions": {
+                    "read_missing_originals": self._action(GALLERY, image_refs=missing),
+                    "retry_after_originals": {"tool": "human_eye_local_refine", "arguments": retry},
+                },
+                "continuation": "Read the exact missing originals, then repeat your selected request unchanged. "
+                                "Preparation, if chosen in the authorized edit phase, does not make a stroke.",
+            })
+        raise ValueError(reason)
+
+    def _selected_preparation_options(self, result, args, relation):
+        if not getattr(self, "_reference_continuations", False) or relation is None:
+            return
+        from .local_refine_guided_reference import PREPARE
+
+        context = result.get("selection_context", {})
+        if (context.get("active_preview_ref") or context.get("trial_attempts_remaining", 0) == 0
+                or context.get("bound_scope_ref") and context["bound_scope_ref"] != relation["bound_scope_ref"]):
+            return
+        if strengths := self._reference_trial_strengths():
+            chosen = {key: args[key] for key in ("target", "reference", "feature", "preserve")}
+            result["next_actions"]["prepare_with_confirmed_strength"] = [
+                self._action(PREPARE, strength=strength, **chosen) for strength in strengths
+            ]
+            result["preparation_conditions"] = (
+                "These requests use your exact current/reference points and registered protection. "
+                "Choose an allowed strength after the user permits a trial. Preparation moves no geometry. "
+                "The separate preview and draft decision still require explicit requests."
+            )
+
     def _execute_guided_reference(self,args,default_session):
         from .local_refine_guided_reference import COMPARE, GuidedImageChoice, is_regional, request, resolve_regions
 
@@ -2028,8 +2111,7 @@ class LocalRefinement:
                 return {"status":"unknown","reason":"choose_registered_source_view","role":exc.role,
                         "image_choices":exc.choices,"writes":0,"geometry_edit_authorized":False}
         elif compare:
-            if not {args[key]["image_ref"] for key in ("target","reference")} <= self._guidance_images_issued:
-                raise ValueError("guided_reference_read_exact_original_images_first")
+            self._require_selected_originals(args)
         service = self.service
         if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
             raise ValueError("guided_reference_service_source_identity_unverified")
@@ -2046,6 +2128,7 @@ class LocalRefinement:
                             **point,"arguments":{**point["arguments"],"op":"prepare_reference_trial"},
                             "choose_strength":list(strengths)}
         elif compare:
+            self._selected_preparation_options(result, args, relation)
             result["_guided_point_delivery"] = (relation,args)
         return result
 
@@ -2063,8 +2146,7 @@ class LocalRefinement:
         if not (strengths := self._reference_trial_strengths()):
             raise ValueError("guided_reference_preparation_requires_editable_selected_history")
         requested = preparation_request(args,self.session_id,default_session,strengths)
-        if not {requested[key]["image_ref"] for key in ("target","reference")} <= self._guidance_images_issued:
-            raise ValueError("guided_reference_read_exact_original_images_first")
+        self._require_selected_originals(requested)
         service = self.service
         if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
             raise ValueError("guided_reference_service_source_identity_unverified")
