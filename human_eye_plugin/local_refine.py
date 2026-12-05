@@ -1988,7 +1988,7 @@ class LocalRefinement:
         return current
 
     def _execute_guided_reference(self,args,default_session):
-        from .local_refine_guided_reference import COMPARE, request
+        from .local_refine_guided_reference import COMPARE, is_regional, request
 
         args, _ = request(args,self.session_id,default_session,self.spec["guided_reference"]["allow_selection"])
         compare = args["op"]==COMPARE
@@ -2002,7 +2002,7 @@ class LocalRefinement:
             service._check_request_budget("before_guided_reference_read")
             result = service.host.local_refine({**args,**self.spec,"deadline_ns":self._deadline()})
         relation = result.pop("_relation",None)
-        if compare:
+        if compare and not is_regional(args):
             self._selected_reference = relation
         return result
 

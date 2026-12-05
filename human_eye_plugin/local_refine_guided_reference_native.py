@@ -10,7 +10,7 @@ import numpy as np
 
 from . import local_refine_coarse_eye_native as coarse
 from . import local_refine_native as native
-from .local_refine_guided_reference import GALLERY, checked_bytes
+from .local_refine_guided_reference import GALLERY, checked_bytes, is_regional
 
 
 def _source(spec, sources):
@@ -40,7 +40,7 @@ def _inside(camera, xy):
     return bool(np.all((np.asarray(xy)>=0) & (np.asarray(xy)<camera.size)))
 
 
-def _current(scene, graph, obj, mesh, material, slots, camera, second, pixel, eps):
+def _current(scene, graph, obj, mesh, material, slots, camera, second, pixel, eps, *, world=None):
     if not _inside(camera,pixel):
         return None, "pixel_outside_original_view"
     hit, point, normal, polygon, owner, _ = camera.ray(scene,graph,pixel)
@@ -50,7 +50,7 @@ def _current(scene, graph, obj, mesh, material, slots, camera, second, pixel, ep
         return None, "other_object_is_first_in_view"
     point = np.asarray(point,dtype=float)
     indices = np.flatnonzero((mesh.polygons==polygon) & np.isin(material,slots))
-    tri = coarse._triangle(point,indices,{"world":mesh.world,"triangles":mesh.faces},eps)
+    tri = coarse._triangle(point,indices,{"world":mesh.world if world is None else world,"triangles":mesh.faces},eps)
     if tri is None or np.asarray(normal) @ camera.back <= .15:
         return None, "first_hit_not_registered_skin"
     paired, reason, _ = coarse._other_view(obj,scene,graph,second,point,int(polygon),eps)
@@ -64,17 +64,18 @@ def _history(source):
                    "guided_reference_historical_blend_changed")
     with np.load(BytesIO(checked_bytes(source["native"],32*1024**2)),allow_pickle=False) as a:
         world, faces, polygons, slots = (a[key] for key in ("world","triangles","polygons","material_slots"))
+        loops = a["triangle_loops"] if "triangle_loops" in a else None
     native.require(0<len(world)<=160_000 and 0<len(faces)<=360_000 and world.shape[1:]==(3,)
         and faces.shape[1:]==(3,) and polygons.shape==slots.shape==(len(faces),)
         and faces.dtype.kind in "iu" and np.isfinite(world).all() and faces.min()>=0 and faces.max()<len(world),
         "guided_reference_invalid_historical_native_rows")
-    return BVHTree.FromPolygons(world.tolist(), faces.tolist(), all_triangles=True), faces, world, polygons, slots
+    return BVHTree.FromPolygons(world.tolist(), faces.tolist(), all_triangles=True), faces, world, polygons, slots, loops
 
 
 def _historic(data, allowed, camera, second, pixel, eps):
     if not _inside(camera,pixel):
         return None, "pixel_outside_original_view"
-    tree, faces, world, polygons, slots = data
+    tree, faces, world, polygons, slots, _ = data
     point, normal, row, _ = tree.ray_cast(Vector(camera.origin(pixel)),camera.direction,coarse.FAR)
     if row is None:
         return None, "background_in_historical_view"
@@ -275,6 +276,12 @@ def dispatch(spec, host=None):
         return {"status":"gallery_ready","writes":0,"session_id":spec["session_id"],
                 "active_original_source_sha256":spec["expected_input_sha256"],
                 "current_native_geometry_sha256":current[2].geometry(),"frame":current[0]["observation"]["frame"]}
+    if is_regional(spec):
+        from .local_refine_guided_region_native import regional_comparison
+
+        result = regional_comparison(spec,sources,*current)
+        context, actions = _route(spec,None)
+        return {**result,"selection_context":context,"next_actions":{**actions,**result["next_actions"]}}
     result = _comparison(spec,sources,*current)
     context, actions = _route(spec,result.get("_relation"))
     return {**result,"selection_context":context,"next_actions":actions}

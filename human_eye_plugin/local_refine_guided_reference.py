@@ -10,6 +10,13 @@ GALLERY = "reference_gallery"
 COMPARE = "compare_reference"
 FEATURES = ("horizontal_relief", "cheekward_slope")
 PROTECTION = ("lower_lid", "contralateral_eye", "other_skin")
+BOX_EDGES = ("x1", "y1", "x2", "y2")
+BOX_MIN_SPAN = 8
+BOX_MAX_SPAN = 511
+
+
+def is_regional(args):
+    return any("box" in args[role] for role in ("target", "reference"))
 
 
 def checked_bytes(pin, limit):
@@ -48,20 +55,28 @@ def describe(tool, selection):
         "In Code Mode send the original PNG blocks with image(block).")
     if selection:
         op["enum"].append(COMPARE)
-        point = {"type":"object","additionalProperties":False,"required":["image_ref","pixel"],"properties":{
+        position = {"type":"object","additionalProperties":False,"required":["image_ref"],
+                    "oneOf":[{"required":["pixel"]},{"required":["box"]}],"properties":{
             "image_ref":{"type":"string"},"pixel":{"type":"array","minItems":2,"maxItems":2,
-                                                  "items":{"type":"number"}}}}
-        schema["properties"].update(target=point,reference=point,feature={"enum":list(FEATURES)},
+                                                  "items":{"type":"number"}},
+            "box":{"type":"object","additionalProperties":False,"required":list(BOX_EDGES),
+                   "properties":{edge:{"type":"integer","minimum":0,"maximum":1439} for edge in BOX_EDGES},
+                   "description":"Original image pixels, x1,y1 to x2,y2 inclusive; width and height 9 to 512 pixels."}}}
+        schema["properties"].update(target=position,reference=position,feature={"enum":list(FEATURES)},
             preserve={"type":"array","items":{"enum":list(PROTECTION)},"minItems":3,"maxItems":3,"uniqueItems":True})
         schema["properties"].setdefault("protect",{"type":"array","items":{"type":"string"}})
         schema["properties"].setdefault("measurement_detail",{"enum":["summary","points"]})
         if "preview" in op["enum"]:
             schema["properties"]["relation_ref"] = {"type":"string","description":
                 "On diagnose_coarse_eye, assess_eye_damage or preview, use the exact current token from compare_reference."}
-        tool["description"] += (" Use compare_reference to indicate a current target pixel, a reference pixel "
-            "on a received original image, and feature horizontal_relief or cheekward_slope. On compare_reference, "
+        tool["description"] += (" Use compare_reference with a target and a reference, each with its own received "
+            "image_ref and either pixel [x,y] or box {x1,y1,x2,y2}. Choose horizontal_relief or cheekward_slope. "
+            "When either selection is a box, read both regions independently, including same-location draft change "
+            "where material correspondence is verified. Boxes include their endpoints and only read evidence. "
+            "For a specific choice, explicitly send a point-to-point comparison with a current target pixel. "
+            "On compare_reference, "
             "use preserve (or the legacy protect) with exactly lower_lid, contralateral_eye and other_skin. "
-            "Set measurement_detail=points for sampled stations. You may compare after an observation or bind. "
+            "Set measurement_detail=points for numeric sample details. You may compare after an observation or bind. "
             "Follow the returned next_actions for the selected reference. An assessment never moves points. "
             "If trial_readiness says can_start_reversible_preview, explicitly send its preview request to try; "
             "review the actual draft before deciding.")
@@ -94,9 +109,21 @@ def request(args, session, default, selection):
         raise ValueError("guided_reference_preserve_requires_lower_lid_contralateral_eye_and_other_skin")
     for key in ("target","reference"):
         point = args[key]
-        if (type(point) is not dict or set(point)!={"image_ref","pixel"} or type(point["image_ref"]) is not str
-                or len(point["image_ref"])>96 or type(point["pixel"]) is not list or len(point["pixel"])!=2
-                or any(type(x) not in (float,int) or not isfinite(x) or not 0<=x<1440 for x in point["pixel"])):
+        if (type(point) is not dict or set(point) not in ({"image_ref","pixel"},{"image_ref","box"})
+                or type(point["image_ref"]) is not str or len(point["image_ref"])>96):
+            raise ValueError("guided_reference_pixel_arguments_invalid")
+        if "box" in point:
+            box = point["box"]
+            if (type(box) is not dict or set(box)!=set(BOX_EDGES)
+                    or any(type(box[edge]) is not int or not 0<=box[edge]<1440 for edge in BOX_EDGES)):
+                raise ValueError("guided_reference_box_requires_original_image_integer_pixels")
+            width, height = box["x2"]-box["x1"], box["y2"]-box["y1"]
+            if min(width,height)<0:
+                raise ValueError("guided_reference_box_corners_reversed")
+            if not all(BOX_MIN_SPAN<=span<=BOX_MAX_SPAN for span in (width,height)):
+                raise ValueError("guided_reference_box_requires_9_to_512_inclusive_pixels_per_side")
+        elif (type(point["pixel"]) is not list or len(point["pixel"])!=2
+              or any(type(x) not in (float,int) or not isfinite(x) or not 0<=x<1440 for x in point["pixel"])):
             raise ValueError("guided_reference_pixel_arguments_invalid")
     return {**{k:v for k,v in args.items() if k!="protect"},"preserve":list(PROTECTION)}, []
 
