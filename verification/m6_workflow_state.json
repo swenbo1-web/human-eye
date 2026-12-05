@@ -30,8 +30,8 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "模型显式选好目标、历史参照、保护项及力度后，能否把六项原生准备合成一个不落笔的普通请求，使剩余六次仍能独立试笔、看同稿近景及全脸、撤回或保存验收，同时保留风持不可定向的结论？",
-    "plan_revision": "verification/m6_refine_concise_reference_review_080_review/README.md",
+    "next_research_question": "同一模型和总 18 次调用中，普通插件的一次试笔准备能否让显式选好历史参照的模型实际落笔，看同一稿并有据选存或撤回？",
+    "plan_revision": "17fd0ed06af5d8197e91d79be29e372028d08ed4",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
@@ -43,7 +43,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "按原生收发、实际试笔、入模图及成品或撤回核对模型所选参照和本轮总额度，复核风持缺证、资源和清理。依据结果决定下一项。",
     "research_paused": false,
-    "phase": "contract_frozen_081",
+    "phase": "implementing_081",
     "scope": "081",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -52,7 +52,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
-    "status": "contract_frozen",
+    "status": "dispatched_awaiting_callback",
     "contract": "docs/M6_PLUGIN_REFINE_PREPARE_SELECTED_REFERENCE_081_TASK.md",
     "contract_blob": "e0a058cca02c75772c113d93674080f0454a8280",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -61,10 +61,17 @@
     "preflight": "verification/m6_refine_prepare_selected_reference_081_preflight/CHECK.json",
     "scope": "模型显式选目标、参照、力度、保护后，在普通入口一次准备；复用原生授权与新绑定，模型单独试笔、看同稿并选择保留或撤回。风持检验只读未知。",
     "candidate_deployed": false,
-    "dispatch_accepted": false,
-    "dispatch_attempts": 0,
-    "awaiting_implementation_callback": false,
-    "cleanup_required": true
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "cleanup_required": true,
+    "contract_commit": "17fd0ed06af5d8197e91d79be29e372028d08ed4",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "host_id": "local",
+      "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "is_error": false
+    }
   },
   "prior_plugin_refine_concise_reference_review_080": {
     "id": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
@@ -2719,7 +2726,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "081 已冻结模型自行选参照后的试笔准备及验收。两份 080 工程副本逐请求复算通过，正式 081 待派发。",
+  "last_observed_status": "081 已由原实施对话接收一次。普通入口、受保护的试笔准备及同稿审阅正在实施，正式结果待回报。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -3475,8 +3482,8 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
-    "contract_commit": "b171b172a52a8d3099fb9224b757cd86acc0cae0",
+    "cycle_id": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
+    "contract_commit": "17fd0ed06af5d8197e91d79be29e372028d08ed4",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
