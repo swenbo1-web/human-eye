@@ -166,7 +166,8 @@ class LocalRefinement:
                                                                 "transition_guide", "opposite_eye", "center_nose_balance",
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
                                                                 "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
-                                                                "surface_target", "same_side_review", "guided_reference"}):
+                                                                "surface_target", "same_side_review", "guided_reference",
+                                                                "point_reinspection"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -189,6 +190,7 @@ class LocalRefinement:
         self.spec = {"session_id": self.session_id, "registration": registration, "output_root": str(output),
                      "armed_input": str(source), "expected_input_sha256": digest}
         self.guided_reference_catalogue = None
+        self.point_reinspection = None
         if "guided_reference" in settings:
             from .local_refine_guided_reference import configuration
 
@@ -200,6 +202,12 @@ class LocalRefinement:
             self._selected_reference = None
             self._selected_reference_request = None
             self._located_reference = None
+        if "point_reinspection" in settings:
+            if self.guided_reference_catalogue is None or not self.spec["guided_reference"]["allow_selection"]:
+                raise ValueError("point_reinspection_requires_registered_current_gallery")
+            from .local_refine_point_reinspection import configuration as observer_configuration
+
+            self.point_reinspection = observer_configuration(settings["point_reinspection"])
         if "same_side_review" in settings:
             from .local_refine_same_side_config import validate
 
@@ -509,7 +517,11 @@ class LocalRefinement:
         if self.guided_reference_catalogue is not None:
             from .local_refine_guided_reference import describe
 
-            return describe(tool,self.spec["guided_reference"]["allow_selection"],self._reference_trial_strengths())
+            tool = describe(tool, self.spec["guided_reference"]["allow_selection"], self._reference_trial_strengths())
+            if getattr(self, "point_reinspection", None) is not None:
+                from .local_refine_point_reinspection import describe as describe_reinspection
+
+                tool = describe_reinspection(tool)
         return tool
 
     def _tool_schema(self):
@@ -1473,6 +1485,11 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
+        if args.get("op") == "reinspect_reference_point":
+            block = value.pop("_point_reinspection_image", None)
+            if value.get("current_address") is not None:
+                self._guidance_images_issued.add(value["current_address"]["image_ref"])
+            return value, [block] if block else []
         if value.get("status") == "gallery_ready" and self.guided_reference_catalogue is not None:
             from .local_refine_guided_reference import gallery_images
 
@@ -1849,6 +1866,10 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if type(args) is dict and args.get("op") == "reinspect_reference_point":
+            from .local_refine_point_reinspection import run as reinspect_point
+
+            return reinspect_point(self, args, default_session)
         if type(args) is dict and args.get("op")=="prepare_reference_trial":
             return self._execute_reference_preparation(args,default_session)
         if (self.guided_reference_catalogue is not None and type(args) is dict
