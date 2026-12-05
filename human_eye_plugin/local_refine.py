@@ -509,7 +509,7 @@ class LocalRefinement:
         if self.guided_reference_catalogue is not None:
             from .local_refine_guided_reference import describe
 
-            return describe(tool,self.spec["guided_reference"]["allow_selection"])
+            return describe(tool,self.spec["guided_reference"]["allow_selection"],self._reference_trial_strengths())
         return tool
 
     def _tool_schema(self):
@@ -1849,6 +1849,8 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if type(args) is dict and args.get("op")=="prepare_reference_trial":
+            return self._execute_reference_preparation(args,default_session)
         if (self.guided_reference_catalogue is not None and type(args) is dict
                 and args.get("op") in ("reference_gallery","compare_reference")):
             return self._execute_guided_reference(args,default_session)
@@ -2018,9 +2020,48 @@ class LocalRefinement:
         relation = result.pop("_relation",None)
         if regional:
             result["_guided_original_refs"] = originals
+            if strengths := self._reference_trial_strengths():
+                for choice in result.get("next_actions",{}).values():
+                    if point := choice.get("compare_these_points_if_selected"):
+                        choice["prepare_trial_if_selected"] = {
+                            **point,"arguments":{**point["arguments"],"op":"prepare_reference_trial"},
+                            "choose_strength":list(strengths)}
         elif compare:
             result["_guided_point_delivery"] = (relation,args)
         return result
+
+    def _reference_trial_strengths(self):
+        expression = self.spec.get("expression_repair",{})
+        if (self.spec.get("guided_reference",{}).get("allow_selection")
+                and self.spec.get("eye_damage_discrimination")
+                and expression.get("method")=="same_side_continuous" and expression.get("same_side_history")):
+            return tuple(self.spec.get("trial_limits",{}).get("strengths",()))
+        return ()
+
+    def _execute_reference_preparation(self,args,default_session):
+        from .local_refine_guided_reference import preparation_request
+
+        if not (strengths := self._reference_trial_strengths()):
+            raise ValueError("guided_reference_preparation_requires_editable_selected_history")
+        requested = preparation_request(args,self.session_id,default_session,strengths)
+        if not {requested[key]["image_ref"] for key in ("target","reference")} <= self._guidance_images_issued:
+            raise ValueError("guided_reference_read_exact_original_images_first")
+        service = self.service
+        if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
+            raise ValueError("guided_reference_service_source_identity_unverified")
+        service._check_request_budget("before_guided_reference_preparation")
+        began = time.perf_counter_ns()
+        result = service.host.local_refine({**requested,**self.spec,"deadline_ns":self._deadline()})
+        return {**result,"preparation":{**result["preparation"],"connector_host_roundtrip_ns":time.perf_counter_ns()-began}}
+
+    def finish_reference_preparation(self,value,prepared):
+        self.service._check_request_budget("before_guided_reference_preparation_publication")
+        self.spec["registration"] = prepared["registration"]
+        self.visual = self.spec["visual"] = prepared["visual"]
+        self._selected_reference = prepared["relation"]
+        self._selected_reference_request = prepared["point_request"]
+        self._located_reference = None
+        self._ordinary_scope = (value["scope_ref"],value["source_region"]["region_ref"])
 
     def finish_guided_reference_delivery(self,value,pending):
         status = value.get("status")

@@ -249,7 +249,7 @@ class BlenderMCPHost:
             tail += ('local_refine_same_side_review_native', 'local_refine_same_side_pose_native')
         if guided_reference:
             tail += ('local_refine_guided_reference', 'local_refine_guided_reference_native',
-                     'local_refine_guided_region_native')
+                     'local_refine_guided_region_native', 'local_refine_reference_trial_native')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:
@@ -746,7 +746,7 @@ class BlenderMCPHost:
                 '    _same_side = _request["params"]["spec"].get("same_side_review")',
                 '    if _same_side is not None:',
                 '        _module = ".local_refine_same_side_pose_native" if _same_side.get("mode") == "same_topology" else ".local_refine_same_side_review_native"',
-                '    if _request["params"]["spec"]["op"] in {"reference_gallery", "compare_reference"}:',
+                '    if _request["params"]["spec"]["op"] in {"reference_gallery", "compare_reference", "prepare_reference_trial"}:',
                 '        _module = ".local_refine_guided_reference_native"',
                 '    _worker = _sys.modules[_package_name + _module]',
                 '    with _cl.redirect_stdout(_io.StringIO()):',

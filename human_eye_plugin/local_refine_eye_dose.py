@@ -76,13 +76,14 @@ def propose(spec, scope, obj, live, amount):
     return delta, estimate, work, proof["before"]
 
 
-def assess(spec):
+def assess(spec, *, state=None):
     """Return the bound proposal and non-writing reasons before an explicit trial."""
     import bpy
     from . import local_refine_native as native
 
     native.isolated_file(spec)
-    state = bpy.app.driver_namespace.get(native.STORE, {"scope": None})
+    if state is None:
+        state = bpy.app.driver_namespace.get(native.STORE, {"scope": None})
     scope, obj = native.bound_scope(state, spec)
     guided = spec["op"]=="assess_eye_damage" and spec.get("guided_reference",{}).get("allow_selection") is True
     armed = ("eye_transition_guide" in spec if spec["op"] == "assess_eye_transition"

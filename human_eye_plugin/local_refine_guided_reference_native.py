@@ -10,7 +10,10 @@ import numpy as np
 
 from . import local_refine_coarse_eye_native as coarse
 from . import local_refine_native as native
-from .local_refine_guided_reference import GALLERY, checked_bytes, is_regional
+from .local_refine_guided_reference import GALLERY, PREPARE, checked_bytes, is_regional
+
+
+_CURRENT_SCOPE = object()
 
 
 def _source(spec, sources):
@@ -190,7 +193,8 @@ def _route(spec, relationship):
         "locate":action(spec,"diagnose_coarse_eye",**common)}
 
 
-def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
+def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, scope=_CURRENT_SCOPE,
+                archive=None):
     cfg = spec["guided_reference"]
     native.guard_deadline(spec)
     refs = {v["image_ref"]:(alias,v) for alias,source in sources.items() for v in source["views"].values()}
@@ -208,7 +212,6 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
         return _current(scene,graph,obj,mesh,materials,obs["skin_material_slots"],camera,second,pixel,eps)
 
     outputs, hits = [], []
-    archive = None
     for p,(alias,view) in zip(proposals,(target,donor),strict=True):
         native.guard_deadline(spec)
         checked_bytes(view["file"],5*1024**2)
@@ -217,7 +220,8 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
         sf, so = _cameras(sources[alias])
         second = so if np.allclose(camera.back,sf.back,rtol=0,atol=1e-5) else sf
         if alias=="historical":
-            archive = _history(sources[alias])
+            if archive is None:
+                archive = _history(sources[alias])
             allowed = sources[alias]["skin_material_slots"]
             def observe(c,s,xy):
                 return _historic(archive,allowed,c,s,xy,eps)
@@ -266,7 +270,8 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
         return {**result,"reason":"selected_reference_native_topology_or_pose_mismatch"}
     if delta <= repeat:
         return {**result,"reason":"no_resolvable_outward_relation_within_original_direction"}
-    scope = _session_scope(spec)
+    if scope is _CURRENT_SCOPE:
+        scope = _session_scope(spec)
     bound = scope["ref"] if _matching_scope(spec,scope,tx[0],tx[3]) else None
     identity = "guided-reference:"+native.fingerprint(
         [native.token("selection"),spec["session_id"],bound,mesh.geometry(),outputs,feature])
@@ -282,6 +287,10 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
 
 
 def dispatch(spec, host=None):
+    if spec["op"]==PREPARE:
+        from .local_refine_reference_trial_native import prepare
+
+        return prepare(spec,host)
     cfg = spec["guided_reference"]
     sources = json.loads(checked_bytes(cfg["manifest"],128*1024))["cases"][cfg["case"]]["sources"]
     current = _source(spec,sources)

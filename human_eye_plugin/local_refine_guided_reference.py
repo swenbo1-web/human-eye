@@ -8,6 +8,7 @@ from pathlib import Path
 
 GALLERY = "reference_gallery"
 COMPARE = "compare_reference"
+PREPARE = "prepare_reference_trial"
 FEATURES = ("horizontal_relief", "cheekward_slope")
 PROTECTION = ("lower_lid", "contralateral_eye", "other_skin")
 BOX_EDGES = ("x1", "y1", "x2", "y2")
@@ -52,7 +53,7 @@ def configuration(raw, digest, workspace):
                              "allow_selection": raw["allow_selection"]}
 
 
-def describe(tool, selection):
+def describe(tool, selection, strengths=()):
     schema = tool["inputSchema"]
     op = schema["properties"]["op"]
     if "const" in op:
@@ -96,6 +97,15 @@ def describe(tool, selection):
             "the actual draft photos before deciding. Point pairs use exact image_refs, pixel [x,y], and preserve "
             "(or protect) lower_lid, contralateral_eye and other_skin. "
         ) + tool["description"]
+        if strengths:
+            op["enum"].append(PREPARE)
+            tool["description"] = (
+                "After reading the originals and explicitly choosing a skin point, a same-material historical point, "
+                "the feature, protection and a permitted strength, use prepare_reference_trial to prepare a reversible "
+                "stroke. Give target and reference as exact image_ref and pixel [x,y], feature, preserve, and strength "
+                f"({', '.join(strengths)}). A successful preparation moves zero points; use the separately returned "
+                "preview request if authorized to try, then inspect the actual draft. "
+            ) + tool["description"]
     return tool
 
 
@@ -154,6 +164,15 @@ def request(args, session, default, selection):
                                              or sorted(row)!=sorted(PROTECTION) for row in guards)):
         raise ValueError("guided_reference_preserve_requires_lower_lid_contralateral_eye_and_other_skin")
     return {**{k:v for k,v in args.items() if k!="protect"},"preserve":list(PROTECTION)}, []
+
+
+def preparation_request(args, session, default, strengths):
+    if "strength" not in args or args["strength"] not in strengths:
+        raise ValueError("guided_reference_preparation_requires_explicit_authorized_strength")
+    selection, _ = request({**{k:v for k,v in args.items() if k!="strength"},"op":COMPARE},session,default,True)
+    if is_regional(selection):
+        raise ValueError("guided_reference_preparation_requires_two_exact_selected_pixels")
+    return {**selection,"op":PREPARE,"session_id":session,"strength":args["strength"]}
 
 
 def catalogue(sources):

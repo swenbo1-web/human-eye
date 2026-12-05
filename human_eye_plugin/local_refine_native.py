@@ -181,12 +181,12 @@ def isolated_file(spec):
     return current, destination
 
 
-def ref_target(region, host, expected_revision):
+def ref_target(region, host, expected_revision, snapshot=None):
     require(host is not None and type(region) is dict and set(region) == REF_KEYS and region["schema"] == REF_SCHEMA,
             "local_refine_current_region_reference_required")
     unsigned = {k: v for k, v in region.items() if k != "region_id"}
     require(region["region_id"] == "source-region:" + fingerprint(unsigned), "local_refine_region_ref_identity")
-    capture = host.capture_scene()
+    capture, ordered_hash = (host.capture_scene(), None) if snapshot is None else snapshot
     require(capture["revision"] == expected_revision, "local_refine_region_capture_revision_changed")
     identity = capture["host_identity"]
     instances = identity["object_instances"]
@@ -197,9 +197,10 @@ def ref_target(region, host, expected_revision):
             and region["document_epoch"] == identity["document_epoch"]
             and region["instance_id"] == instances.get(region["host_id"])
             and region["capture_generation"] == generation, "local_refine_region_ref_expired_reobserve")
-    ordered = [{"host_id": m["object_id"], "instance_id": instances[m["object_id"]],
-                "vertices": m["vertices"], "faces": m["faces"]} for m in capture["meshes"]]
-    require(fingerprint(ordered) == region["ordered_geometry_sha256"], "local_refine_region_geometry_changed")
+    if ordered_hash is None:
+        ordered_hash = fingerprint([{"host_id": m["object_id"], "instance_id": instances[m["object_id"]],
+                    "vertices": m["vertices"], "faces": m["faces"]} for m in capture["meshes"]])
+    require(ordered_hash == region["ordered_geometry_sha256"], "local_refine_region_geometry_changed")
     item, = [m for m in capture["meshes"] if m["object_id"] == region["host_id"]]
     return item
 
@@ -332,9 +333,11 @@ def mutation_update(scope, obj, action):
 
 def graph_notice(scene, graph):
     saved = bpy.app.driver_namespace.get(STORE)
-    if saved and (scope := saved.get("scope")) and not scope["writing"] and graph.updates:
-        if str(scene.session_uid) == scope["frame"][0]:
-            scope["dirty"] = True
+    if saved and graph.updates:
+        pending = saved.get("reference_preparation", {})
+        for scope in (saved.get("scope"), pending.get("scope")):
+            if scope and not scope["writing"] and str(scene.session_uid) == scope["frame"][0]:
+                scope["dirty"] = True
 
 
 def state_for():
@@ -353,7 +356,7 @@ def capture_contact():
         return {"local_refine_capture_unknown": str(error)[:220]}
 
 
-def start_scope(spec, host, state):
+def start_scope(spec, host, state, *, snapshot=None):
     prior = state["scope"]
     require(prior is None or (prior["active"] is None and prior["session"] == spec["session_id"]),
             "local_refine_scope_in_use")
@@ -366,7 +369,7 @@ def start_scope(spec, host, state):
     current, _ = isolated_file(spec)
     require(file_hash(current) == spec["expected_input_sha256"], "local_refine_input_file_changed")
     proof, region = spec["registration"], spec["region_ref"]
-    captured = ref_target(region, host, spec["capture_revision"])
+    captured = ref_target(region, host, spec["capture_revision"], snapshot)
     scene = bpy.context.scene
     obj = scene.objects.get(proof["object_name"])
     require(obj is not None and obj.name == captured["name"] and obj.visible_get(),
@@ -2175,12 +2178,18 @@ def dispatch(spec, host=None):
         require(op in {"view_preview", "review"}, "local_refine_saved_review_is_read_only")
         return saved_review(spec, state, original)
     if op == "bind":
-        return start_scope(spec, host, state)
+        result = start_scope(spec, host, state)
+        state.pop("reference_preparation", None)
+        return result
     if op == "commit":
         path, receipt, returned = prior_commit(state, spec, root)
         if returned is not None:
             return returned
         return commit(state, spec, path, receipt, original)
+    if op == "preview" and "prepared_strength" in spec.get("guided_relation", {}):
+        from .local_refine_reference_trial_native import activate
+
+        activate(spec, state)
     scope, obj = bound_scope(state, spec)
     handlers = {"preview": preview, "review": review, "view_preview": view_preview, "revert": revert,
                 "plan_visible_lift": visible_trial.plan,

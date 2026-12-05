@@ -2781,6 +2781,23 @@ class LiveSpatialMCPServer:
                 observation_status='numeric_insufficient', observation_mode='active_observation')
         return _tool_result(metadata, is_error=True)
 
+    def _local_refine_content(self, editor, arguments, ordinary_guidance, guided):
+        value = self.service.local_refine(arguments, self.default_session_id)
+        guided_reference = value.pop('_guided_point_delivery', None)
+        prepared = value.pop('_prepared_delivery', None)
+        value, images = editor.image_content(value, arguments)
+        if (ordinary_guidance or guided or getattr(editor, 'regional_permission', None) is not None
+                or getattr(editor, 'center_permission', None) is not None):
+            value = editor.guided_result(value, arguments)
+        result = _tool_result(value, is_error=value.get('status') in
+                              ('rejected', 'unknown', 'failed', 'verification_failed'))
+        result['content'].extend(images)
+        if guided_reference is not None or value.get('status') in ('gallery_ready', 'regional_reference_compared'):
+            editor.finish_guided_reference_delivery(value, guided_reference)
+        if prepared is not None:
+            editor.finish_reference_preparation(value, prepared)
+        return result
+
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
         editor = getattr(self.service, 'local_refinement', None)
         guided = getattr(editor, 'guided_actions', False)
@@ -2801,18 +2818,10 @@ class LiveSpatialMCPServer:
         if name == 'human_eye_local_refine':
             if self.spatial_task_only or editor is None:
                 raise ValueError('local_refine_not_enabled')
-            value = self.service.local_refine(arguments, self.default_session_id)
-            guided_reference = value.pop('_guided_point_delivery', None)
-            value, images = editor.image_content(value, arguments)
-            if (ordinary_guidance or guided or getattr(editor, 'regional_permission', None) is not None
-                    or getattr(editor, 'center_permission', None) is not None):
-                value = editor.guided_result(value, arguments)
-            result = _tool_result(value, is_error=value.get('status') in
-                                  ('rejected', 'unknown', 'failed', 'verification_failed'))
-            result['content'].extend(images)
-            if guided_reference is not None or value.get('status') in ('gallery_ready', 'regional_reference_compared'):
-                editor.finish_guided_reference_delivery(value, guided_reference)
-            return result
+            if type(arguments) is dict and arguments.get('op') == 'prepare_reference_trial':
+                with self.service.host.transaction():
+                    return self._local_refine_content(editor, arguments, ordinary_guidance, guided)
+            return self._local_refine_content(editor, arguments, ordinary_guidance, guided)
         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
         if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
             raise ValueError('Tool not exposed by this server mode: ' + name)
