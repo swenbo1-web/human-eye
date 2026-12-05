@@ -1487,8 +1487,6 @@ class LocalRefinement:
     def image_content(self, value, args):
         if args.get("op") == "reinspect_reference_point":
             block = value.pop("_point_reinspection_image", None)
-            if value.get("current_address") is not None:
-                self._guidance_images_issued.add(value["current_address"]["image_ref"])
             return value, [block] if block else []
         if value.get("status") == "gallery_ready" and self.guided_reference_catalogue is not None:
             from .local_refine_guided_reference import gallery_images

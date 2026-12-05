@@ -331,7 +331,9 @@ def run(editor, args, default_session):
             if proof["exact_original_visible_in_child"]:
                 result.update(status="point_reinspected", current_address=address,
                               current_correspondence="same_native_triangle_vertices_material_and_world_point",
-                              next_step="Choose any historical reference separately, using this exact current_address if still selected.")
+                              next_step="If still selected, use this exact current_address for comparison. "
+                                        "Use the ordinary gallery to obtain the exact originals if required, "
+                                        "and choose any historical reference separately.")
             else:
                 result["reason"] = "exact_original_point_not_proven_visible_in_new_oblique"
             return result
