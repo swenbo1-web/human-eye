@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "先独立看图选点，再在当前许可内比较参照，插件能否清楚交付可试的一笔及相应保护？",
+    "next_research_question": "模型指出目标区和借形区后，插件能否分别以可靠历史检查两区的实际变化，帮助模型识别哪一侧适合作参照？",
     "plan_revision": "81ba55fd316cd5dba6b95302a1064d17bb2d6cd3",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
@@ -38,21 +38,23 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-BOUND-REFERENCE-TO-PREVIEW-078",
-    "continue_current_cycle": true,
+    "continue_current_cycle": false,
     "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
     "next_experiment_dispatch_allowed": false,
     "callback_action": "Independently check blind nominations, real source/preview transitions and editable or reverted outcomes, then verify receipts and storage cleanup.",
     "research_paused": false,
-    "phase": "078_dispatched",
+    "phase": "reviewed_and_cleaned_078",
     "scope": "078",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_model_guided_reference_077"
+    "prior_closeout_key": "prior_plugin_model_guided_reference_077",
+    "closed_cycle_commit": "cd5bc98c03539c8b1096ae27766f1e42e4162840",
+    "receipt": "verification/m6_bound_reference_to_preview_078_review/RESULT.json"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-BOUND-REFERENCE-TO-PREVIEW-078",
-    "status": "dispatched_awaiting_implementation_callback",
+    "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_BOUND_REFERENCE_TO_PREVIEW_078_TASK.md",
     "contract_blob": "0a17e01d6fc4016192a3a6f9243acb02d9a03fea",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -63,7 +65,7 @@
     "candidate_deployed": false,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "cleanup_required": true,
     "contract_commit": "81ba55fd316cd5dba6b95302a1064d17bb2d6cd3",
     "dispatch_receipt": {
@@ -71,7 +73,13 @@
       "host_id": "local",
       "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
       "is_error": false
-    }
+    },
+    "implementation_commit": "cd5bc98c03539c8b1096ae27766f1e42e4162840",
+    "candidate_product_commit": "10a046773ac3e5414716c32b91ba5c72c0e01c0a",
+    "review": "verification/m6_bound_reference_to_preview_078_review/README.md",
+    "independent_result": "verification/m6_bound_reference_to_preview_078_review/RESULT.json",
+    "cleanup_completed": true,
+    "decision": "retain_isolated_reference_comparison_and_reversible_preview_Artec_natural_repair_unmeasured"
   },
   "prior_plugin_model_guided_reference_077": {
     "id": "M6-PLUGIN-MODEL-GUIDED-REFERENCE-077",
@@ -2581,7 +2589,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "075 已完成独立复核，076 同侧历史曲面迁移已由原实施对话接收。",
+  "last_observed_status": "078 实施已回报，规划侧完成原生、普通收发与清理复核。两份工程稿可开，Artec 两次自然追问在服务前中断，风持据证保留现稿。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -3337,8 +3345,8 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-SAME-SIDE-SURFACE-TRANSFER-076",
-    "contract_commit": "6c1e8fc9df9e7fa014f7ed76d2a20fd4db6ade8c",
+    "cycle_id": "M6-PLUGIN-BOUND-REFERENCE-TO-PREVIEW-078",
+    "contract_commit": "81ba55fd316cd5dba6b95302a1064d17bb2d6cd3",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
