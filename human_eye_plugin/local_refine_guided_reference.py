@@ -13,6 +13,16 @@ PROTECTION = ("lower_lid", "contralateral_eye", "other_skin")
 BOX_EDGES = ("x1", "y1", "x2", "y2")
 BOX_MIN_SPAN = 8
 BOX_MAX_SPAN = 511
+VIEW_ROLES = ("front", "oblique", "left_near", "right_near")
+SOURCE_VERSIONS = ("current", "historical")
+IMAGE_LIMIT = 5 * 1024**2
+PACKET_IMAGE_LIMIT = 12 * 1024**2
+
+
+class GuidedImageChoice(ValueError):
+    def __init__(self, role, choices):
+        self.role = role
+        self.choices = choices
 
 
 def is_regional(args):
@@ -55,10 +65,13 @@ def describe(tool, selection):
         "In Code Mode send the original PNG blocks with image(block).")
     if selection:
         op["enum"].append(COMPARE)
-        position = {"type":"object","additionalProperties":False,"required":["image_ref"],
-                    "oneOf":[{"required":["pixel"]},{"required":["box"]}],"properties":{
+        position = {"type":"object","additionalProperties":False,
+                    "allOf":[{"oneOf":[{"required":["image_ref"]},{"required":["source"]}]},
+                             {"oneOf":[{"required":["pixel"]},{"required":["box"]}]}],"properties":{
             "image_ref":{"type":"string"},"pixel":{"type":"array","minItems":2,"maxItems":2,
                                                   "items":{"type":"number"}},
+            "source":{"enum":list(SOURCE_VERSIONS)},
+            "view":{"enum":list(VIEW_ROLES),"description":"View of source when using a version instead of image_ref."},
             "box":{"type":"object","additionalProperties":False,"required":list(BOX_EDGES),
                    "properties":{edge:{"type":"integer","minimum":0,"maximum":1439} for edge in BOX_EDGES},
                    "description":"Original image pixels, x1,y1 to x2,y2 inclusive; width and height 9 to 512 pixels."}}}
@@ -66,20 +79,23 @@ def describe(tool, selection):
             preserve={"type":"array","items":{"enum":list(PROTECTION)},"minItems":3,"maxItems":3,"uniqueItems":True})
         schema["properties"].setdefault("protect",{"type":"array","items":{"type":"string"}})
         schema["properties"].setdefault("measurement_detail",{"enum":["summary","points"]})
+        schema["properties"]["include_originals"] = {"type":"boolean","description":
+            "For a box comparison, omit to attach missing originals, true to resend them, false for text only."}
         if "preview" in op["enum"]:
             schema["properties"]["relation_ref"] = {"type":"string","description":
                 "On diagnose_coarse_eye, assess_eye_damage or preview, use the exact current token from compare_reference."}
-        tool["description"] += (" Use compare_reference with a target and a reference, each with its own received "
-            "image_ref and either pixel [x,y] or box {x1,y1,x2,y2}. Choose horizontal_relief or cheekward_slope. "
-            "When either selection is a box, read both regions independently, including same-location draft change "
-            "where material correspondence is verified. Boxes include their endpoints and only read evidence. "
-            "For a specific choice, explicitly send a point-to-point comparison with a current target pixel. "
-            "On compare_reference, "
-            "use preserve (or the legacy protect) with exactly lower_lid, contralateral_eye and other_skin. "
-            "Set measurement_detail=points for numeric sample details. You may compare after an observation or bind. "
-            "Follow the returned next_actions for the selected reference. An assessment never moves points. "
-            "If trial_readiness says can_start_reversible_preview, explicitly send its preview request to try; "
-            "review the actual draft before deciding.")
+        tool["description"] = (
+            "For two original image regions, start with one compare_reference. Give target and reference each a "
+            "box {x1,y1,x2,y2} and either source/current or historical with view/front or oblique, or an exact "
+            "image_ref. For example a position uses keys source, view and box. Choose feature horizontal_relief "
+            "or cheekward_slope. One call delivers the concise observations, unknowns, and missing original PNGs; "
+            "listing or fetching them first is optional. Send the returned images to the model with image(block), "
+            "and use measurement_detail=points only if you need individual samples. Comparisons read without moving "
+            "points. If you explicitly choose a material point, follow its point comparison and returned actions; "
+            "after binding use the fresh returned comparison before assessment and any authorized preview. Review "
+            "the actual draft photos before deciding. Point pairs use exact image_refs, pixel [x,y], and preserve "
+            "(or protect) lower_lid, contralateral_eye and other_skin. "
+        ) + tool["description"]
     return tool
 
 
@@ -95,23 +111,23 @@ def request(args, session, default, selection):
         return args, refs
     compare_fields = {"op","target","reference","feature"}
     if (not selection or not compare_fields <= args.keys()
-            or set(args)-base-compare_fields-{"preserve","protect","measurement_detail"}
+            or set(args)-base-compare_fields-{"preserve","protect","measurement_detail","include_originals"}
             or args["feature"] not in FEATURES):
         raise ValueError("guided_reference_comparison_arguments_invalid")
     if args.get("measurement_detail","summary") not in ("summary","points"):
         raise ValueError("guided_reference_measurement_detail_use_summary_or_points")
-    guards = [args[k] for k in ("preserve","protect") if k in args]
-    if len(guards)==2 and all(type(row) is list and all(type(x) is str for x in row) for row in guards):
-        if sorted(guards[0])!=sorted(guards[1]):
-            raise ValueError("guided_reference_protection_conflict_use_one_complete_preserve_or_protect")
-    if not guards or any(type(row) is not list or any(type(x) is not str for x in row)
-                         or sorted(row)!=sorted(PROTECTION) for row in guards):
-        raise ValueError("guided_reference_preserve_requires_lower_lid_contralateral_eye_and_other_skin")
     for key in ("target","reference"):
         point = args[key]
-        if (type(point) is not dict or set(point) not in ({"image_ref","pixel"},{"image_ref","box"})
-                or type(point["image_ref"]) is not str or len(point["image_ref"])>96):
+        if type(point) is not dict or ("pixel" in point)==("box" in point):
             raise ValueError("guided_reference_pixel_arguments_invalid")
+        coordinates = "box" if "box" in point else "pixel"
+        identity = set(point)-{coordinates}
+        if identity=={"image_ref"}:
+            if type(point["image_ref"]) is not str or len(point["image_ref"])>96:
+                raise ValueError("guided_reference_pixel_arguments_invalid")
+        elif (identity not in ({"source"},{"source","view"}) or point["source"] not in SOURCE_VERSIONS
+              or "view" in point and point["view"] not in VIEW_ROLES):
+            raise ValueError("guided_reference_use_image_ref_or_registered_source_and_view")
         if "box" in point:
             box = point["box"]
             if (type(box) is not dict or set(box)!=set(BOX_EDGES)
@@ -123,8 +139,20 @@ def request(args, session, default, selection):
             if not all(BOX_MIN_SPAN<=span<=BOX_MAX_SPAN for span in (width,height)):
                 raise ValueError("guided_reference_box_requires_9_to_512_inclusive_pixels_per_side")
         elif (type(point["pixel"]) is not list or len(point["pixel"])!=2
-              or any(type(x) not in (float,int) or not isfinite(x) or not 0<=x<1440 for x in point["pixel"])):
+              or any(type(x) not in (float,int) or not 0<=x<1440 or not isfinite(x) for x in point["pixel"])):
             raise ValueError("guided_reference_pixel_arguments_invalid")
+    regional = is_regional(args)
+    if "include_originals" in args and (not regional or type(args["include_originals"]) is not bool):
+        raise ValueError("guided_reference_include_originals_requires_box_comparison_and_boolean")
+    if not regional and any("image_ref" not in args[key] for key in ("target","reference")):
+        raise ValueError("guided_reference_point_pair_requires_exact_image_refs")
+    guards = [args[k] for k in ("preserve","protect") if k in args]
+    if len(guards)==2 and all(type(row) is list and all(type(x) is str for x in row) for row in guards):
+        if sorted(guards[0])!=sorted(guards[1]):
+            raise ValueError("guided_reference_protection_conflict_use_one_complete_preserve_or_protect")
+    if ((not guards and not regional) or any(type(row) is not list or any(type(x) is not str for x in row)
+                                             or sorted(row)!=sorted(PROTECTION) for row in guards)):
+        raise ValueError("guided_reference_preserve_requires_lower_lid_contralateral_eye_and_other_skin")
     return {**{k:v for k,v in args.items() if k!="protect"},"preserve":list(PROTECTION)}, []
 
 
@@ -149,12 +177,67 @@ def gallery_images(value, refs, sources):
         raise ValueError("guided_reference_unknown_or_expired_image")
     blocks, selected, total = [], [], 0
     for ref in refs:
-        data = checked_bytes(pins[ref], 5*1024**2)
+        data = checked_bytes(pins[ref], IMAGE_LIMIT)
         total += len(data)
-        if total > 12*1024**2:
+        if total > PACKET_IMAGE_LIMIT:
             raise ValueError("guided_reference_gallery_image_budget")
         selected.append({**rows[ref], "content_index":len(blocks)+1})
         blocks.append({"type":"image","mimeType":"image/png","data":b64encode(data).decode("ascii")})
     return {**value,"images":selected if refs else list(rows.values()),
             "coordinate_system":{"origin":"upper_left","x":"right","y":"down","units":"original_image_pixels"},
             "image_bytes":total}, blocks
+
+
+def resolve_regions(args, sources):
+    rows = catalogue(sources)
+    resolved = {}
+    for role in ("target","reference"):
+        position = args[role]
+        if "image_ref" in position:
+            ref = position["image_ref"]
+            if ref not in rows:
+                raise ValueError("guided_reference_unknown_or_expired_image")
+            resolved[role] = position
+            continue
+        aliases = [row for row in rows.values() if row["source"]==position["source"] and row["crop"] is None]
+        matches = [row for row in aliases if position.get("view",row["role"])==row["role"]]
+        if len(matches)!=1:
+            raise GuidedImageChoice(role,[{key:row[key] for key in ("source","role","image_ref")} for row in aliases])
+        resolved[role] = {k:v for k,v in position.items() if k in ("box","pixel")}
+        resolved[role]["image_ref"] = matches[0]["image_ref"]
+    selected = [position["image_ref"] for position in resolved.values()]
+    related = []
+    for ref in selected:
+        image = rows[ref]
+        opposite = "historical" if image["source"]=="current" else "current"
+        mate = sources[opposite]["views"].get(image["role"])
+        if mate is not None:
+            related.append(mate["image_ref"])
+    return {**args,**resolved}, list(dict.fromkeys(selected+related))
+
+
+def regional_originals(value, refs, sources, issued, include):
+    rows = catalogue(sources)
+    pins = {view["image_ref"]:view["file"] for src in sources.values() for view in src["views"].values()}
+    records, blocks, indexes = [], [], {}
+    total = 0
+    for ref in refs:
+        row = rows[ref]
+        data = checked_bytes(pins[ref],IMAGE_LIMIT)
+        png_size = [int.from_bytes(data[i:i+4],"big") for i in (16,20)]
+        if (not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or png_size!=row["size"]
+                or row["crop"] is not None):
+            raise ValueError("guided_reference_original_png_shape_mismatch")
+        digest = row["sha256"]
+        idx = None
+        if include is True or include is None and ref not in issued:
+            if digest not in indexes:
+                total += len(data)
+                if total>PACKET_IMAGE_LIMIT:
+                    raise ValueError("guided_reference_gallery_image_budget")
+                blocks.append({"type":"image","mimeType":"image/png","data":b64encode(data).decode("ascii")})
+                indexes[digest] = len(blocks)
+            idx = indexes[digest]
+        records.append({k:row[k] for k in ("image_ref","source","role","size","sha256","original_link","source_file_sha256")}
+                       | {"content_index":idx})
+    return {**value,"originals":records,"image_bytes":total}, blocks

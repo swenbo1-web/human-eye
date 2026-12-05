@@ -98,14 +98,12 @@ def _witness(alias, ref, row):
                if field in row}}
 
 
-def _section(alias, role, witnesses, sources, read, feature, scale, detail):
+def _section(alias, role, witnesses, sources, read, feature, scale):
     if not witnesses:
         return {"status":"unknown","reason":"no_two_view_selected_surface"}
     anchor = witnesses[0]
     front, angle = prepared._cameras(sources[alias])
     result = prepared._section(anchor["hit"],front,angle,read,feature,scale)
-    if detail!="points":
-        result.pop("samples")
     return {**result,"anchor_pixel":anchor["pixel"],"anchor_triangle":anchor["hit"][0],
             "selected_view_role":role,"scope":"one local section, not the whole selection",
             "skin_material_registered":sources[alias]["skin_material_slots"] is not None}
@@ -130,7 +128,7 @@ def _region(spec, selection, role, alias, view, read, sources, world, archive, c
     center = np.asarray([(xs[0]+xs[-1])/2,(ys[0]+ys[-1])/2])
     witnesses = _pick(rows,center)
     detail = spec.get("measurement_detail","summary")
-    section = _section(alias,role,witnesses,sources,read.section(alias),spec["feature"],factor,detail)
+    section = _section(alias,role,witnesses,sources,read.section(alias),spec["feature"],factor)
     source = sources[alias]
     result = {
         "selection":selection, "source":alias, "view_role":role, "image_size":view["full_resolution"],
@@ -162,6 +160,20 @@ def _region(spec, selection, role, alias, view, read, sources, world, archive, c
         result["paired_points"] = [[i,row["signed_outward_mm"],row["distance_mm"]]
                                    for i,row in enumerate(rows) if "distance_mm" in row]
     return result, witnesses
+
+
+def _brief_region(result):
+    section = {k:v for k,v in result["section"].items() if k not in ("samples","scope","selected_view_role")}
+    samples = result["section"].get("samples")
+    if samples is not None:
+        section["trace_mm"] = [[p["offset_mm"],None if p["outward_mm"] is None else round(p["outward_mm"],6)]
+                               for p in samples]
+        missing = Counter(p["reason"] for p in samples if p["reason"])
+        if missing:
+            section["missing_station_reasons"] = dict(missing)
+    history = {k:v for k,v in result["same_location_history"].items() if k not in ("scope","axis")}
+    return {k:result[k] for k in ("selection","source","view_role","pose_frame","geometry_sha256","coverage")} | {
+        "same_location_history":history,"section":section}
 
 
 class ReadSurfaces:
@@ -224,6 +236,7 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
     front, _ = prepared._cameras(sources["current"])
     world = mesh.world
     read = ReadSurfaces(spec,sources,obj,mesh,materials,world,archive,scene,graph,factor)
+    detailed = spec.get("measurement_detail","summary")=="points"
     results, actions = {}, {}
     for key, selection in selections.items():
         alias, role, view = catalogue[selection["image_ref"]]
@@ -231,19 +244,30 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
                                           correspondence,repeat,front,factor)
         follow = _point_action(spec,selection,alias,witnesses)
         if follow is not None:
-            actions["inspect_changed_"+key+"_material_point"] = follow
+            actions["inspect_changed_"+key+"_material_point"] = follow if detailed else {
+                "compare_these_points_if_selected":follow["compare_these_points_if_selected"]}
     a,b = [results[role]["section"] for role in selections]
     comparable = a["status"]==b["status"]=="measured"
     native.guard_deadline(spec)
-    return {
+    result = {
         "status":"regional_reference_compared","writes":0,"geometry_edit_authorized":False,"transfer":"unknown",
-        "decision":"areas are evidence only; explicitly choose an exact point for a new comparison",
-        **results,"feature":spec["feature"],"preserve":spec["preserve"],"sample_codes":VOICES,
+        **(results if detailed else {key:_brief_region(row) for key,row in results.items()}),
+        "feature":spec["feature"],
+        "repair_direction":{"status":"unknown","reason":
+            "No proven cross-version tissue correspondence. Separate curves cannot establish a restoration direction."
+            if correspondence else "Regional samples describe observed change; an explicit point comparison and bound assessment are needed for any trial."},
+        "sample_scope":"Paired samples only. Signed movement is current minus historical along the frontal outward axis.",
+        "section_scope":"Local section at the indicated anchor. Trace pairs are [offset, outward height relative to anchor] in mm.",
         "feature_comparison":{"status":"local_sections_only" if comparable else "unknown",
             "target_minus_reference":a["value"]-b["value"] if comparable else None,
-            "unit":a["unit"] if comparable else None,
-            "scope":"individual measured chord sections; tissue equivalence, shading and desired shape are separate"},
+            "unit":a["unit"] if comparable else None},
         "next_actions":actions,
         "regional_work":{"wall_ns":perf_counter_ns()-began,"historical_tree_builds":1,
                          "geometry_solver_calls":0,"preview_attempts_used":0},
     }
+    if detailed:
+        result.update(decision="areas are evidence only; explicitly choose an exact point for a new comparison",
+                      preserve=spec["preserve"],sample_codes=VOICES)
+        result["feature_comparison"]["scope"] = (
+            "individual measured chord sections; tissue equivalence, shading and desired shape are separate")
+    return result

@@ -137,6 +137,8 @@ def require_bound_relation(spec, scope, live):
     relation = spec.get("guided_relation")
     if relation is None:
         return
+    native.require(relation["bound_scope_ref"]==scope["ref"] and scope["session"]==spec["session_id"],
+                   "guided_reference_repeat_selected_point_comparison_after_binding")
     native.require(relation["scene_binding"]==binding(bpy.context.scene)
                    and relation["current_mesh_geometry"]==live.geometry(),
                    "guided_reference_relation_current_scene_changed_recompare")
@@ -150,10 +152,19 @@ def action(spec, op, **arguments):
     return {"tool":"human_eye_local_refine","arguments":{"op":op,"session_id":spec["session_id"],**arguments}}
 
 
-def _route(spec, relationship):
+def _session_scope(spec):
     scope = bpy.app.driver_namespace.get(native.STORE,{}).get("scope")
-    if scope is not None and scope["session"]!=spec["session_id"]:
-        scope = None
+    return scope if scope is not None and scope["session"]==spec["session_id"] else None
+
+
+def _matching_scope(spec, scope, triangle, world):
+    return (scope is not None and not scope["dirty"] and scope["bound_source_triangle"]==triangle
+            and np.linalg.norm(scope["anchor"]-world)*scope["metres"]*1000.<=coarse.RAY_EPSILON_MM
+            and spec["registration"].get("source_triangle")==triangle)
+
+
+def _route(spec, relationship):
+    scope = _session_scope(spec)
     active = scope["active"] if scope else None
     limits = spec.get("trial_limits")
     used = scope.get("bounded_trial_attempts",0) if scope else 0
@@ -170,9 +181,7 @@ def _route(spec, relationship):
     if remaining==0:
         return {**context,"next_stage":"trial_attempt_limit_reached"}, {"gallery":action(spec,GALLERY)}
     common = {"relation_ref":relationship["relation_ref"]}
-    if (scope is not None and not scope["dirty"] and scope["bound_source_triangle"]==relationship["target_triangle"]
-            and np.linalg.norm(scope["anchor"]-relationship["target_world"])*scope["metres"]*1000.<=coarse.RAY_EPSILON_MM
-            and spec["registration"].get("source_triangle")==relationship["target_triangle"]):
+    if scope is not None and relationship["bound_scope_ref"]==scope["ref"]:
         strengths = limits["strengths"] if limits else list(native.STRENGTH_FRACTIONS)
         name = "moderate" if "moderate" in strengths else strengths[0]
         return {**context,"next_stage":"assess_selected_reference_in_current_scope"}, {
@@ -257,12 +266,16 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
         return {**result,"reason":"selected_reference_native_topology_or_pose_mismatch"}
     if delta <= repeat:
         return {**result,"reason":"no_resolvable_outward_relation_within_original_direction"}
-    identity = "guided-reference:"+native.fingerprint([native.token("selection"),mesh.geometry(),outputs,feature])
+    scope = _session_scope(spec)
+    bound = scope["ref"] if _matching_scope(spec,scope,tx[0],tx[3]) else None
+    identity = "guided-reference:"+native.fingerprint(
+        [native.token("selection"),spec["session_id"],bound,mesh.geometry(),outputs,feature])
     return {**result,"transfer":"supported","reason":"same_pose_visible_sections_support_bounded_outward_trial",
             "decision":"may_check_original_trial_limits","relation_ref":identity,
+            "relation_phase":"bound_assessment" if bound is not None else "locate_only",
             "_relation":{"status":"supported","target_front_px":pixel.tolist(),"target_triangle":tx[0],
                          "target_world":tx[3].tolist(),"current_mesh_geometry":mesh.geometry(),
-                         "scene_binding":binding(scene),"relation_ref":identity,"signed_gap_mm":delta,
+                         "scene_binding":binding(scene),"relation_ref":identity,"signed_gap_mm":delta,"bound_scope_ref":bound,
                          "reference":{"image_ref":outputs[1]["image_ref"],"pixel":outputs[1]["pixel"],
                                       "source_sha256":outputs[1]["source_sha256"],"triangle":outputs[1]["triangle"],
                                       "feature":feature}}}
@@ -281,6 +294,8 @@ def dispatch(spec, host=None):
 
         result = regional_comparison(spec,sources,*current)
         context, actions = _route(spec,None)
+        if spec.get("measurement_detail","summary")!="points":
+            return {**result,"next_actions":{k:v for k,v in actions.items() if k!="gallery"}|result["next_actions"]}
         return {**result,"selection_context":context,"next_actions":{**actions,**result["next_actions"]}}
     result = _comparison(spec,sources,*current)
     context, actions = _route(spec,result.get("_relation"))

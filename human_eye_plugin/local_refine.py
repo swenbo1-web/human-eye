@@ -198,6 +198,7 @@ class LocalRefinement:
                 settings["guided_reference"],digest,workspace)
             self._guidance_images_issued = set()
             self._selected_reference = None
+            self._selected_reference_request = None
             self._located_reference = None
         if "same_side_review" in settings:
             from .local_refine_same_side_config import validate
@@ -1366,11 +1367,12 @@ class LocalRefinement:
                 selected = getattr(self,"_selected_reference",None)
                 proof = ({"relation_ref":self._located_reference} if selected is not None
                          and selected["relation_ref"]==self._located_reference else {})
-                actions.update({f"assess_{strength}": self._action("assess_eye_damage", scope_ref=scope,
-                                strength=strength,**proof) for strength in strengths if strength in permitted})
                 if proof:
-                    actions.update({f"preview_{strength}": self._action("preview",scope_ref=scope,edit=intent,
-                                    strength=strength,**proof) for strength in strengths if strength in permitted})
+                    actions = {"recompare_selected_points":
+                               {"tool":"human_eye_local_refine","arguments":self._selected_reference_request}}
+                else:
+                    actions.update({f"assess_{strength}": self._action("assess_eye_damage", scope_ref=scope,
+                                    strength=strength) for strength in strengths if strength in permitted})
             if intent == _EYE_SURFACE_INTENT and getattr(self, "eye_transition_enabled", False):
                 actions.update({f"assess_{strength}": self._action("assess_eye_transition", scope_ref=scope,
                                 strength=strength) for strength in strengths if strength in permitted})
@@ -1475,9 +1477,13 @@ class LocalRefinement:
             from .local_refine_guided_reference import gallery_images
 
             refs = args.get("image_refs",[])
-            output, blocks = gallery_images(value,refs,self.guided_reference_catalogue)
-            self._guidance_images_issued.update(refs)
-            return output, blocks
+            return gallery_images(value,refs,self.guided_reference_catalogue)
+        if value.get("status") == "regional_reference_compared" and self.guided_reference_catalogue is not None:
+            from .local_refine_guided_reference import regional_originals
+
+            refs = value.pop("_guided_original_refs")
+            return regional_originals(value,refs,self.guided_reference_catalogue,self._guidance_images_issued,
+                                      args.get("include_originals"))
         if getattr(self, "coarse_eye", False) or "_coarse_eye_images" in value:
             from .local_refine_coarse_eye_config import response_images
 
@@ -1940,6 +1946,7 @@ class LocalRefinement:
                 value = service.host.local_refine(spec)
                 if self.guided_reference_catalogue is not None and value.get("status") in {"previewed","reverted","saved"}:
                     self._selected_reference = self._located_reference = None
+                    self._selected_reference_request = None
                 return value
         except Exception:
             if self.ordinary_guidance:
@@ -1988,11 +1995,18 @@ class LocalRefinement:
         return current
 
     def _execute_guided_reference(self,args,default_session):
-        from .local_refine_guided_reference import COMPARE, is_regional, request
+        from .local_refine_guided_reference import COMPARE, GuidedImageChoice, is_regional, request, resolve_regions
 
         args, _ = request(args,self.session_id,default_session,self.spec["guided_reference"]["allow_selection"])
         compare = args["op"]==COMPARE
-        if compare:
+        regional = compare and is_regional(args)
+        if regional:
+            try:
+                args, originals = resolve_regions(args,self.guided_reference_catalogue)
+            except GuidedImageChoice as exc:
+                return {"status":"unknown","reason":"choose_registered_source_view","role":exc.role,
+                        "image_choices":exc.choices,"writes":0,"geometry_edit_authorized":False}
+        elif compare:
             if not {args[key]["image_ref"] for key in ("target","reference")} <= self._guidance_images_issued:
                 raise ValueError("guided_reference_read_exact_original_images_first")
         service = self.service
@@ -2002,9 +2016,24 @@ class LocalRefinement:
             service._check_request_budget("before_guided_reference_read")
             result = service.host.local_refine({**args,**self.spec,"deadline_ns":self._deadline()})
         relation = result.pop("_relation",None)
-        if compare and not is_regional(args):
-            self._selected_reference = relation
+        if regional:
+            result["_guided_original_refs"] = originals
+        elif compare:
+            result["_guided_point_delivery"] = (relation,args)
         return result
+
+    def finish_guided_reference_delivery(self,value,pending):
+        status = value.get("status")
+        if status in ("gallery_ready","regional_reference_compared"):
+            self.service._check_request_budget("before_guided_reference_image_publication")
+            records = value["images"] if status=="gallery_ready" else value["originals"]
+            self._guidance_images_issued.update(row["image_ref"] for row in records
+                                               if row.get("content_index") is not None)
+        elif pending is not None:
+            self.service._check_request_budget("before_guided_reference_point_publication")
+            relation, args = pending
+            self._selected_reference = relation
+            self._selected_reference_request = {**args,"session_id":self.session_id} if relation is not None else None
 
     def _execute_shading(self, args, default_session):
         from .local_refine_shading_config import request
