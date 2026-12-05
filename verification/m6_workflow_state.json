@@ -37,30 +37,36 @@
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
+    "continue_current_cycle": true,
     "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "核真实两问使用次数、原图入模和签名来源，复算同稿试笔与归还，验证风持的跨稿未知、清理及可用交付。按本轮实证决定下一步。",
+    "callback_action": "按原生收发、实际试笔、入模图及成品或撤回核对模型所选参照和本轮总额度，复核风持缺证、资源和清理。依据结果决定下一项。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_080",
-    "scope": "080",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "contract_frozen_081",
+    "scope": "081",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_regional_reference_check_079",
-    "closed_cycle_commit": "d631c82076beb196736aa693b99de63f49193b27",
-    "receipt": {
-      "independent_review": "verification/m6_refine_concise_reference_review_080_review/README.md",
-      "result": "verification/m6_refine_concise_reference_review_080_review/RESULT.json",
-      "verified_inventory_entries": 1411,
-      "removed_files": 757,
-      "released_logical_bytes": 455097718,
-      "actual_formal_service_roundtrips": 43,
-      "research_candidate_deployed": false
-    }
+    "prior_closeout_key": "prior_plugin_refine_concise_reference_review_080"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-PREPARE-SELECTED-REFERENCE-081",
+    "status": "contract_frozen",
+    "contract": "docs/M6_PLUGIN_REFINE_PREPARE_SELECTED_REFERENCE_081_TASK.md",
+    "contract_blob": "e0a058cca02c75772c113d93674080f0454a8280",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "d631c82076beb196736aa693b99de63f49193b27",
+    "baseline_product": "71983bc4b390789764f0b6cec6998238b7896743",
+    "preflight": "verification/m6_refine_prepare_selected_reference_081_preflight/CHECK.json",
+    "scope": "模型显式选目标、参照、力度、保护后，在普通入口一次准备；复用原生授权与新绑定，模型单独试笔、看同稿并选择保留或撤回。风持检验只读未知。",
+    "candidate_deployed": false,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false,
+    "cleanup_required": true
+  },
+  "prior_plugin_refine_concise_reference_review_080": {
     "id": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_CONCISE_REFERENCE_REVIEW_080_TASK.md",
@@ -88,7 +94,31 @@
     "independent_result": "verification/m6_refine_concise_reference_review_080_review/RESULT.json",
     "cleanup_completed": true,
     "formal_service_roundtrips": 43,
-    "decision": "retain_isolated_two_region_originals_and_grounded_wind_review; model_trials_0_of_2; validate_preparing_explicit_model_choice_with_existing_native_guards"
+    "decision": "retain_isolated_two_region_originals_and_grounded_wind_review; model_trials_0_of_2; validate_preparing_explicit_model_choice_with_existing_native_guards",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-CONCISE-REFERENCE-REVIEW-080",
+      "continue_current_cycle": false,
+      "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "核真实两问使用次数、原图入模和签名来源，复算同稿试笔与归还，验证风持的跨稿未知、清理及可用交付。按本轮实证决定下一步。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_080",
+      "scope": "080",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_regional_reference_check_079",
+      "closed_cycle_commit": "d631c82076beb196736aa693b99de63f49193b27",
+      "receipt": {
+        "independent_review": "verification/m6_refine_concise_reference_review_080_review/README.md",
+        "result": "verification/m6_refine_concise_reference_review_080_review/RESULT.json",
+        "verified_inventory_entries": 1411,
+        "removed_files": 757,
+        "released_logical_bytes": 455097718,
+        "actual_formal_service_roundtrips": 43,
+        "research_candidate_deployed": false
+      }
+    }
   },
   "prior_plugin_regional_reference_check_079": {
     "id": "M6-PLUGIN-REGIONAL-REFERENCE-CHECK-079",
@@ -2689,7 +2719,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "080 已独立封存。Artec 两臂各 12+6 次。B 选点和保护与真实工程笔逐字段相同，第 19 次评估被拦，模型无稿；风持 1/1 有据保留方向未知。已核实物和清理，下一项为显式选参照后的准备流程。",
+  "last_observed_status": "081 已冻结模型自行选参照后的试笔准备及验收。两份 080 工程副本逐请求复算通过，正式 081 待派发。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
