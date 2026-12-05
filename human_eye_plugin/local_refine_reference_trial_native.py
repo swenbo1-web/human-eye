@@ -117,6 +117,7 @@ def prepare(spec, host):
 
     started = perf_counter_ns()
     stages, evidence = {}, {}
+    cheekward = {}
     state = native.state_for()
     prior = state["scope"]
     limits = spec["trial_limits"]
@@ -149,6 +150,8 @@ def prepare(spec, host):
             archive = guided._history(sources["historical"])
             compared = guided._comparison(spec,sources,*current,scope=None,archive=archive)
             evidence = _receipts(compared)
+            if "cheekward_center" in compared:
+                cheekward["before_binding"] = compared["cheekward_center"]
             native.require(compared["transfer"]=="supported",compared.get("reason","guided_reference_selected_pair_unknown"))
             native.require(np.array_equal(live.loops,archive[5]) and np.array_equal(live.polygons,archive[3])
                            and np.array_equal(materials,archive[4])
@@ -186,6 +189,8 @@ def prepare(spec, host):
         stage = "bound_compare"
         with _phase(spec,stages,stage):
             measured = guided._comparison(bound_spec,sources,*current,scope=scope,archive=archive)
+            if "cheekward_center" in measured:
+                cheekward["after_binding"] = measured["cheekward_center"]
             relation = measured.get("_relation")
             native.require(relation is not None and relation["bound_scope_ref"]==scope["ref"]
                            and relation["relation_ref"]!=first["relation_ref"],
@@ -221,6 +226,9 @@ def prepare(spec, host):
             "_prepared_delivery":{"registration":proof,"visual":visual,"relation":relation,
                                   "point_request":{**{k:spec[k] for k in SELECTION_FIELDS if k!="strength"},"op":COMPARE}},
         }
+        if cheekward:
+            result["cheekward_center"] = cheekward
+            result["assessment"]["selected_relative_gap_limit_mm"] = summary["same_side_history"]["selected_relative_gap_limit_mm"]
         json.dumps(result,allow_nan=False)
         native.guard_deadline(spec)
         state[CACHE] = {"key":key,"scope":scope,"prior":prior,"receipt":result}
@@ -228,8 +236,11 @@ def prepare(spec, host):
     except (ValueError,RuntimeError,OSError) as error:
         actions = ({"view_current_draft":guided.action(spec,"view_preview",preview_ref=active,view_set="decision")}
                    if active is not None else {})
-        return {**base,"status":"rejected","failed_stage":stage,"reason":str(error)[:320],"selection":evidence,
-                "preparation":{"stages":stages,"native_wall_ns":perf_counter_ns()-started},"next_actions":actions}
+        response = {**base,"status":"rejected","failed_stage":stage,"reason":str(error)[:320],"selection":evidence,
+                    "preparation":{"stages":stages,"native_wall_ns":perf_counter_ns()-started},"next_actions":actions}
+        if cheekward:
+            response["cheekward_center"] = cheekward
+        return response
 
 
 def activate(spec, state):

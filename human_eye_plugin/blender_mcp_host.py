@@ -250,7 +250,7 @@ class BlenderMCPHost:
         if guided_reference:
             tail += ('local_refine_guided_reference', 'local_refine_guided_reference_native',
                      'local_refine_guided_region_native', 'local_refine_reference_trial_native',
-                     'local_refine_point_reinspection_native')
+                     'local_refine_point_reinspection_native', 'local_refine_cheekward')
         for name in (*names, *self._regional_modeling_sources, *tail):
             path = self.source.with_name(name + '.py').resolve(strict=True)
             if path.parent != self.source.parent:

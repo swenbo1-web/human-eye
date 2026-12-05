@@ -10,6 +10,7 @@ import numpy as np
 
 from . import local_refine_coarse_eye_native as coarse
 from . import local_refine_native as native
+from .local_refine_cheekward import OFFSETS_MM, SPAN_MM, center_displacement
 from .local_refine_guided_reference import GALLERY, PREPARE, checked_bytes, is_regional
 
 
@@ -109,15 +110,17 @@ def _witness(alias, ref, pixel, hit, reason):
             "world":world.tolist(),"skin_material_slot":slot}
 
 
-def _section(hit, front, angle, observe, feature, scale):
+def _section(hit, front, angle, observe, feature, scale, *, native_samples=None):
     # The end stations and all intervening sampled stations are read in both
     # registered views. No conclusions are drawn for gaps or between stations.
-    offsets = np.linspace(-3.5,3.5,15) if feature=="horizontal_relief" else np.linspace(0.,3.5,8)
+    offsets = np.linspace(-3.5,3.5,15) if feature=="horizontal_relief" else OFFSETS_MM
     tangent = front.right if feature=="horizontal_relief" else -front.up
     points = []
     for offset in offsets:
         pixel = front.pixels(hit[3] + tangent*(offset/scale))
         sample, reason = observe(front,angle,pixel)
+        if native_samples is not None:
+            native_samples.append(sample)
         points.append({"offset_mm":float(offset),"source_triangle":None if sample is None else sample[0],
                        "reason":reason,"outward_mm":None if sample is None else float((sample[3]-hit[3])@front.back*scale)})
     result = {"feature":feature,"axis":"screen_right" if feature=="horizontal_relief" else "toward_cheek",
@@ -128,8 +131,70 @@ def _section(hit, front, angle, observe, feature, scale):
     if feature=="horizontal_relief":
         return {**result,"status":"measured","value":.5*(a+b)-points[len(points)//2]["outward_mm"],
                 "definition":"outward height of endpoint chord minus center","unit":"mm"}
-    return {**result,"status":"measured","value":(b-a)/3.5,
+    return {**result,"status":"measured","value":(b-a)/SPAN_MM,
             "definition":"signed outward change per mm from center toward cheek","unit":"mm/mm"}
+
+
+def _matched_cheekward_station(current, old, world, mesh, archive, factor, repeat, outward, offset):
+    if current is None or old is None:
+        return {"offset_mm": offset, "status": "unknown", "reason": "registered_skin_missing_in_one_or_both_views"}
+    row = current[0]
+    if current[:2] != old[:2] or current[4] != old[4]:
+        return {"offset_mm": offset, "status": "unknown", "reason": "different_native_triangle_polygon_or_material_slot"}
+    corners = mesh.faces[row]
+    current_bary, old_bary = np.asarray(current[2]), np.asarray(old[2])
+    old_native_world = archive[2][corners]
+    current_native_world = world[corners]
+    material_error = max(np.linalg.norm(current_bary @ old_native_world - old[3]),
+                         np.linalg.norm(old_bary @ current_native_world - current[3])) * factor
+    if material_error > repeat:
+        return {"offset_mm": offset, "status": "unknown", "reason": "same_native_material_point_outside_repeatability",
+                "material_reprojection_error_mm": float(material_error)}
+    return {"offset_mm": offset, "status": "paired", "triangle": row, "polygon": current[1],
+            "ordered_vertices": corners.tolist(), "material_slot": current[4],
+            "current_barycentric": list(current[2]), "historical_barycentric": list(old[2]),
+            "current_world": current[3].tolist(), "historical_world": old[3].tolist(),
+            "historical_minus_current_outward_mm": float((old[3]-current[3]) @ outward * factor),
+            "material_reprojection_error_mm": float(material_error)}
+
+
+def _cheekward_center(sources, config, mesh, materials, archive, front,
+                      hits, sections, samples, factor, repeat, detailed):
+    old = sources["historical"]
+    current = sources["current"]
+    authority = config.get("same_side_history")
+    unknown = {"status": "unknown", "supports_outward_center_trial_assessment": False}
+    if (not authority or authority["historical_blend_sha256"] != old["source"]["sha256"]
+            or old["object_name"] != current["object_name"] or old["frame"] != current["frame"]
+            or old["units_m"] != current["units_m"] or old["skin_material_slots"] is None):
+        return {**unknown, "reason": "cheekward_same_source_pose_and_outward_axis_unverified"}
+    old_front = coarse.Camera(old["views"]["front"])
+    if not all(np.allclose(getattr(front, key), getattr(old_front, key), atol=1e-5, rtol=0)
+               for key in ("back", "up", "right")):
+        return {**unknown, "reason": "cheekward_same_source_pose_and_outward_axis_unverified"}
+    if not (np.array_equal(mesh.faces, archive[1]) and np.array_equal(mesh.loops, archive[5])
+            and np.array_equal(mesh.polygons, archive[3]) and np.array_equal(materials, archive[4])):
+        return {**unknown, "reason": "cheekward_native_face_corner_and_material_correspondence_unverified"}
+    world = mesh.world
+    # Use the caller's original material point for station zero. The other
+    # stations are taken in both registered views of each live/archived surface.
+    pairs = [_matched_cheekward_station(hits[0], hits[1], world, mesh, archive, factor, repeat, front.back, 0.)]
+    for offset, now, before in zip(OFFSETS_MM[1:], samples[0][1:], samples[1][1:], strict=True):
+        pairs.append(_matched_cheekward_station(now, before, world, mesh, archive, factor, repeat, front.back, offset))
+    center, far = pairs[0], pairs[-1]
+    coverage = {"center": center, "far": far, "paired_stations": sum(row["status"] == "paired" for row in pairs),
+                "stations": len(OFFSETS_MM)}
+    if detailed:
+        coverage["station_pairs"] = pairs
+    if center["status"] != "paired" or far["status"] != "paired":
+        return {**unknown, **coverage, "reason": "cheekward_center_or_far_material_point_unproven"}
+    if any(section["value"] is None for section in sections):
+        return {**unknown, **coverage, "reason": "cheekward_one_or_both_registered_sections_incomplete"}
+    evidence = center_displacement(center["historical_minus_current_outward_mm"],
+                                   far["historical_minus_current_outward_mm"],
+                                   sections[0]["value"], sections[1]["value"], repeat,
+                                   [row.get("historical_minus_current_outward_mm") for row in pairs])
+    return {**evidence, **coverage}
 
 
 def binding(scene):
@@ -211,7 +276,7 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
     def read_current(camera, second, pixel):
         return _current(scene,graph,obj,mesh,materials,obs["skin_material_slots"],camera,second,pixel,eps)
 
-    outputs, hits = [], []
+    outputs, hits, samples = [], [], []
     for p,(alias,view) in zip(proposals,(target,donor),strict=True):
         native.guard_deadline(spec)
         checked_bytes(view["file"],5*1024**2)
@@ -229,8 +294,10 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
             observe = read_current
         hit, reason = observe(camera,second,p["pixel"])
         witness = _witness(alias,p["image_ref"],p["pixel"],hit,reason)
+        sampled = []
         if hit is not None:
-            witness.update(section=_section(hit,sf,so,observe,feature,factor),
+            witness.update(section=_section(hit,sf,so,observe,feature,factor,
+                                           native_samples=sampled if feature=="cheekward_slope" else None),
                            pose_frame=sources[alias]["frame"],source_sha256=sources[alias]["source"]["sha256"])
             if spec.get("measurement_detail","summary")!="points":
                 witness["section"].pop("samples")
@@ -238,20 +305,29 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
                                    if row["image_ref"]==p["image_ref"])
         outputs.append(witness)
         hits.append(hit)
+        samples.append(sampled)
     result = {"status":"reference_compared","transfer":"unknown","writes":0,"target":outputs[0],
               "reference":outputs[1],"preserve":spec["preserve"],"feature":feature,
               "geometry_edit_authorized":False,"decision":"retain_current_shape"}
     if not all(h is not None for h in hits):
         return {**result,"reason":"selected_surface_not_proven_in_both_views"}
+    repeat = config.get("same_side_history",{}).get("repeat_mm", .021)
+    cheekward = feature == "cheekward_slope" and donor[0] == "historical"
+    if cheekward:
+        center = _cheekward_center(sources, config, mesh, materials, archive, front,
+                                   hits, [row["section"] for row in outputs], samples, factor, repeat,
+                                   spec.get("measurement_detail", "summary") == "points")
+        result["cheekward_center"] = center
     if any(row["section"]["value"] is None for row in outputs):
         return {**result,"reason":"chosen_section_incompletely_visible"}
     tx, dx = hits
     source_delta = np.linalg.norm(((tx[3]-dx[3]) @ np.column_stack((front.right,front.up)))*factor)
     a,b = [row["section"]["value"] for row in outputs]
-    delta = a-b if feature=="horizontal_relief" else (b-a)*3.5
-    result.update(relative_target_minus_reference=a-b, proposed_outward_gap_mm=delta,
+    delta = (center.get("outward_center_gap_for_assessment_mm") if cheekward else
+             a-b if feature=="horizontal_relief" else (a-b)*SPAN_MM)
+    result.update(relative_target_minus_reference=a-b,
+                  proposed_outward_gap_mm=None if feature=="cheekward_slope" and donor[0]=="current" else delta,
                   tangent_separation_mm=float(source_delta))
-    repeat = config.get("same_side_history",{}).get("repeat_mm", .021)
     if donor[0]=="current":
         if tx[0]==dx[0] and source_delta <= repeat and abs(delta)<=repeat:
             return {**result,"transfer":"unchanged","reason":"same_current_material_point_no_resolvable_difference"}
@@ -268,6 +344,8 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
     if (not np.array_equal(archive[1],mesh.faces) or source_delta>1.25
             or sources["historical"]["frame"]!=sources["current"]["frame"]):
         return {**result,"reason":"selected_reference_native_topology_or_pose_mismatch"}
+    if cheekward and delta is None:
+        return {**result,"reason":center["reason"]}
     if delta <= repeat:
         return {**result,"reason":"no_resolvable_outward_relation_within_original_direction"}
     if scope is _CURRENT_SCOPE:
