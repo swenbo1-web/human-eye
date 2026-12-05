@@ -197,6 +197,8 @@ class LocalRefinement:
             self.guided_reference_catalogue, self.spec["guided_reference"] = configuration(
                 settings["guided_reference"],digest,workspace)
             self._guidance_images_issued = set()
+            self._selected_reference = None
+            self._located_reference = None
         if "same_side_review" in settings:
             from .local_refine_same_side_config import validate
 
@@ -1361,8 +1363,14 @@ class LocalRefinement:
                 actions.update({f"plan_visible_lift_{strength}": self._action("plan_visible_lift",
                                 scope_ref=scope, strength=strength) for strength in strengths if strength in permitted})
             if intent == _EYE_SURFACE_INTENT and getattr(self, "eye_damage_discrimination", False):
+                selected = getattr(self,"_selected_reference",None)
+                proof = ({"relation_ref":self._located_reference} if selected is not None
+                         and selected["relation_ref"]==self._located_reference else {})
                 actions.update({f"assess_{strength}": self._action("assess_eye_damage", scope_ref=scope,
-                                strength=strength) for strength in strengths if strength in permitted})
+                                strength=strength,**proof) for strength in strengths if strength in permitted})
+                if proof:
+                    actions.update({f"preview_{strength}": self._action("preview",scope_ref=scope,edit=intent,
+                                    strength=strength,**proof) for strength in strengths if strength in permitted})
             if intent == _EYE_SURFACE_INTENT and getattr(self, "eye_transition_enabled", False):
                 actions.update({f"assess_{strength}": self._action("assess_eye_transition", scope_ref=scope,
                                 strength=strength) for strength in strengths if strength in permitted})
@@ -1628,6 +1636,8 @@ class LocalRefinement:
                 raise ValueError("local_refine_current_sparse_review_requires_only_points_selector")
             return {**args, **self.spec}
         required, optional = _FIELDS[op], _OPTIONAL_FIELDS.get(op, set())
+        if self.guided_reference_catalogue is not None and op in {"assess_eye_damage","preview"}:
+            optional = optional | {"relation_ref"}
         if op == "review" and self.center_permission is not None:
             optional = optional | {"detection_detail"}
         if op == "review" and self.profile_enabled:
@@ -1771,6 +1781,8 @@ class LocalRefinement:
         elif op == "verify_delivery" and (self.reopen is None or not TOKEN.fullmatch(args["operation_id"])):
             raise ValueError("local_refine_independent_verification_or_operation_unavailable")
         spec = {**args, **self.spec}
+        if "relation_ref" in args:
+            spec["guided_relation"] = self._reference_for(args)
         spec.pop("deliver_originals", None)
         if self.ordinary_guidance and op in {"plan_visible_lift", "preview", "review", "view_preview", "revert"}:
             spec["_ordinary_lift_strength"] = True
@@ -1925,14 +1937,20 @@ class LocalRefinement:
                     spec["capture_revision"] = capture["revision"]
                 service._check_request_budget("before_local_refine_native")
                 spec["deadline_ns"] = self._deadline()
-                return service.host.local_refine(spec)
+                value = service.host.local_refine(spec)
+                if self.guided_reference_catalogue is not None and value.get("status") in {"previewed","reverted","saved"}:
+                    self._selected_reference = self._located_reference = None
+                return value
         except Exception:
             if self.ordinary_guidance:
                 self._ordinary_observation = None
             raise
 
     def _execute_expression_observation(self,args,default_session):
-        if (args.keys()-{"op","session_id","pictures"} or args.get("session_id",default_session)!=self.session_id
+        allowed = {"op","session_id","pictures"}
+        if self.guided_reference_catalogue is not None and args["op"]=="diagnose_coarse_eye":
+            allowed.add("relation_ref")
+        if (args.keys()-allowed or args.get("session_id",default_session)!=self.session_id
                 or args.get("pictures","none") not in ("none","overview")):
             raise ValueError("local_refine_expression_observation_arguments_invalid")
         service = self.service
@@ -1944,14 +1962,18 @@ class LocalRefinement:
         else:
             job = {**args,**self.spec,"coarse_eye":observation,"op":"plan_expression_geometry",
                    "pictures":args.get("pictures","none")}
+        selecting = "relation_ref" in args
+        if selecting:
+            job["guided_relation"] = self._reference_for(args)
         with service.host.transaction():
             service._check_request_budget("before_local_refine_expression_observation")
             measured = service.host.local_refine({**job,"deadline_ns":self._deadline()})
         registration = measured.pop("_expression_registration",None)
         if registration is not None:
-            if self.spec["registration"] and self.spec["registration"] != registration:
+            if self.spec["registration"] and self.spec["registration"] != registration and not selecting:
                 raise ValueError("local_refine_expression_active_registration_changed")
             self.spec["registration"] = registration
+            self._located_reference = args.get("relation_ref")
             neutral = self.visual.get("neutral_studio",False)
             self.visual = measured.pop("_expression_visual")
             if neutral:
@@ -1959,15 +1981,18 @@ class LocalRefinement:
             self.spec["visual"] = self.visual
         return measured
 
+    def _reference_for(self,args):
+        current = self._selected_reference
+        if current is None or args["relation_ref"] != current["relation_ref"]:
+            raise ValueError("guided_reference_relation_expired_repeat_comparison_on_current_original")
+        return current
+
     def _execute_guided_reference(self,args,default_session):
         from .local_refine_guided_reference import COMPARE, request
 
         args, _ = request(args,self.session_id,default_session,self.spec["guided_reference"]["allow_selection"])
         compare = args["op"]==COMPARE
-        if compare and self.spec["registration"]:
-            raise ValueError("guided_reference_choose_before_binding_or_reopening_existing_scope")
         if compare:
-            self.spec["guided_relation"] = {"status":"unknown"}
             if not {args[key]["image_ref"] for key in ("target","reference")} <= self._guidance_images_issued:
                 raise ValueError("guided_reference_read_exact_original_images_first")
         service = self.service
@@ -1977,8 +2002,8 @@ class LocalRefinement:
             service._check_request_budget("before_guided_reference_read")
             result = service.host.local_refine({**args,**self.spec,"deadline_ns":self._deadline()})
         relation = result.pop("_relation",None)
-        if compare and relation is not None:
-            self.spec["guided_relation"] = relation
+        if compare:
+            self._selected_reference = relation
         return result
 
     def _execute_shading(self, args, default_session):

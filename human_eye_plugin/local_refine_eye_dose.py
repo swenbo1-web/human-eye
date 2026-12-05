@@ -84,20 +84,57 @@ def assess(spec):
     native.isolated_file(spec)
     state = bpy.app.driver_namespace.get(native.STORE, {"scope": None})
     scope, obj = native.bound_scope(state, spec)
+    guided = spec["op"]=="assess_eye_damage" and spec.get("guided_reference",{}).get("allow_selection") is True
     armed = ("eye_transition_guide" in spec if spec["op"] == "assess_eye_transition"
              else spec.get("eye_damage_discrimination") is True)
     native.require(armed and scope["goal"] == "reconstruct_eye"
-                   and scope["ref"] == spec["scope_ref"] and scope["active"] is None,
+                   and scope["ref"] == spec["scope_ref"] and (guided or scope["active"] is None),
                    "local_refine_eye_assessment_requires_current_original_scope")
     strength = spec["strength"]
     limits = spec.get("trial_limits", {"strengths": native.STRENGTH_FRACTIONS})
     native.require(strength in limits["strengths"] and strength in native.STRENGTH_FRACTIONS,
                    "local_refine_eye_damage_requested_strength_not_authorized")
     live = native.verify_unchanged_context(scope, obj, spec)
-    delta, evidence, _, proof = propose(spec, scope, obj, live, native.STRENGTH_FRACTIONS[strength]*scope["radius"])
+    if guided:
+        from .local_refine_guided_reference_native import require_bound_relation
+
+        require_bound_relation(spec,scope,live)
+    if scope["active"] is None:
+        delta, evidence, _, proof = propose(spec, scope, obj, live, native.STRENGTH_FRACTIONS[strength]*scope["radius"])
+    else:
+        delta, proof = None, None
+        evidence = {"status":"unchanged","reason":"review_existing_draft_before_new_trial"}
     native.verify_unchanged_context(scope, obj, spec)
-    return {"status": "assessed", "reads": "registered_current_skin", "writes": 0, "read_only": True,
+    result = {"status": "assessed", "reads": "registered_current_skin", "writes": 0, "read_only": True,
             "strength": strength, "scope_ref": scope["ref"], "object": obj.name,
             "native_source_triangle": spec["registration"]["source_triangle"],
             "evaluated_geometry_sha256": live.geometry(), "surface_estimate": evidence,
             "visible_support": proof, "draft_eligibility": "proposal_only" if delta is not None else "keep_original"}
+    if not guided:
+        return result
+
+    from .local_refine_guided_reference_native import action
+
+    remaining = max(0,limits["attempts"]-scope.get("bounded_trial_attempts",0)) if "attempts" in limits else None
+    allowed = delta is not None and remaining != 0
+    relationship = spec.get("guided_relation")
+    selection = {"relation_ref":relationship["relation_ref"]} if relationship else {}
+    if allowed:
+        reason = "allowed_to_try_one_reversible_preview"
+        actions = {"preview":action(spec,"preview",scope_ref=scope["ref"],strength=strength,
+                                   edit="reconstruct_eye",**selection)}
+    elif scope["active"] is not None:
+        reason = "review_existing_draft_before_new_trial"
+        actions = {"view_current_draft":action(spec,"view_preview",preview_ref=scope["active"],view_set="decision")}
+    else:
+        reason = "trial_attempt_limit_reached" if remaining==0 else evidence["reason"]
+        actions = {"gallery":action(spec,"reference_gallery")}
+    return {**result,"draft_eligibility":"reversible_preview_available" if allowed else "no_new_preview",
+            "trial_readiness":{"geometry_moved_this_request":False,"moved_vertex_count":0,
+                               "can_start_reversible_preview":allowed,"reason":reason,
+                               "trial_attempts_remaining":remaining,"active_preview_ref":scope["active"],
+                               "reference_basis":"selected_comparison" if selection else "registered_scope_history",
+                               **selection,
+                               "requires_actual_preview_protection_checks":True,
+                               "final_save_authorized_by_measurement":False},
+            "next_actions":actions}

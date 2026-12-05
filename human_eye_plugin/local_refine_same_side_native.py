@@ -34,7 +34,10 @@ def plan(spec, obj, disk_hash):
     z = np.asarray(config["box"], dtype=float)
     relation = spec.get("guided_relation")
     if relation is not None:
-        if relation["status"] != "supported" or relation["current_mesh_geometry"] != light_mesh.geometry():
+        from .local_refine_guided_reference_native import binding
+
+        if (relation["current_mesh_geometry"] != light_mesh.geometry()
+                or relation["scene_binding"] != binding(scene)):
             return {"status":"keep_original","writes":0,"reason":"chosen_reference_has_no_verified_trial"}
         center = np.asarray(relation["target_front_px"],dtype=float)
         offsets = [(0,0)]
@@ -144,6 +147,7 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
             return None, {**receipt,"status":"unknown","reason":"chosen_reference_no_longer_binds_current_trial"}
         ceiling = np.minimum(ceiling, max(0.,relation["signed_gap_mm"]-repeat))
         receipt["guided_reference_relation_ref"] = relation["relation_ref"]
+        receipt["guided_reference_source"] = relation["reference"]
         receipt["selected_relative_gap_limit_mm"] = relation["signed_gap_mm"]
     possible = edit & archived & (ceiling > repeat)
     receipt.update(paired_visible_edit_sites=held_area, proven_outward_sites=int(possible.sum()),

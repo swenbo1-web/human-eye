@@ -128,15 +128,60 @@ def _section(hit, front, angle, observe, feature, scale):
             "definition":"signed outward change per mm from center toward cheek","unit":"mm/mm"}
 
 
-def dispatch(spec, host=None):
-    del host
+def binding(scene):
+    return native.fingerprint([native.frame_identity(scene),native.scene_manifest(scene)])
+
+
+def require_bound_relation(spec, scope, live):
+    relation = spec.get("guided_relation")
+    if relation is None:
+        return
+    native.require(relation["scene_binding"]==binding(bpy.context.scene)
+                   and relation["current_mesh_geometry"]==live.geometry(),
+                   "guided_reference_relation_current_scene_changed_recompare")
+    native.require(relation["target_triangle"]==scope["bound_source_triangle"]
+                   and relation["target_triangle"]==spec["registration"]["source_triangle"]
+                   and np.linalg.norm(scope["anchor"]-relation["target_world"])*scope["metres"]*1000.<=coarse.RAY_EPSILON_MM,
+                   "guided_reference_target_requires_returned_locate_and_new_bound_scope")
+
+
+def action(spec, op, **arguments):
+    return {"tool":"human_eye_local_refine","arguments":{"op":op,"session_id":spec["session_id"],**arguments}}
+
+
+def _route(spec, relationship):
+    scope = bpy.app.driver_namespace.get(native.STORE,{}).get("scope")
+    if scope is not None and scope["session"]!=spec["session_id"]:
+        scope = None
+    active = scope["active"] if scope else None
+    limits = spec.get("trial_limits")
+    used = scope.get("bounded_trial_attempts",0) if scope else 0
+    remaining = max(0,limits["attempts"]-used) if limits is not None else None
+    context = {"geometry_moved_this_request":False,"trial_attempts_remaining":remaining,
+               "active_preview_ref":active,"bound_scope_ref":scope["ref"] if scope else None,
+               "registered_source_triangle":spec["registration"].get("source_triangle"),
+               "bound_source_triangle":scope["bound_source_triangle"] if scope else None}
+    if active:
+        return {**context,"next_stage":"review_active_preview"}, {"view_current_draft":action(
+            spec,"view_preview",preview_ref=active,view_set="decision")}
+    if relationship is None or not spec.get("expression_repair"):
+        return {**context,"next_stage":"read_only"}, {"gallery":action(spec,GALLERY)}
+    if remaining==0:
+        return {**context,"next_stage":"trial_attempt_limit_reached"}, {"gallery":action(spec,GALLERY)}
+    common = {"relation_ref":relationship["relation_ref"]}
+    if (scope is not None and not scope["dirty"] and scope["bound_source_triangle"]==relationship["target_triangle"]
+            and np.linalg.norm(scope["anchor"]-relationship["target_world"])*scope["metres"]*1000.<=coarse.RAY_EPSILON_MM
+            and spec["registration"].get("source_triangle")==relationship["target_triangle"]):
+        strengths = limits["strengths"] if limits else list(native.STRENGTH_FRACTIONS)
+        name = "moderate" if "moderate" in strengths else strengths[0]
+        return {**context,"next_stage":"assess_selected_reference_in_current_scope"}, {
+            "assess":action(spec,"assess_eye_damage",scope_ref=scope["ref"],strength=name,**common)}
+    return {**context,"next_stage":"locate_and_bind_selected_point_with_original_permission"}, {
+        "locate":action(spec,"diagnose_coarse_eye",**common)}
+
+
+def _comparison(spec, sources, config, obj, mesh, materials, scene, graph):
     cfg = spec["guided_reference"]
-    sources = json.loads(checked_bytes(cfg["manifest"],128*1024))["cases"][cfg["case"]]["sources"]
-    config, obj, mesh, materials, scene, graph = _source(spec,sources)
-    if spec["op"]==GALLERY:
-        return {"status":"gallery_ready","writes":0,"session_id":spec["session_id"],
-                "active_original_source_sha256":spec["expected_input_sha256"],
-                "current_native_geometry_sha256":mesh.geometry(),"frame":config["observation"]["frame"]}
     native.guard_deadline(spec)
     refs = {v["image_ref"]:(alias,v) for alias,source in sources.items() for v in source["views"].values()}
     proposals = [spec["target"],spec["reference"]]
@@ -173,6 +218,10 @@ def dispatch(spec, host=None):
         if hit is not None:
             witness.update(section=_section(hit,sf,so,observe,feature,factor),
                            pose_frame=sources[alias]["frame"],source_sha256=sources[alias]["source"]["sha256"])
+            if spec.get("measurement_detail","summary")!="points":
+                witness["section"].pop("samples")
+        witness["view_role"] = next(role for role,row in sources[alias]["views"].items()
+                                   if row["image_ref"]==p["image_ref"])
         outputs.append(witness)
         hits.append(hit)
     result = {"status":"reference_compared","transfer":"unknown","writes":0,"target":outputs[0],
@@ -207,11 +256,25 @@ def dispatch(spec, host=None):
         return {**result,"reason":"selected_reference_native_topology_or_pose_mismatch"}
     if delta <= repeat:
         return {**result,"reason":"no_resolvable_outward_relation_within_original_direction"}
-    identity = native.fingerprint([mesh.geometry(),outputs,feature,spec["session_id"]])
+    identity = "guided-reference:"+native.fingerprint([native.token("selection"),mesh.geometry(),outputs,feature])
     return {**result,"transfer":"supported","reason":"same_pose_visible_sections_support_bounded_outward_trial",
-            "decision":"may_check_original_trial_limits","relation_ref":"guided-reference:"+identity,
-            "next_actions":{"locate":{"tool":"human_eye_local_refine",
-                            "arguments":{"op":"diagnose_coarse_eye","session_id":spec["session_id"]}}},
+            "decision":"may_check_original_trial_limits","relation_ref":identity,
             "_relation":{"status":"supported","target_front_px":pixel.tolist(),"target_triangle":tx[0],
-                         "current_mesh_geometry":mesh.geometry(),"relation_ref":"guided-reference:"+identity,
-                         "signed_gap_mm":delta}}
+                         "target_world":tx[3].tolist(),"current_mesh_geometry":mesh.geometry(),
+                         "scene_binding":binding(scene),"relation_ref":identity,"signed_gap_mm":delta,
+                         "reference":{"image_ref":outputs[1]["image_ref"],"pixel":outputs[1]["pixel"],
+                                      "source_sha256":outputs[1]["source_sha256"],"triangle":outputs[1]["triangle"],
+                                      "feature":feature}}}
+
+
+def dispatch(spec, host=None):
+    cfg = spec["guided_reference"]
+    sources = json.loads(checked_bytes(cfg["manifest"],128*1024))["cases"][cfg["case"]]["sources"]
+    current = _source(spec,sources)
+    if spec["op"]==GALLERY:
+        return {"status":"gallery_ready","writes":0,"session_id":spec["session_id"],
+                "active_original_source_sha256":spec["expected_input_sha256"],
+                "current_native_geometry_sha256":current[2].geometry(),"frame":current[0]["observation"]["frame"]}
+    result = _comparison(spec,sources,*current)
+    context, actions = _route(spec,result.get("_relation"))
+    return {**result,"selection_context":context,"next_actions":actions}

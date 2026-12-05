@@ -378,12 +378,15 @@ def start_scope(spec, host, state):
     weights, edges, lengths = brush(before, anchor, eligible, proof["source_vertices"], radius, metres)
     bound = {"session": spec["session_id"], "ref": token("scope"), "active": None, "original": before,
              "goal": spec["goal"],
+             "bound_source_triangle": proof["source_triangle"],
              "before_contact": capture_contact(), "frame": frame_identity(scene), "manifest": scene_manifest(scene),
              "object_uid": str(obj.session_uid), "obj_name": obj.name, "keys": key_state(obj),
              "dirty": False, "writing": False, "anchor": anchor, "direction": outward, "eligible": eligible,
              "hard": hard, "metres": metres, "radius": radius, "weights": weights, "edges": edges,
              "lengths": lengths, "review": None, "basis_owned": False, "key": None,
              "active_index_before": obj.active_shape_key_index}
+    if "guided_reference" in spec and prior is not None:
+        bound["bounded_trial_attempts"] = prior.get("bounded_trial_attempts",0)
     if "local_profile" in spec:
         from .local_refine_profile_context import material_receipt
         bound["profile_basis_material"] = material_receipt(obj, before)
@@ -630,6 +633,10 @@ def preview(spec, scope, obj):
             and spec["strength"] in STRENGTH_FRACTIONS,
             "local_refine_preview_scope_or_intent_invalid")
     live = verify_unchanged_context(scope, obj, spec)
+    if "guided_relation" in spec:
+        from .local_refine_guided_reference_native import require_bound_relation
+
+        require_bound_relation(spec,scope,live)
     offered = visible_trial.claim(spec, scope, live)
 
     previous = visible_trial.prior_state(scope) if offered is not None else None

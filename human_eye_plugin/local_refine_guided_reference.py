@@ -53,11 +53,18 @@ def describe(tool, selection):
                                                   "items":{"type":"number"}}}}
         schema["properties"].update(target=point,reference=point,feature={"enum":list(FEATURES)},
             preserve={"type":"array","items":{"enum":list(PROTECTION)},"minItems":3,"maxItems":3,"uniqueItems":True})
+        schema["properties"].setdefault("protect",{"type":"array","items":{"type":"string"}})
+        schema["properties"].setdefault("measurement_detail",{"enum":["summary","points"]})
+        if "preview" in op["enum"]:
+            schema["properties"]["relation_ref"] = {"type":"string","description":
+                "On diagnose_coarse_eye, assess_eye_damage or preview, use the exact current token from compare_reference."}
         tool["description"] += (" Use compare_reference to indicate a current target pixel, a reference pixel "
-            "on a received original image, the relative height or cheekward slope to compare, and protect "
-            "lower_lid, contralateral_eye and other_skin. The plugin can quantify only matching visible layers. "
-            "If it offers a next action, use its normal bind and preview to inspect before deciding. "
-            "Choosing a reference grants no editing permission.")
+            "on a received original image, and feature horizontal_relief or cheekward_slope. On compare_reference, "
+            "use preserve (or the legacy protect) with exactly lower_lid, contralateral_eye and other_skin. "
+            "Set measurement_detail=points for sampled stations. You may compare after an observation or bind. "
+            "Follow the returned next_actions for the selected reference. An assessment never moves points. "
+            "If trial_readiness says can_start_reversible_preview, explicitly send its preview request to try; "
+            "review the actual draft before deciding.")
     return tool
 
 
@@ -71,18 +78,27 @@ def request(args, session, default, selection):
                 or any(type(ref) is not str or len(ref)>96 for ref in refs) or len(set(refs))!=len(refs)):
             raise ValueError("guided_reference_gallery_arguments_invalid")
         return args, refs
-    if (not selection or set(args)-{"session_id"} != {"op","target","reference","feature","preserve"}
-            or args["feature"] not in FEATURES or type(args["preserve"]) is not list
-            or any(type(item) is not str for item in args["preserve"])
-            or sorted(args["preserve"]) != sorted(PROTECTION)):
+    compare_fields = {"op","target","reference","feature"}
+    if (not selection or not compare_fields <= args.keys()
+            or set(args)-base-compare_fields-{"preserve","protect","measurement_detail"}
+            or args["feature"] not in FEATURES):
         raise ValueError("guided_reference_comparison_arguments_invalid")
+    if args.get("measurement_detail","summary") not in ("summary","points"):
+        raise ValueError("guided_reference_measurement_detail_use_summary_or_points")
+    guards = [args[k] for k in ("preserve","protect") if k in args]
+    if len(guards)==2 and all(type(row) is list and all(type(x) is str for x in row) for row in guards):
+        if sorted(guards[0])!=sorted(guards[1]):
+            raise ValueError("guided_reference_protection_conflict_use_one_complete_preserve_or_protect")
+    if not guards or any(type(row) is not list or any(type(x) is not str for x in row)
+                         or sorted(row)!=sorted(PROTECTION) for row in guards):
+        raise ValueError("guided_reference_preserve_requires_lower_lid_contralateral_eye_and_other_skin")
     for key in ("target","reference"):
         point = args[key]
         if (type(point) is not dict or set(point)!={"image_ref","pixel"} or type(point["image_ref"]) is not str
                 or len(point["image_ref"])>96 or type(point["pixel"]) is not list or len(point["pixel"])!=2
                 or any(type(x) not in (float,int) or not isfinite(x) or not 0<=x<1440 for x in point["pixel"])):
             raise ValueError("guided_reference_pixel_arguments_invalid")
-    return args, []
+    return {**{k:v for k,v in args.items() if k!="protect"},"preserve":list(PROTECTION)}, []
 
 
 def catalogue(sources):
