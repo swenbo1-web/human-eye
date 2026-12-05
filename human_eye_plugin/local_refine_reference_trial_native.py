@@ -8,8 +8,6 @@ import numpy as np
 
 from . import local_refine_guided_reference_native as guided
 from . import local_refine_native as native
-from .local_refine_eye_dose import assess
-from .local_refine_expression_native import plan
 from .local_refine_guided_reference import COMPARE, IMAGE_LIMIT, checked_bytes
 
 
@@ -114,6 +112,9 @@ def _cached(spec, state, key, sources, config, started):
 
 
 def prepare(spec, host):
+    from .local_refine_eye_dose import assess
+    from .local_refine_expression_native import plan
+
     started = perf_counter_ns()
     stages, evidence = {}, {}
     state = native.state_for()
