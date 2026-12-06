@@ -58,7 +58,7 @@ def configuration(raw, digest, workspace):
                              **({"observation_to_trial": True} if raw.get("observation_to_trial") else {})}
 
 
-def describe(tool, selection, strengths=()):
+def describe(tool, selection, strengths=(), *, observation_to_trial=False):
     schema = tool["inputSchema"]
     op = schema["properties"]["op"]
     if "const" in op:
@@ -90,6 +90,13 @@ def describe(tool, selection, strengths=()):
         if "preview" in op["enum"]:
             schema["properties"]["relation_ref"] = {"type":"string","description":
                 "On diagnose_coarse_eye, assess_eye_damage or preview, use the exact current token from compare_reference."}
+        choose = (
+            "For a point already verified in observation_to_trial, use its returned request after choosing it and a strength. "
+            "Compare again if you choose a different point or the current evidence expired. "
+            if observation_to_trial else
+            "If you explicitly choose a material point, follow its point comparison and returned actions; "
+            "after binding use the fresh returned comparison before assessment and any authorized preview. "
+        )
         tool["description"] = (
             "For two original image regions, start with one compare_reference. Give target and reference each a "
             "box {x1,y1,x2,y2} and either source/current or historical with view/front or oblique, or an exact "
@@ -97,18 +104,22 @@ def describe(tool, selection, strengths=()):
             "or cheekward_slope. One call delivers the concise observations, unknowns, and missing original PNGs; "
             "listing or fetching them first is optional. Send the returned images to the model with image(block), "
             "and use measurement_detail=points only if you need individual samples. Comparisons read without moving "
-            "points. If you explicitly choose a material point, follow its point comparison and returned actions; "
-            "after binding use the fresh returned comparison before assessment and any authorized preview. Review "
+            "points. " + choose + "Review "
             "the actual draft photos before deciding. Point pairs use exact image_refs, pixel [x,y], and preserve "
             "(or protect) lower_lid, contralateral_eye and other_skin. "
         ) + tool["description"]
         if strengths:
             op["enum"].append(PREPARE)
+            arguments = (
+                "Send the verified observation_ref and your explicit strength, or send the exact target and reference "
+                "image_ref and pixel [x,y], feature, preserve, and strength "
+                if observation_to_trial else
+                "Give target and reference as exact image_ref and pixel [x,y], feature, preserve, and strength "
+            )
             tool["description"] = (
                 "After reading the originals and explicitly choosing a skin point, a same-material historical point, "
                 "the feature, protection and a permitted strength, use prepare_reference_trial to prepare a reversible "
-                "stroke. Give target and reference as exact image_ref and pixel [x,y], feature, preserve, and strength "
-                f"({', '.join(strengths)}). A successful preparation moves zero points; use the separately returned "
+                "stroke. " + arguments + f"({', '.join(strengths)}). A successful preparation moves zero points; use the separately returned "
                 "preview request if authorized to try, then inspect the actual draft. "
             ) + tool["description"]
     return tool

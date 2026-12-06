@@ -288,6 +288,12 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
         result["feature_comparison"]["scope"] = (
             "individual measured chord sections; tissue equivalence, shading and desired shape are separate")
     if spec["guided_reference"].get("observation_to_trial"):
+        if not correspondence:
+            result["repair_direction"]["reason"] = (
+                "Regional samples describe observed change. Check observation_to_trial for individually verified "
+                "point pairs; any trial still needs explicit selection and a bound assessment.")
+            if detailed:
+                result["decision"] = "areas are evidence only; choose a verified point pair or keep the current surface"
         if correspondence is None:
             result["_observation_points"] = _trial_observations(spec, sources, config, obj, mesh, materials,
                                                                 scene, graph, archive, actions)

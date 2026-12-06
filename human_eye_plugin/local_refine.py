@@ -521,12 +521,14 @@ class LocalRefinement:
         if self.guided_reference_catalogue is not None:
             from .local_refine_guided_reference import describe
 
-            tool = describe(tool, self.spec["guided_reference"]["allow_selection"], self._reference_trial_strengths())
+            observe_to_trial = self.spec["guided_reference"].get("observation_to_trial", False)
+            tool = describe(tool, self.spec["guided_reference"]["allow_selection"], self._reference_trial_strengths(),
+                            observation_to_trial=observe_to_trial)
             if getattr(self, "point_reinspection", None) is not None:
                 from .local_refine_point_reinspection import describe as describe_reinspection
 
                 tool = describe_reinspection(tool)
-            if getattr(self, "_reference_continuations", False):
+            if getattr(self, "_reference_continuations", False) and not observe_to_trial:
                 tool["description"] = (
                     "Use compare_reference for an exact current and reference location you have chosen. "
                     "If its original images are missing, follow the returned read_missing_originals request. "
@@ -534,7 +536,7 @@ class LocalRefinement:
                     "then use the matching prepare_with_confirmed_strength request. "
                     "Coarse-eye and seam observations select their own regions and do not accept a target. "
                 ) + tool["description"]
-            if self.spec["guided_reference"].get("observation_to_trial"):
+            if observe_to_trial:
                 if self._reference_trial_strengths():
                     tool["inputSchema"]["properties"]["observation_ref"] = {
                         "type": "string", "description": "On prepare_reference_trial only, select one observation "
@@ -543,7 +545,8 @@ class LocalRefinement:
                     "A comparison begins with observation_to_trial. For a read-only question, report the measured "
                     "evidence and what remains unknown. If the user later asks you to try a repair, explicitly "
                     "choose a verified candidate and strength and send its next_request before opening a separate "
-                    "preview. You can choose a different point or stop. "
+                    "preview. You can choose a different point or stop. Coarse-eye and seam observations select "
+                    "their own regions and do not accept a target. "
                 ) + tool["description"]
         return tool
 
