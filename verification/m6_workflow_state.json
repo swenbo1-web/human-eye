@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "两次明确保留只因多带旧保存字段而被拒，删除此单一字段后均成功。后续宜先回放这两条原请求及冲突和失效反例，验证准确的恢复请求。跨稿没有同组织时，还需单独核查模型如何表达恢复依据和另行给定的造型偏好。",
+    "next_research_question": "当模型已明确选定保留，只混入旧保存字段时，M6 能否指出错在何处、给出该稿的准确请求，让用户按时收到成品？相同跨稿几何下能否区分恢复依据和用户另行提出的造型偏好？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -63,28 +63,44 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_REFINE_REVIEWED_DRAFT_DECISION_086_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_REFINE_DECISION_ARGUMENT_RECOVERY_087_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "独立核同稿四张入模原图、四条可开链接、真实决定与磁盘或恢复状态。核风持两稿方向和仅清本轮可再生数据。",
+    "callback_action": "核原错误到真实恢复请求、试稿、可开四图和实存或撤回。分别核风持恢复依据和造型偏好，验本轮清理后实物。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_086",
-    "scope": "086",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "frozen_087",
+    "scope": "087",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_observation_to_trial_085",
-    "closed_cycle_commit": "9a4e1d7b45f2bbb4061199a908b1ebc490837f6e",
-    "independent_review": "verification/m6_reviewed_draft_decision_086_review/README.md"
+    "prior_closeout_key": "prior_plugin_refine_reviewed_draft_decision_086"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_REFINE_DECISION_ARGUMENT_RECOVERY_087_TASK.md",
+    "contract_blob": "a3386edc1d959484f5e1b5e35cb99a169d491199",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "9a4e1d7b45f2bbb4061199a908b1ebc490837f6e",
+    "baseline_product": "bcf6abc0360972b949574ecc69249d5f4e737985",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_decision_argument_recovery_087/CASEBOOK.json",
+    "casebook_sha256": "9dac4149f5c985f1f7ca5d5e6bfa7306e10f28f40cfc5876881e4fabb8c08644",
+    "scope": "同一保留意图的两份真实请求，普通入口零写纠正。已有稿的两臂恢复、从正脸起步的新版自然交付及风持两个只读意图区分开计。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_refine_reviewed_draft_decision_086": {
     "id": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_REVIEWED_DRAFT_DECISION_086_TASK.md",
@@ -140,7 +156,23 @@
     "formal_m4_calls": 0,
     "model_chosen_saved_files": 3,
     "saved_files_checked_with_fresh_blender": 3,
-    "decision": "Keep isolated. Prepared B delivered correct originals and the verified file. Full B saved and verified but did not finish in time. Wind advised a direction outside the evidence."
+    "decision": "Keep isolated. Prepared B delivered correct originals and the verified file. Full B saved and verified but did not finish in time. Wind advised a direction outside the evidence.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "独立核同稿四张入模原图、四条可开链接、真实决定与磁盘或恢复状态。核风持两稿方向和仅清本轮可再生数据。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_086",
+      "scope": "086",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_observation_to_trial_085",
+      "closed_cycle_commit": "9a4e1d7b45f2bbb4061199a908b1ebc490837f6e",
+      "independent_review": "verification/m6_reviewed_draft_decision_086_review/README.md"
+    }
   },
   "prior_plugin_refine_observation_to_trial_085": {
     "id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
@@ -3087,7 +3119,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "086 已独立复核并清理。已有稿新版按时交齐四图和存件，全流程新版实际保存重开但超时，风持方向未过。候选留隔离。",
+  "last_observed_status": "086 已独立复核。087 已从两笔原收发和实际入模帧重算，冻结恢复对照、自然全流程与风持两问，待派发。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
