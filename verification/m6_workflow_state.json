@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "M6 能否在证据充足且图片到达后及时完成用户选择的署名保存、回执或实际撤回？无跨稿同组织时能否把单稿所见与不可确定的动作明确分开？085 未派下一轮。",
+    "next_research_question": "在真实试稿和原始全流程中，M6 能否让模型看齐四图后及时完成自己的保留或撤回决定，在旧稿无同组织对应时准确说明方向未知？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -63,28 +63,44 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_REFINE_OBSERVATION_TO_TRIAL_085_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_REFINE_REVIEWED_DRAFT_DECISION_086_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
-    "continue_current_cycle": false,
-    "on_completion": "independent_review_cleanup_then_notify_m4_admin_once",
+    "finish_cycle": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
+    "continue_current_cycle": true,
+    "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "核首问观察与次问授权、同点同参照、真实同稿看图、保存或撤回及风持停手。独立确认后一次同步 M4 管理员，保留收据。",
+    "callback_action": "独立核同稿四张入模原图、四条可开链接、真实决定与磁盘或恢复状态。核风持两稿方向和仅清本轮可再生数据。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_085",
-    "scope": "085",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "frozen_086",
+    "scope": "086",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_cheekward_center_direction_084",
-    "closed_cycle_commit": "bc07818dc4ff0954d103bbad171f260419647a57",
-    "independent_review": "verification/m6_observation_to_trial_085_review/README.md"
+    "prior_closeout_key": "prior_plugin_refine_observation_to_trial_085"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_REFINE_REVIEWED_DRAFT_DECISION_086_TASK.md",
+    "contract_blob": "c81a0a37f83cd457db4a75be3601304c690690d7",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "bc07818dc4ff0954d103bbad171f260419647a57",
+    "baseline_product": "24fcc89953320ff64fdc2288500b39983284df9f",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_reviewed_draft_decision_086/CASEBOOK.json",
+    "casebook_sha256": "0bf2594e1469f5145dba1d8662e5163848508021508e0d534ec52f16e26b3350",
+    "scope": "两个相同实稿的独立模型审稿、一格原题从正脸到交稿，一格风持只读。四图、模型决定、实际另存冷验或撤回分开计。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_refine_observation_to_trial_085": {
     "id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_OBSERVATION_TO_TRIAL_085_TASK.md",
@@ -137,7 +153,23 @@
     "wind_cross_version_same_tissue": "0/81",
     "wind_kept_geometry": true,
     "wind_direction_supported": false,
-    "decision": "保留隔离的 M6 短引用。B 自然次问比较并采用同问引用到真实试笔。首问引用跨问已验工程，未获自然实证。两臂同稿原图齐，A 真保存但两格皆超时。风持不写，模型给出无依据方向。"
+    "decision": "保留隔离的 M6 短引用。B 自然次问比较并采用同问引用到真实试笔。首问引用跨问已验工程，未获自然实证。两臂同稿原图齐，A 真保存但两格皆超时。风持不写，模型给出无依据方向。",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_cleanup_then_notify_m4_admin_once",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "核首问观察与次问授权、同点同参照、真实同稿看图、保存或撤回及风持停手。独立确认后一次同步 M4 管理员，保留收据。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_085",
+      "scope": "085",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_cheekward_center_direction_084",
+      "closed_cycle_commit": "bc07818dc4ff0954d103bbad171f260419647a57",
+      "independent_review": "verification/m6_observation_to_trial_085_review/README.md"
+    }
   },
   "prior_plugin_refine_cheekward_center_direction_084": {
     "id": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
@@ -3013,7 +3045,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "085 已独立复核并清理。本轮结果、M4 的三个复认点和剩余 M6 缺口已发给管理员，发送工具已接收。未启动 086。",
+  "last_observed_status": "085 已独立复核，结果已同步 M4。086 已核普通收发和模型实收，冻结候选范围、四格与清理方案，待派发。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
