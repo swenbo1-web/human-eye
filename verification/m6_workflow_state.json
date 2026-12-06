@@ -63,28 +63,53 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_REFINE_CHEEKWARD_CENTER_DIRECTION_084_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_REFINE_OBSERVATION_TO_TRIAL_085_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
-    "continue_current_cycle": false,
-    "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
+    "finish_cycle": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
+    "continue_current_cycle": true,
+    "on_completion": "independent_review_cleanup_then_notify_m4_admin_once",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "核所选中心与远端材料对应、真实正负方向和正常中心停写，再核两问实际剩余次数、原生试笔、同稿四图、保存重开或撤回、风持未知与本批清理。",
+    "callback_action": "核首问观察与次问授权、同点同参照、真实同稿看图、保存或撤回及风持停手。独立确认后一次同步 M4 管理员，保留收据。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_084",
-    "scope": "084",
-    "cleanup_completed": true,
-    "implementation_received": true,
-    "closed_cycle_commit": "d0fd9bfedd6fcfdb26d5d669d4d31512c35c37c1",
-    "independent_review": "verification/m6_cheekward_center_direction_084_review/README.md",
+    "phase": "contract_frozen_085",
+    "scope": "085",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_selected_point_reinspection_083"
+    "prior_closeout_key": "prior_plugin_refine_cheekward_center_direction_084"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_REFINE_OBSERVATION_TO_TRIAL_085_TASK.md",
+    "contract_blob": "7ed8bd66ab4ff10e5179beaea441d873c342ab35",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "d0fd9bfedd6fcfdb26d5d669d4d31512c35c37c1",
+    "baseline_product": "d71f4fc3e023654ee33040899c4d673c82eff17a",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_observation_to_trial_085/CASEBOOK.json",
+    "casebook_sha256": "b941b43a684d14370530c7f210ed726f26ad8efca2437645d49836999c49b0fe",
+    "scope": "M6 观察结论接同一选择的可撤回试修。Artec 正例与风持无跨稿对应负例，M4 几何和路由不变。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false,
+    "m4_sync": {
+      "authorized_by_user": true,
+      "when": "after_sealed_implementation_and_independent_review",
+      "thread_id": "01a1971f-eef5-7a23-a1b1-2352beb80a77",
+      "responsible_thread": "planning",
+      "status": "pending_completion",
+      "send_once": true
+    },
+    "agent_learning_registration": "Current hook handle absent. Planning and dispatch tracked in this repository."
+  },
+  "prior_plugin_refine_cheekward_center_direction_084": {
     "id": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_CHEEKWARD_CENTER_DIRECTION_084_TASK.md",
@@ -110,7 +135,11 @@
     "independent_result": "verification/m6_cheekward_center_direction_084_review/RESULT.json",
     "independent_result_sha256": "b3396428c4a2c16c3fe63250e827ffa6a51d9642b8bcedcf85c36751bd67adc8",
     "cleanup_completed": true,
-    "formal_service_roundtrips": {"artec_A": 18, "artec_B": 18, "included_B_nested_M4": 6},
+    "formal_service_roundtrips": {
+      "artec_A": 18,
+      "artec_B": 18,
+      "included_B_nested_M4": 6
+    },
     "formal_terminals": "4/4",
     "formal_artec_saved_and_reopened": "1/2",
     "formal_chose_cheekward": "0/2",
@@ -121,6 +150,22 @@
       "host_id": "local",
       "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
       "is_error": false
+    },
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
+      "continue_current_cycle": false,
+      "on_completion": "verify_results_release_owned_resources_prune_regenerable_files_then_report",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "核所选中心与远端材料对应、真实正负方向和正常中心停写，再核两问实际剩余次数、原生试笔、同稿四图、保存重开或撤回、风持未知与本批清理。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_084",
+      "scope": "084",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "closed_cycle_commit": "d0fd9bfedd6fcfdb26d5d669d4d31512c35c37c1",
+      "independent_review": "verification/m6_cheekward_center_direction_084_review/README.md",
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_selected_point_reinspection_083"
     }
   },
   "prior_plugin_refine_selected_point_reinspection_083": {
@@ -2938,7 +2983,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "084 完成独立复核与清理。中心与远端的有符号工程修正可用；自然两臂均选横向，A 交一个可编辑局部改善稿，B 收到两张 M4 斜视和可用准备提示后耗尽额度。研究结论与两份重开实物已封存。",
+  "last_observed_status": "085 方案和 084 两框到再次精确比较的真实线包已固定，待派发。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
