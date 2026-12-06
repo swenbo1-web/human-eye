@@ -75,7 +75,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "独立核同稿四张入模原图、四条可开链接、真实决定与磁盘或恢复状态。核风持两稿方向和仅清本轮可再生数据。",
     "research_paused": false,
-    "phase": "frozen_086",
+    "phase": "awaiting_implementation_callback_086",
     "scope": "086",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -84,7 +84,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
-    "status": "contract_frozen_before_dispatch",
+    "status": "dispatched_waiting_for_implementation",
     "contract": "docs/M6_PLUGIN_REFINE_REVIEWED_DRAFT_DECISION_086_TASK.md",
     "contract_blob": "c81a0a37f83cd457db4a75be3601304c690690d7",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -96,9 +96,18 @@
     "scope": "两个相同实稿的独立模型审稿、一格原题从正脸到交稿，一格风持只读。四图、模型决定、实际另存冷验或撤回分开计。",
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_accepted": false,
-    "dispatch_attempts": 0,
-    "awaiting_implementation_callback": false
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "contract_commit": "e6c37b76ab008dcb6615469baeafc397d4603f54",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": false
+    }
   },
   "prior_plugin_refine_observation_to_trial_085": {
     "id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
@@ -3045,8 +3054,8 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "085 已独立复核，结果已同步 M4。086 已核普通收发和模型实收，冻结候选范围、四格与清理方案，待派发。",
-  "pending_followup": false,
+  "last_observed_status": "086 冻结合同已发给原实施对话，工具已接收。当前等待实验回报，尚无本轮模型成绩或新交付文件。不轮询，085 对 M4 的同步已在前轮留档。",
+  "pending_followup": true,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
@@ -3801,13 +3810,13 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
-    "contract_commit": "b7e1f960041448f762acd3f912d8a4b62e16a1bc",
+    "cycle_id": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
+    "contract_commit": "e6c37b76ab008dcb6615469baeafc397d4603f54",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
     "polling": false,
-    "on_review_complete": "notify_m4_admin_once"
+    "on_completion": "independent_review_and_verify_086_cleanup"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
