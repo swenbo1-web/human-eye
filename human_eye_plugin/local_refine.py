@@ -2160,7 +2160,8 @@ class LocalRefinement:
         if observation is None:
             raise ValueError("guided_reference_observation_unknown_or_expired_select_current_evidence")
         selection = preparation_request({**observation["selection"], "op": args["op"],
-                                         "strength": args["strength"]}, self.session_id, default, strengths)
+                                         "session_id": self.session_id, "strength": args["strength"]},
+                                        self.session_id, default, strengths)
         binding = {key: observation[key] for key in ("binding", "target_triangle", "target_world")}
         return selection, binding
 
