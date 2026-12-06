@@ -552,12 +552,14 @@ class LocalRefinement:
             if self._reviewed_decision_enabled():
                 op = tool["inputSchema"]["properties"]
                 op["op"]["enum"].append("decide_preview")
-                op["decision"] = {"enum": ["retain", "revert"], "description": "Your explicit choice for this preview."}
-                op["decision_ref"] = {"type": "string", "description": "Exact receipt from view_preview(decision)."}
+                op["decision"] = {"enum": ["retain", "revert"], "description": "For decide_preview, your explicit choice."}
+                op["decision_ref"] = {"type": "string", "description": "For decide_preview, the exact current preview receipt."}
+                op["delivery"]["description"] = "For commit only. Omit delivery from decide_preview, including when retaining."
                 tool["description"] = (
                     "Use view_preview with view_set=decision to look at the four original before and current images. "
                     "Display the image blocks and retain their four exact Markdown links for the user. When asked to decide, "
-                    "send one of the returned decide_preview actions explicitly. Retain runs protection review, save and "
+                    "send the returned decide_preview arguments exactly: op, session_id, preview_ref, decision_ref and decision. "
+                    "The legacy delivery field is only for commit. Retain runs protection review, save and "
                     "independent Blender verification. Revert checks exact restoration. Report the actual outcome and, "
                     "if verified, include the returned editable file link. "
                 ) + tool["description"]
@@ -2104,7 +2106,7 @@ class LocalRefinement:
                 or args.get("session_id", default_session) != self.session_id
                 or any(type(args[key]) is not str for key in valid)
                 or args["decision"] not in ("retain", "revert")):
-            raise ValueError("local_refine_reviewed_decision_requires_explicit_current_choice")
+            self._reject_reviewed_decision_arguments(args, default_session, valid)
         evidence = self._reviewed_decisions.get(args["decision_ref"])
         if evidence is None or args["preview_ref"] != evidence["preview_ref"]:
             raise ValueError("local_refine_reviewed_decision_reference_unknown_or_expired")
@@ -2137,6 +2139,70 @@ class LocalRefinement:
             self._ordinary_result(result, {"op": "revert"})
             self._selected_reference = self._located_reference = self._selected_reference_request = None
         return {**result, "decision_stages": stages, "originals": evidence["pictures"]}
+
+    def _reject_reviewed_decision_arguments(self, args, default_session, required):
+        from .local_refine_originals import verify_decision_files
+
+        error = "local_refine_reviewed_decision_requires_explicit_current_choice"
+        extra = args.keys() - required - {"session_id"}
+        recovery = {"status": "unavailable", "native_read_requests": 0}
+        fields = {"operation": "decide_preview", "writes": 0, "decision_argument_recovery": recovery}
+
+        def refuse(reason):
+            recovery["reason"] = reason
+            raise GuidedBindError(error, fields)
+
+        if not self._reviewed_decision_enabled():
+            refuse("reviewed_decision_not_available_in_this_scope")
+        if args.get("session_id", default_session) != self.session_id:
+            refuse("decision_requires_its_original_session")
+        if args.get("decision") not in ("retain", "revert"):
+            refuse("explicit_retain_or_revert_required")
+        if args["decision"] == "revert" and "delivery" in extra:
+            refuse("save_delivery_field_conflicts_with_revert")
+        if extra != {"delivery"} or args.get("delivery") != "save_copy_and_reopen":
+            refuse("use_only_the_arguments_of_the_selected_operation")
+        if any(type(args.get(key)) is not str for key in ("decision_ref", "preview_ref")):
+            refuse("exact_current_draft_and_decision_references_required")
+        published = self._reviewed_decisions.get(args["decision_ref"])
+        known = self._ordinary_draft
+        if published is None or known is None or published["preview_ref"] != args["preview_ref"] or (
+                known["ref"], known["geometry"]) != (published["preview_ref"], published["evaluated_geometry_sha256"]):
+            refuse("reviewed_draft_changed_or_not_published")
+        action = published["choices"]["retain_and_verify"]
+        supplied = {key: value for key, value in args.items() if key != "delivery"}
+        if action["arguments"] != {"session_id": self.session_id, **supplied}:
+            refuse("retain_choice_does_not_match_the_original_menu")
+        service = self.service
+        if not service.config.get("enabled", True) or service._read_source_identity()[0] is not None:
+            refuse("current_source_unverified")
+        root = Path(self.spec["output_root"])
+        op_path = root / ("lift-" + published["operation_id"])
+        if any(path.exists() or path.is_symlink() for path in (op_path.with_suffix(".json"), op_path.with_suffix(".blend"))):
+            refuse("operation_already_wrote_or_needs_reconciliation_use_existing_verification")
+        try:
+            verify_decision_files(root / "open_local_refine_images", published["pictures"])
+        except (OSError, ValueError):
+            refuse("required_review_originals_missing_or_changed")
+        service._check_request_budget("before_local_refine_decision_argument_check")
+        visual = [published["evaluated_geometry_sha256"], published["preview_render_state_sha256"]]
+        try:
+            with service.host.transaction():
+                recovery["native_read_requests"] = 1
+                proof = service.host.local_refine({**self.spec, "op": "check_reviewed_draft",
+                    "preview_ref": published["preview_ref"], "deadline_ns": self._deadline(), "decision_visual": visual})
+        except (OSError, RuntimeError, ValueError):
+            refuse("live_scene_or_reviewed_appearance_unverified")
+        service._check_request_budget("before_local_refine_decision_argument_recovery_publication")
+        if (proof.get("status"), proof.get("preview_ref"), proof.get("writes"),
+                proof.get("evaluated_geometry_sha256"), proof.get("preview_render_state_sha256")) != (
+                "current_reviewed_draft", published["preview_ref"], 0, *visual):
+            refuse("live_scene_or_reviewed_appearance_unverified")
+        recovery.update(status="same_draft_request_available", unexpected_field="delivery", preserved_choice="retain",
+                        reason="delivery_is_only_for_commit", native_read_wall_ns=proof["native_wall_ns"],
+                        guidance="The retain request did not execute. Send the exact current-menu request separately to retain.",
+                        next_request=action)
+        raise GuidedBindError(error, fields)
 
     def _execute_expression_observation(self,args,default_session):
         allowed = {"op","session_id","pictures"}

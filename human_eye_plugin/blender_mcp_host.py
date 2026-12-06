@@ -751,7 +751,7 @@ class BlenderMCPHost:
                 '        _module = ".local_refine_guided_reference_native"',
                 '    if _request["params"]["spec"]["op"] == "reinspect_reference_native":',
                 '        _module = ".local_refine_point_reinspection_native"',
-                '    if _request["params"]["spec"]["op"] == "decide_preview":',
+                '    if _request["params"]["spec"]["op"] in {"decide_preview", "check_reviewed_draft"}:',
                 '        _module = ".local_refine_reviewed_decision_native"',
                 '    _worker = _sys.modules[_package_name + _module]',
                 '    with _cl.redirect_stdout(_io.StringIO()):',

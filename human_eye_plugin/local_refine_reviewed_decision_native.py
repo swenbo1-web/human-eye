@@ -22,6 +22,11 @@ def dispatch(spec, host=None):
     _, _, signal = visual.context(bpy.context.scene, obj, live.geometry())
     native.require(spec["decision_visual"] == [live.geometry(), signal],
             "local_refine_reviewed_decision_visual_state_changed")
+    if spec["op"] == "check_reviewed_draft":
+        native.guard_deadline(spec)
+        return {"status": "current_reviewed_draft", "preview_ref": spec["preview_ref"],
+                "evaluated_geometry_sha256": live.geometry(), "preview_render_state_sha256": signal,
+                "writes": 0, "native_wall_ns": perf_counter_ns() - started}
     stages = {"revalidate": {"wall_ns": perf_counter_ns() - started}}
     result = {"preview_ref": spec["preview_ref"], "operation_id": spec["operation_id"], "native_stages": stages}
     if spec["decision"] == "revert":
