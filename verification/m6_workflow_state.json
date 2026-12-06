@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "两框的实际区域证据、原图和候选点已到之后，模型能否结束首问，得到第二问试修授权后，带着自己确认的点、参照、保护与所选力度用六次普通操作走到看稿、决定和冷重开？084 B 未对面 73271 实试，须先独立核其适用性。",
+    "next_research_question": "M6 能否在证据充足且图片到达后及时完成用户选择的署名保存、回执或实际撤回？无跨稿同组织时能否把单稿所见与不可确定的动作明确分开？085 未派下一轮。",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -70,21 +70,23 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
-    "continue_current_cycle": true,
+    "continue_current_cycle": false,
     "on_completion": "independent_review_cleanup_then_notify_m4_admin_once",
     "next_experiment_dispatch_allowed": false,
     "callback_action": "核首问观察与次问授权、同点同参照、真实同稿看图、保存或撤回及风持停手。独立确认后一次同步 M4 管理员，保留收据。",
     "research_paused": false,
-    "phase": "dispatched_085",
+    "phase": "reviewed_and_cleaned_085",
     "scope": "085",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_cheekward_center_direction_084"
+    "prior_closeout_key": "prior_plugin_refine_cheekward_center_direction_084",
+    "closed_cycle_commit": "bc07818dc4ff0954d103bbad171f260419647a57",
+    "independent_review": "verification/m6_observation_to_trial_085_review/README.md"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
-    "status": "dispatched_awaiting_implementation_callback",
+    "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_OBSERVATION_TO_TRIAL_085_TASK.md",
     "contract_blob": "7ed8bd66ab4ff10e5179beaea441d873c342ab35",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -98,13 +100,13 @@
     "cleanup_required": true,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "m4_sync": {
       "authorized_by_user": true,
       "when": "after_sealed_implementation_and_independent_review",
       "thread_id": "01a1971f-eef5-7a23-a1b1-2352beb80a77",
       "responsible_thread": "planning",
-      "status": "pending_completion",
+      "status": "review_complete_pending_send",
       "send_once": true
     },
     "agent_learning_registration": "Current hook handle absent. Planning and dispatch tracked in this repository.",
@@ -114,7 +116,20 @@
       "host_id": "local",
       "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
       "is_error": false
-    }
+    },
+    "implementation_commit": "bc07818dc4ff0954d103bbad171f260419647a57",
+    "product_commit": "24fcc89953320ff64fdc2288500b39983284df9f",
+    "review": "verification/m6_observation_to_trial_085_review/README.md",
+    "independent_result": "verification/m6_observation_to_trial_085_review/RESULT.json",
+    "independent_result_sha256": "bca5c62a1913132071a35147bd915ffa169912faf73ccc0d09a860ec9d885c2b",
+    "cleanup_completed": true,
+    "formal_artec_preview_and_images": "2/2",
+    "formal_artec_model_files": "1/2",
+    "formal_artec_complete_delivery": "0/2",
+    "wind_cross_version_same_tissue": "0/81",
+    "wind_kept_geometry": true,
+    "wind_direction_supported": false,
+    "decision": "保留隔离的 M6 短引用。B 自然次问比较并采用同问引用到真实试笔。首问引用跨问已验工程，未获自然实证。两臂同稿原图齐，A 真保存但两格皆超时。风持不写，模型给出无依据方向。"
   },
   "prior_plugin_refine_cheekward_center_direction_084": {
     "id": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
@@ -2990,7 +3005,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "085 已派发。等待实施完成回报，随后独立核对再同步 M4 管理员。目前没有 085 结果。",
+  "last_observed_status": "085 独立复核和清理已完成；待按用户授权向 M4 管理员同步。",
   "pending_followup": true,
   "reviewed_deliveries": [
     {
