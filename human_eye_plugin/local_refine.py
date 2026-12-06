@@ -2125,9 +2125,9 @@ class LocalRefinement:
                 pending[ref] = point
             elif not can_offer and point["transfer"] == "supported":
                 visible["next_step"] = "Report the observation or review the existing draft. No new trial is offered."
-            elif (self.point_reinspection is not None
-                  and point["target_unverified"] in ("other_object_is_first_in_view", "outside_other_view",
-                                                     "other_view_first_surface_differs")):
+            elif (self.point_reinspection is not None and point["target_unverified"] in (
+                    "outside_registered_oblique_frame", "oblique_first_surface_differs",
+                    "oblique_first_native_face_differs", "oblique_grazing_or_backfacing")):
                 visible["current_surface_only_reinspection"] = self._action(
                     "reinspect_reference_point", target=point["selection"]["target"])
         has_choice = bool(pending)
