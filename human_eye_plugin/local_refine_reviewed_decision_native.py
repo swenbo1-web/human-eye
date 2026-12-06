@@ -23,6 +23,7 @@ def dispatch(spec, host=None):
     native.require(spec["decision_visual"] == [live.geometry(), signal],
             "local_refine_reviewed_decision_visual_state_changed")
     if spec["op"] == "check_reviewed_draft":
+        native.require(native.file_hash(original) == spec["expected_input_sha256"], "local_refine_input_file_changed")
         native.guard_deadline(spec)
         return {"status": "current_reviewed_draft", "preview_ref": spec["preview_ref"],
                 "evaluated_geometry_sha256": live.geometry(), "preview_render_state_sha256": signal,
