@@ -2785,6 +2785,7 @@ class LiveSpatialMCPServer:
         value = self.service.local_refine(arguments, self.default_session_id)
         guided_reference = value.pop('_guided_point_delivery', None)
         prepared = value.pop('_prepared_delivery', None)
+        observation_choices = value.pop('_observation_trial_choices', None)
         value, images = editor.image_content(value, arguments)
         if (ordinary_guidance or guided or getattr(editor, 'regional_permission', None) is not None
                 or getattr(editor, 'center_permission', None) is not None):
@@ -2796,6 +2797,8 @@ class LiveSpatialMCPServer:
             editor.finish_guided_reference_delivery(value, guided_reference)
         if prepared is not None:
             editor.finish_reference_preparation(value, prepared)
+        if observation_choices:
+            editor.finish_observation_trial_delivery(observation_choices)
         return result
 
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:

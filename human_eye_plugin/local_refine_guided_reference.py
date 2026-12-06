@@ -42,10 +42,11 @@ def checked_bytes(pin, limit):
 
 def configuration(raw, digest, workspace):
     required = {"manifest", "case", "allow_selection"}
-    if (type(raw) is not dict or not required <= raw.keys() or raw.keys() - required - {"continuation_actions"}
+    options = {"continuation_actions", "observation_to_trial"}
+    if (type(raw) is not dict or not required <= raw.keys() or raw.keys() - required - options
             or raw["case"] not in ("artec", "wind") or type(raw["allow_selection"]) is not bool
-            or type(raw.get("continuation_actions", False)) is not bool
-            or raw.get("continuation_actions", False) and not raw["allow_selection"]
+            or any(type(raw.get(key, False)) is not bool or raw.get(key) and not raw["allow_selection"]
+                   for key in options)
             or not Path(raw["manifest"]["path"]).resolve(strict=True).is_relative_to(workspace)):
         raise ValueError("guided_reference_private_manifest_required")
     bundle = json.loads(checked_bytes(raw["manifest"], 128*1024))
@@ -53,7 +54,8 @@ def configuration(raw, digest, workspace):
     if case["sources"]["current"]["source"]["sha256"] != digest:
         raise ValueError("guided_reference_current_file_changed")
     return case["sources"], {"manifest": raw["manifest"], "case": raw["case"],
-                             "allow_selection": raw["allow_selection"]}
+                             "allow_selection": raw["allow_selection"],
+                             **({"observation_to_trial": True} if raw.get("observation_to_trial") else {})}
 
 
 def describe(tool, selection, strengths=()):

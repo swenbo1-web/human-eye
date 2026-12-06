@@ -220,6 +220,20 @@ def _point_action(spec, selection, alias, witnesses):
     }
 
 
+def _trial_observations(spec, sources, config, obj, mesh, materials, scene, graph, archive, actions):
+    points = []
+    for origin, follow in actions.items():
+        args = follow["compare_these_points_if_selected"]["arguments"]
+        selection = {key: args[key] for key in ("target", "reference", "feature", "preserve")}
+        if any(point["selection"] == selection for point in points):
+            continue
+        measured = prepared._comparison({**spec, **args, "measurement_detail": "summary"},
+                                        sources, config, obj, mesh, materials, scene, graph, archive=archive)
+        evidence = prepared.observation_evidence(measured, archive, mesh, materials, config, sources)
+        points.append({"origin": origin, "selection": selection, **evidence})
+    return points
+
+
 def regional_comparison(spec, sources, config, obj, mesh, materials, scene, graph):
     began = perf_counter_ns()
     native.guard_deadline(spec)
@@ -273,4 +287,12 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
                       preserve=spec["preserve"],sample_codes=VOICES)
         result["feature_comparison"]["scope"] = (
             "individual measured chord sections; tissue equivalence, shading and desired shape are separate")
+    if spec["guided_reference"].get("observation_to_trial"):
+        if correspondence is None:
+            result["_observation_points"] = _trial_observations(spec, sources, config, obj, mesh, materials,
+                                                                scene, graph, archive, actions)
+        else:
+            result["_observation_points"] = []
+        result["_observation_correspondence"] = correspondence
+        result["regional_work"]["wall_ns"] = perf_counter_ns() - began
     return result

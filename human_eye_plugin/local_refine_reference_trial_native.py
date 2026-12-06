@@ -137,6 +137,9 @@ def prepare(spec, host):
                        "guided_reference_preparation_strength_or_host_unavailable")
         cfg = spec["guided_reference"]
         sources = json.loads(checked_bytes(cfg["manifest"],128*1024))["cases"][cfg["case"]]["sources"]
+        observed = spec.get("observation_trial_binding")
+        native.require(observed is None or observed["binding"] == guided.binding(native.bpy.context.scene),
+                       "guided_reference_observation_scene_changed_repeat_current_observation")
         current = guided._source(spec,sources)
         config, _, live, materials, _, _ = current
         authority = config["same_side_history"]
@@ -159,6 +162,10 @@ def prepare(spec, host):
                                               authority["repeat_mm"]),
                            "guided_reference_prepare_same_native_material_point_unverified")
             first = compared["_relation"]
+            native.require(observed is None or
+                           (first["target_triangle"] == observed["target_triangle"]
+                            and np.array_equal(first["target_world"], observed["target_world"])),
+                           "guided_reference_observation_point_changed_repeat_current_observation")
             if own is not None:
                 _, obj = native.bound_scope(state,spec)
                 native.verify_unchanged_context(own,obj,spec)

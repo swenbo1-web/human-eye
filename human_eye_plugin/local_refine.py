@@ -8,6 +8,7 @@ import json
 from math import isfinite
 from pathlib import Path
 import re
+from secrets import token_hex
 from struct import unpack
 import time
 
@@ -200,6 +201,7 @@ class LocalRefinement:
             self.guided_reference_catalogue, self.spec["guided_reference"] = configuration(
                 settings["guided_reference"],digest,workspace)
             self._reference_continuations = settings["guided_reference"].get("continuation_actions", False)
+            self._reference_observations = {}
             self._guidance_images_issued = set()
             self._selected_reference = None
             self._selected_reference_request = None
@@ -531,6 +533,17 @@ class LocalRefinement:
                     "For a supported point pair, choose an allowed strength only in the user's edit phase, "
                     "then use the matching prepare_with_confirmed_strength request. "
                     "Coarse-eye and seam observations select their own regions and do not accept a target. "
+                ) + tool["description"]
+            if self.spec["guided_reference"].get("observation_to_trial"):
+                if self._reference_trial_strengths():
+                    tool["inputSchema"]["properties"]["observation_ref"] = {
+                        "type": "string", "description": "On prepare_reference_trial only, select one observation "
+                        "you received, with an explicit strength. Use this instead of repeating the point pair."}
+                tool["description"] = (
+                    "A comparison begins with observation_to_trial. For a read-only question, report the measured "
+                    "evidence and what remains unknown. If the user later asks you to try a repair, explicitly "
+                    "choose a verified candidate and strength and send its next_request before opening a separate "
+                    "preview. You can choose a different point or stop. "
                 ) + tool["description"]
         return tool
 
@@ -1507,8 +1520,19 @@ class LocalRefinement:
             from .local_refine_guided_reference import regional_originals
 
             refs = value.pop("_guided_original_refs")
-            return regional_originals(value,refs,self.guided_reference_catalogue,self._guidance_images_issued,
-                                      args.get("include_originals"))
+            response, images = regional_originals(value, refs, self.guided_reference_catalogue,
+                                                  self._guidance_images_issued, args.get("include_originals"))
+            if "observation_to_trial" in response:
+                issued = self._guidance_images_issued | {row["image_ref"] for row in response["originals"]
+                                                        if row["content_index"] is not None}
+                for choice in response["observation_to_trial"]["candidates"]:
+                    if "next_request" in choice:
+                        missing = [choice["selection"][role]["image_ref"] for role in ("target", "reference")
+                                   if choice["selection"][role]["image_ref"] not in issued]
+                        choice["originals_issued"] = not missing
+                        if missing:
+                            choice["read_missing_originals_first"] = self._action("reference_gallery", image_refs=missing)
+            return response, images
         if getattr(self, "coarse_eye", False) or "_coarse_eye_images" in value:
             from .local_refine_coarse_eye_config import response_images
 
@@ -2085,6 +2109,68 @@ class LocalRefinement:
             })
         raise ValueError(reason)
 
+    def _observation_continuation(self, result, points, correspondence):
+        context = result.get("selection_context", {})
+        strengths = self._reference_trial_strengths()
+        can_offer = (strengths and not context.get("active_preview_ref")
+                     and context.get("trial_attempts_remaining") != 0)
+        records, pending = [], {}
+        for point in points:
+            visible = {key: value for key, value in point.items() if key not in {"binding", "target_world"}}
+            records.append(visible)
+            if can_offer and point["transfer"] == "supported":
+                ref = "observation-trial:" + token_hex(16)
+                visible["next_request"] = {**self._action("prepare_reference_trial", observation_ref=ref),
+                                           "choose_strength": list(strengths)}
+                pending[ref] = point
+            elif not can_offer and point["transfer"] == "supported":
+                visible["next_step"] = "Report the observation or review the existing draft. No new trial is offered."
+            elif (self.point_reinspection is not None
+                  and point["target_unverified"] in ("other_object_is_first_in_view", "outside_other_view",
+                                                     "other_view_first_surface_differs")):
+                visible["current_surface_only_reinspection"] = self._action(
+                    "reinspect_reference_point", target=point["selection"]["target"])
+        has_choice = bool(pending)
+        state = "point_evidence_available" if has_choice else "observe_or_retain"
+        if correspondence:
+            reason = correspondence
+        elif has_choice:
+            reason = ("These are separately verified material pairs. Choose one and an allowed strength only once "
+                      "the user requests a trial. Preparation rechecks the scene and moves no points.")
+        elif records:
+            reason = "See each candidate's measured facts and missing evidence. Keep the current surface."
+        else:
+            reason = "No sampled same-material displacement supports proposing a point in this observation."
+        brief = {"state": state, "reason": reason, "writes": 0, "geometry_edit_authorized": False,
+                 "candidates": records}
+        return {"observation_to_trial": brief, **result, "_observation_trial_choices": pending}
+
+    def _resolve_observation_preparation(self, args, default, strengths):
+        from .local_refine_guided_reference import preparation_request
+
+        if (not self.spec["guided_reference"].get("observation_to_trial")
+                or args.keys() - {"op", "session_id", "observation_ref", "strength"}):
+            raise ValueError("guided_reference_observation_use_only_one_selected_reference")
+        if args.get("session_id", default) != self.session_id:
+            raise ValueError("guided_reference_session_mismatch")
+        if args.get("strength") not in strengths:
+            raise ValueError("guided_reference_preparation_requires_explicit_authorized_strength")
+        ref = args["observation_ref"]
+        observation = self._reference_observations.get(ref) if type(ref) is str else None
+        if observation is None:
+            raise ValueError("guided_reference_observation_unknown_or_expired_select_current_evidence")
+        selection = preparation_request({**observation["selection"], "op": args["op"],
+                                         "strength": args["strength"]}, self.session_id, default, strengths)
+        binding = {key: observation[key] for key in ("binding", "target_triangle", "target_world")}
+        return selection, binding
+
+    def finish_observation_trial_delivery(self, pending):
+        if pending:
+            self.service._check_request_budget("before_observation_trial_choice_publication")
+            self._reference_observations.update(pending)
+            for ref in list(self._reference_observations)[:-16]:
+                del self._reference_observations[ref]
+
     def _selected_preparation_options(self, result, args, relation):
         if not getattr(self, "_reference_continuations", False) or relation is None:
             return
@@ -2128,15 +2214,20 @@ class LocalRefinement:
         relation = result.pop("_relation",None)
         if regional:
             result["_guided_original_refs"] = originals
-            if strengths := self._reference_trial_strengths():
+            strengths = self._reference_trial_strengths()
+            if strengths and not self.spec["guided_reference"].get("observation_to_trial"):
                 for choice in result.get("next_actions",{}).values():
                     if point := choice.get("compare_these_points_if_selected"):
                         choice["prepare_trial_if_selected"] = {
                             **point,"arguments":{**point["arguments"],"op":"prepare_reference_trial"},
                             "choose_strength":list(strengths)}
         elif compare:
-            self._selected_preparation_options(result, args, relation)
+            if not self.spec["guided_reference"].get("observation_to_trial"):
+                self._selected_preparation_options(result, args, relation)
             result["_guided_point_delivery"] = (relation,args)
+        if "_observation_points" in result:
+            points = result.pop("_observation_points")
+            result = self._observation_continuation(result, points, result.pop("_observation_correspondence", None))
         return result
 
     def _reference_trial_strengths(self):
@@ -2152,14 +2243,21 @@ class LocalRefinement:
 
         if not (strengths := self._reference_trial_strengths()):
             raise ValueError("guided_reference_preparation_requires_editable_selected_history")
-        requested = preparation_request(args,self.session_id,default_session,strengths)
+        binding = None
+        if "observation_ref" in args:
+            requested, binding = self._resolve_observation_preparation(args, default_session, strengths)
+        else:
+            requested = preparation_request(args,self.session_id,default_session,strengths)
         self._require_selected_originals(requested)
         service = self.service
         if not service.config.get("enabled",True) or service._read_source_identity()[0] is not None:
             raise ValueError("guided_reference_service_source_identity_unverified")
         service._check_request_budget("before_guided_reference_preparation")
         began = time.perf_counter_ns()
-        result = service.host.local_refine({**requested,**self.spec,"deadline_ns":self._deadline()})
+        result = service.host.local_refine({**requested, **self.spec, "deadline_ns": self._deadline(),
+                                           **({"observation_trial_binding": binding} if binding else {})})
+        if binding and result["status"] == "prepared":
+            result["selected_observation_ref"] = args["observation_ref"]
         return {**result,"preparation":{**result["preparation"],"connector_host_roundtrip_ns":time.perf_counter_ns()-began}}
 
     def finish_reference_preparation(self,value,prepared):

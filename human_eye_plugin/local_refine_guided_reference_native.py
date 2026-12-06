@@ -364,6 +364,45 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
                                       "feature":feature}}}
 
 
+def observation_evidence(measured, archive, mesh, materials, config, sources):
+    relation = measured.get("_relation")
+    transfer, reason = measured["transfer"], measured["reason"]
+    center_gap = None
+    if relation:
+        authority = config.get("same_side_history")
+        now, old = measured["target"], measured["reference"]
+        target, history = sources["current"], sources["historical"]
+        if (not authority or target["object_name"] != history["object_name"]
+                or target["frame"] != history["frame"] or target["units_m"] != history["units_m"]
+                or authority["historical_blend_sha256"] != history["source"]["sha256"]
+                or not np.array_equal(mesh.loops, archive[5])
+                or not np.array_equal(mesh.polygons, archive[3]) or not np.array_equal(materials, archive[4])):
+            transfer, reason = "unknown", "guided_reference_observation_material_lineage_unverified"
+        else:
+            def hit(row):
+                return (row["triangle"], row["polygon"], row["barycentric"], np.asarray(row["world"]),
+                        row["skin_material_slot"])
+
+            center = _matched_cheekward_station(hit(now), hit(old), mesh.world, mesh, archive,
+                                                target["units_m"] * 1000., authority["repeat_mm"],
+                                                coarse.Camera(target["views"]["front"]).back, 0.)
+            if center["status"] != "paired":
+                transfer, reason = "unknown", center["reason"]
+            else:
+                center_gap = center["historical_minus_current_outward_mm"]
+                if center_gap <= authority["repeat_mm"]:
+                    transfer, reason = "unknown", "guided_reference_observation_center_outward_need_unproven"
+    return {"transfer": transfer, "reason": reason,
+            "target_triangle": measured["target"].get("triangle"),
+            "reference_triangle": measured["reference"].get("triangle"),
+            "target_unverified": measured["target"].get("reason"),
+            "reference_unverified": measured["reference"].get("reason"),
+            "gap_mm": relation["signed_gap_mm"] if transfer == "supported" else None,
+            "same_center_to_history_outward_mm": center_gap,
+            "binding": relation["scene_binding"] if transfer == "supported" else None,
+            "target_world": relation["target_world"] if transfer == "supported" else None}
+
+
 def dispatch(spec, host=None):
     if spec["op"]==PREPARE:
         from .local_refine_reference_trial_native import prepare
@@ -382,8 +421,20 @@ def dispatch(spec, host=None):
         result = regional_comparison(spec,sources,*current)
         context, actions = _route(spec,None)
         if spec.get("measurement_detail","summary")!="points":
+            if cfg.get("observation_to_trial"):
+                result["selection_context"] = context
             return {**result,"next_actions":{k:v for k,v in actions.items() if k!="gallery"}|result["next_actions"]}
         return {**result,"selection_context":context,"next_actions":{**actions,**result["next_actions"]}}
-    result = _comparison(spec,sources,*current)
+    observe = cfg.get("observation_to_trial")
+    archive = None
+    if observe and any(view["image_ref"] == spec["reference"]["image_ref"]
+                       for view in sources["historical"]["views"].values()):
+        archive = _history(sources["historical"])
+    result = _comparison(spec,sources,*current,archive=archive)
     context, actions = _route(spec,result.get("_relation"))
+    if observe:
+        selection = {key: spec[key] for key in ("target", "reference", "feature", "preserve")}
+        result["_observation_points"] = [{"origin": "explicit_point_pair", "selection": selection,
+                                         **observation_evidence(result, archive, current[2], current[3],
+                                                                current[0], sources)}]
     return {**result,"selection_context":context,"next_actions":actions}
