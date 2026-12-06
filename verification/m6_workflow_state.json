@@ -75,7 +75,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "核首问观察与次问授权、同点同参照、真实同稿看图、保存或撤回及风持停手。独立确认后一次同步 M4 管理员，保留收据。",
     "research_paused": false,
-    "phase": "contract_frozen_085",
+    "phase": "dispatched_085",
     "scope": "085",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -84,7 +84,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
-    "status": "contract_frozen_pending_dispatch",
+    "status": "dispatched_awaiting_implementation_callback",
     "contract": "docs/M6_PLUGIN_REFINE_OBSERVATION_TO_TRIAL_085_TASK.md",
     "contract_blob": "7ed8bd66ab4ff10e5179beaea441d873c342ab35",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -96,9 +96,9 @@
     "scope": "M6 观察结论接同一选择的可撤回试修。Artec 正例与风持无跨稿对应负例，M4 几何和路由不变。",
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_accepted": false,
-    "dispatch_attempts": 0,
-    "awaiting_implementation_callback": false,
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
     "m4_sync": {
       "authorized_by_user": true,
       "when": "after_sealed_implementation_and_independent_review",
@@ -107,7 +107,14 @@
       "status": "pending_completion",
       "send_once": true
     },
-    "agent_learning_registration": "Current hook handle absent. Planning and dispatch tracked in this repository."
+    "agent_learning_registration": "Current hook handle absent. Planning and dispatch tracked in this repository.",
+    "contract_commit": "b7e1f960041448f762acd3f912d8a4b62e16a1bc",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "host_id": "local",
+      "thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "is_error": false
+    }
   },
   "prior_plugin_refine_cheekward_center_direction_084": {
     "id": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
@@ -2983,8 +2990,8 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "085 方案和 084 两框到再次精确比较的真实线包已固定，待派发。",
-  "pending_followup": false,
+  "last_observed_status": "085 已派发。等待实施完成回报，随后独立核对再同步 M4 管理员。目前没有 085 结果。",
+  "pending_followup": true,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
@@ -3739,12 +3746,13 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-REFINE-CHEEKWARD-CENTER-DIRECTION-084",
-    "contract_commit": "dd6af947f08af7b77cea5eee121c9e995dee46f2",
+    "cycle_id": "M6-PLUGIN-REFINE-OBSERVATION-TO-TRIAL-085",
+    "contract_commit": "b7e1f960041448f762acd3f912d8a4b62e16a1bc",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
-    "polling": false
+    "polling": false,
+    "on_review_complete": "notify_m4_admin_once"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
