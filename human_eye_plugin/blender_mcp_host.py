@@ -769,7 +769,7 @@ class BlenderMCPHost:
         lines += [
             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
             'except Exception as _exc:',
-            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply' or (_request['command'] == 'local_refine' and _request['params']['spec']['op'] in ('preview', 'revert', 'commit') and not isinstance(_exc, ValueError))}}",
+            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply' or (_request['command'] == 'local_refine' and _request['params']['spec']['op'] in ('preview', 'revert', 'commit', 'decide_preview') and not isinstance(_exc, ValueError))}}",
             'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
         ]
         return '\n'.join(lines)

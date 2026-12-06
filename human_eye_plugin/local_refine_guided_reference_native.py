@@ -353,7 +353,7 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
     bound = scope["ref"] if _matching_scope(spec,scope,tx[0],tx[3]) else None
     identity = "guided-reference:"+native.fingerprint(
         [native.token("selection"),spec["session_id"],bound,mesh.geometry(),outputs,feature])
-    return {**result,"transfer":"supported","reason":"same_pose_visible_sections_support_bounded_outward_trial",
+    supported = {**result,"transfer":"supported","reason":"same_pose_visible_sections_support_bounded_outward_trial",
             "decision":"may_check_original_trial_limits","relation_ref":identity,
             "relation_phase":"bound_assessment" if bound is not None else "locate_only",
             "_relation":{"status":"supported","target_front_px":pixel.tolist(),"target_triangle":tx[0],
@@ -362,6 +362,14 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
                          "reference":{"image_ref":outputs[1]["image_ref"],"pixel":outputs[1]["pixel"],
                                       "source_sha256":outputs[1]["source_sha256"],"triangle":outputs[1]["triangle"],
                                       "feature":feature}}}
+    if cfg.get("reviewed_draft_decision"):
+        point = observation_evidence(supported, archive, mesh, materials, config, sources)
+        if point["transfer"] == "supported":
+            supported["_relation"]["reviewed_history_center"] = {
+                "triangle": tx[0], "original_point": tx[3].tolist(), "reference_point": dx[3].tolist(),
+                "barycentric": list(tx[2]), "axis_outward": front.back.tolist(),
+                "source_sha256": outputs[1]["source_sha256"], "image_ref": outputs[1]["image_ref"]}
+    return supported
 
 
 def observation_evidence(measured, archive, mesh, materials, config, sources):

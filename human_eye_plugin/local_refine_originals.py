@@ -2,6 +2,7 @@
 
 from hashlib import file_digest
 import os
+from pathlib import Path
 import re
 from time import perf_counter_ns
 from urllib.parse import quote
@@ -72,11 +73,13 @@ _DECISION_LABELS = {"closeup_before": "Local detail before", "closeup_preview": 
                     "target_angle_preview": "Current oblique view", "portrait_preview": "Current full view"}
 
 
-def deliver_decision(root, preview_ref, render_sha, originals):
+def deliver_decision(root, preview_ref, render_sha, originals, *, include_before_portrait=False):
     """Publish only the verified original rows bound to one current preview."""
     started = perf_counter_ns()
+    labels = ({**_DECISION_LABELS, "portrait_before": "Full face before"}
+              if include_before_portrait else _DECISION_LABELS)
     if (not re.fullmatch(r"[a-f0-9]{64}", render_sha)
-            or [frame["role"] for frame, _ in originals] != list(_DECISION_LABELS)
+            or [frame["role"] for frame, _ in originals] != list(labels)
             or any(frame["preview_ref"] != preview_ref for frame, _ in originals)):
         raise ValueError("local_refine_decision_artifact_identity_unverified")
     root.mkdir(exist_ok=True)
@@ -84,7 +87,7 @@ def deliver_decision(root, preview_ref, render_sha, originals):
     for frame, path in originals:
         role = frame["role"]
         try:
-            files.append(_publish(root, render_sha, frame, path, label=_DECISION_LABELS[role], use_frame_role=True))
+            files.append(_publish(root, render_sha, frame, path, label=labels[role], use_frame_role=True))
         except (OSError, ValueError):
             unavailable.append({"role": role, "reason": "original_file_unavailable_or_changed"})
     written = sum(row["publication"] == "written" for row in files)
@@ -92,3 +95,11 @@ def deliver_decision(root, preview_ref, render_sha, originals):
             "preview_ref": preview_ref, "preview_render_state_sha256": render_sha, "files": files,
             "unavailable": unavailable, "new_files": written, "reused_files": len(files)-written,
             "file_payload_bytes_written": 0, "scene_writes": 0, "wall_ns": perf_counter_ns()-started}
+
+
+def verify_decision_files(root, files):
+    for row in files:
+        path = Path(row["path"])
+        if not path.is_relative_to(root) or path == root:
+            raise ValueError("local_refine_decision_originals_outside_delivery")
+        _verified_file(path, row)

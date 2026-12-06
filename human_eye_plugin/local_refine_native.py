@@ -880,6 +880,9 @@ def preview(spec, scope, obj):
     scope.update(active=reference, key=key, write_digest=arrays_digest(write_coordinates),
                  evaluated=after.geometry(), review=None, strength=spec["strength"],
                  stroke_mode="half" if half_step else "full")
+    scope.pop("reviewed_history_center", None)
+    if evidence := spec.get("guided_relation", {}).get("reviewed_history_center"):
+        scope["reviewed_history_center"] = evidence
     if strict_deformation:
         visibility.update(preview_ref=reference, evaluated_geometry_sha256=scope["evaluated"],
                           post_capture_reused_in_review=True)
@@ -1454,6 +1457,23 @@ def periphery(spec, scope, obj):
             "visual_before": {"wall_ns": prepared["baseline_wall_ns"], "new_renders": len(prepared["baseline"])}}
 
 
+def reviewed_center_gap(scope, live):
+    evidence = scope.get("reviewed_history_center")
+    if evidence is None:
+        return {"status": "unknown", "reason": "verified_same_material_history_center_unavailable"}
+    corners = live.faces[evidence["triangle"]]
+    barycentric = np.asarray(evidence["barycentric"])
+    current = barycentric @ live.world[corners]
+    reference, outward = (np.asarray(evidence[key]) for key in ("reference_point", "axis_outward"))
+    factor = scope["metres"] * 1000.
+    return {"status": "measured", "native_triangle": evidence["triangle"],
+            "historical_source_sha256": evidence["source_sha256"], "historical_image_ref": evidence["image_ref"],
+            "before_mm": float((reference - evidence["original_point"]) @ outward * factor),
+            "remaining_mm": float((reference - current) @ outward * factor),
+            "definition": "historical minus this draft along the registered frontal axis at the same material point",
+            "scope": "one material point; this does not establish a healthy target or whole-region completion"}
+
+
 def view_preview(spec, scope, obj):
     require(scope["active"] is not None and spec["preview_ref"] == scope["active"],
             "local_refine_preview_reference_expired")
@@ -1472,6 +1492,8 @@ def view_preview(spec, scope, obj):
             from .local_refine_continuous import draft_evidence
 
             result["decision_evidence"] = draft_evidence(scope, live, spec["registration"], lambda: guard_deadline(spec))
+            if spec.get("guided_reference", {}).get("reviewed_draft_decision"):
+                result["decision_evidence"]["historic_point_remaining"] = reviewed_center_gap(scope, live)
         return result
     kind = {"transition_draft": True, "transition": regional["proof"]} if regional.get("transition") else {
         "periphery": regional["proof"]}
@@ -1957,6 +1979,48 @@ def commit(state, spec, path, receipt, original):
         provisional_receipt.unlink(missing_ok=True)
 
 
+def decide_preview(state, spec, root, original):
+    """Apply one explicit decision using the existing native review/save or revert."""
+    from . import local_refine_visual as visual
+
+    started = perf_counter_ns()
+    require(spec.get("guided_reference", {}).get("reviewed_draft_decision") is True,
+            "local_refine_reviewed_decision_not_configured")
+    scope, obj = bound_scope(state, spec)
+    require(spec["preview_ref"] == scope["active"], "local_refine_preview_reference_expired")
+    live = verify_unchanged_context(scope, obj, spec)
+    _, _, signal = visual.context(bpy.context.scene, obj, live.geometry())
+    require(spec["decision_visual"] == [live.geometry(), signal],
+            "local_refine_reviewed_decision_visual_state_changed")
+    stages = {"revalidate": {"wall_ns": perf_counter_ns() - started}}
+    result = {"preview_ref": spec["preview_ref"], "operation_id": spec["operation_id"], "native_stages": stages}
+    if spec["decision"] == "revert":
+        began = perf_counter_ns()
+        reverted = revert({**spec, "op": "revert"}, scope, obj)
+        restored = verify_unchanged_context(scope, obj, spec, check_deadline=False)
+        exact = (restored.geometry() == reverted["evaluated_geometry_sha256"] and
+                 (reverted.get("base_evaluated_geometry_exact") or reverted.get("selected_draft_restored_exactly")))
+        stages["revert_and_verify"] = {"wall_ns": perf_counter_ns() - began}
+        return {**result, **reverted, "status": "reverted" if exact else "verification_failed",
+                "current_state": {"preview_ref": scope["active"], "evaluated_geometry_sha256": restored.geometry(),
+                                  "shape_keys_sha256": fingerprint(key_state(obj)), "exact": bool(exact),
+                                  "trial_attempts_used": scope.get("bounded_trial_attempts", 0)}}
+    require(spec["decision"] == "retain", "local_refine_reviewed_decision_invalid")
+    began = perf_counter_ns()
+    reviewed = review({**spec, "op": "review"}, scope, obj)
+    stages["review"] = {"wall_ns": perf_counter_ns() - began}
+    if reviewed["checks"]["status"] != "pass":
+        return {**result, "status": "rejected", "saved": False, "review": reviewed,
+                "reason": "local_refine_required_checks_" + reviewed["checks"]["status"]}
+    save = {**spec, "op": "commit", "review_ref": reviewed["review_ref"], "delivery": "save_copy_and_reopen",
+            "visible_lift_visual_confirmed": [scope["active"], live.geometry()]}
+    began = perf_counter_ns()
+    path, receipt, existing = prior_commit(state, save, root)
+    saved = existing if existing is not None else commit(state, save, path, receipt, original)
+    stages["save_copy"] = {"wall_ns": perf_counter_ns() - began, "reused": existing is not None}
+    return {**result, "status": saved["status"], "review": reviewed, "save": saved}
+
+
 def archive_subject(spec):
     scene = bpy.context.scene
     registration = spec["registration"]
@@ -2153,7 +2217,7 @@ def dispatch(spec, host=None):
         from .local_refine_eye_dose import assess
         return assess(spec)
     require(isinstance(spec, dict) and spec.get("op") in {"bind", "preview", "review", "view_preview",
-            "commit", "revert", "measure", "measure_sparse", "measure_periphery", "preview_periphery",
+            "commit", "revert", "decide_preview", "measure", "measure_sparse", "measure_periphery", "preview_periphery",
             "measure_transition", "preview_transition", "plan_visible_lift"},
             "local_refine_operation_invalid")
     guard_deadline(spec)
@@ -2186,6 +2250,8 @@ def dispatch(spec, host=None):
         if returned is not None:
             return returned
         return commit(state, spec, path, receipt, original)
+    if op == "decide_preview":
+        return decide_preview(state, spec, root, original)
     if op == "preview" and "prepared_strength" in spec.get("guided_relation", {}):
         from .local_refine_reference_trial_native import activate
 

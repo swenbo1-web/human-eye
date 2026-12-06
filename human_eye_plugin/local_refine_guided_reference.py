@@ -42,7 +42,7 @@ def checked_bytes(pin, limit):
 
 def configuration(raw, digest, workspace):
     required = {"manifest", "case", "allow_selection"}
-    options = {"continuation_actions", "observation_to_trial"}
+    options = {"continuation_actions", "observation_to_trial", "reviewed_draft_decision"}
     if (type(raw) is not dict or not required <= raw.keys() or raw.keys() - required - options
             or raw["case"] not in ("artec", "wind") or type(raw["allow_selection"]) is not bool
             or any(type(raw.get(key, False)) is not bool or raw.get(key) and not raw["allow_selection"]
@@ -55,7 +55,7 @@ def configuration(raw, digest, workspace):
         raise ValueError("guided_reference_current_file_changed")
     return case["sources"], {"manifest": raw["manifest"], "case": raw["case"],
                              "allow_selection": raw["allow_selection"],
-                             **({"observation_to_trial": True} if raw.get("observation_to_trial") else {})}
+                             **{key: True for key in ("observation_to_trial", "reviewed_draft_decision") if raw.get(key)}}
 
 
 def describe(tool, selection, strengths=(), *, observation_to_trial=False):

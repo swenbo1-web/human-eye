@@ -301,4 +301,21 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
             result["_observation_points"] = []
         result["_observation_correspondence"] = correspondence
         result["regional_work"]["wall_ns"] = perf_counter_ns() - began
+    if spec["guided_reference"].get("reviewed_draft_decision"):
+        sections = [{"source": row["source"], "source_sha256": row["source_sha256"],
+                     "original_link": row["original_link"], "image_ref": row["selection"]["image_ref"],
+                     "section": _brief_region(row)["section"]} for row in results.values()]
+        counts = {key: {name: row["coverage"][name] for name in ("paired_same_material_location", "attempted")}
+                  for key, row in results.items()}
+        paired = any(row["paired_same_material_location"] for row in counts.values())
+        cross = {"coverage": counts, "status": "paired_samples_only" if paired else "unknown",
+                 "repair_direction": None}
+        if not paired:
+            cross.update(reason=correspondence or "no_two_view_same_material_samples",
+                         needed_reference="A corresponding current-pose view with visible matching native material points.")
+        else:
+            cross["point_evidence"] = "See separately verified point pairs. Region-wide restoration direction remains unknown."
+        shape = {"sections_in_source_order": sections, "cross_draft_same_material": cross,
+                 "decision": "Report the two local shapes separately. Leave direction unknown where no cross-draft evidence exists."}
+        result = {"shape_evidence": shape, **result}
     return result

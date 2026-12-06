@@ -241,6 +241,8 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
     except (OSError, ValueError) as error:
         result.update(reason=str(error), elapsed_ns=perf_counter_ns() - started)
         return result
+    if spec.get("expected_selected_preview_ref", saved["preview_ref"]) != saved["preview_ref"]:
+        return {**result, "reason": "delivery_operation_saved_a_different_draft", "elapsed_ns": perf_counter_ns() - started}
     result.update(save_receipt=saved, operation_binding=receipt, status="verification_failed")
     try:
         before_file = _file_pin(path, _MAX_BLEND_BYTES)
@@ -295,8 +297,13 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
                             local_refine_measure.reference_issue(spec["measurement"]) != measurement_issue):
                         # A changed reference cannot furnish a cached saved measurement.
                         outcome["readback"].pop("measurement", None)
-                _atomic_write(proof, {"binding": bind, "verification": outcome,
-                                      "verification_sha256": sha256(_canonical(outcome)).hexdigest()})
+                retryable = (spec.get("retry_incomplete_verification") is True
+                             and outcome.get("reason") == "independent_reopen_timeout")
+                if retryable:
+                    outcome = {**outcome, "status": "saved"}
+                else:
+                    _atomic_write(proof, {"binding": bind, "verification": outcome,
+                                          "verification_sha256": sha256(_canonical(outcome)).hexdigest()})
             try:
                 after = _file_pin(path, _MAX_BLEND_BYTES)
             except (OSError, ValueError):
@@ -316,9 +323,9 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
                                    "target_depth_mm": None, "writes": 0}
                     outcome = {**outcome, "readback": {**outcome["readback"], "measurement": measurement}}
             state = outcome["status"]
-            _require(state in {"verified", "verification_failed"}, "delivery_verification_state_invalid")
+            _require(state in {"verified", "verification_failed", "saved"}, "delivery_verification_state_invalid")
             result.update(status=state, verified=state == "verified", saved_file_unchanged=True,
-                          verification_receipt=str(proof), verification=outcome)
+                          verification_receipt=str(proof) if state != "saved" else None, verification=outcome)
             if state == "verified":
                 result["markdown_link"] = f"[Verified Blender file]({quote(path.as_posix(), safe='/:')})"
     except StateLockTimeoutError:

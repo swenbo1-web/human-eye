@@ -202,6 +202,7 @@ class LocalRefinement:
                 settings["guided_reference"],digest,workspace)
             self._reference_continuations = settings["guided_reference"].get("continuation_actions", False)
             self._reference_observations = {}
+            self._reviewed_decisions = {}
             self._guidance_images_issued = set()
             self._selected_reference = None
             self._selected_reference_request = None
@@ -548,7 +549,28 @@ class LocalRefinement:
                     "preview. You can choose a different point or stop. Coarse-eye and seam observations select "
                     "their own regions and do not accept a target. "
                 ) + tool["description"]
+            if self._reviewed_decision_enabled():
+                op = tool["inputSchema"]["properties"]
+                op["op"]["enum"].append("decide_preview")
+                op["decision"] = {"enum": ["retain", "revert"], "description": "Your explicit choice for this preview."}
+                op["decision_ref"] = {"type": "string", "description": "Exact receipt from view_preview(decision)."}
+                tool["description"] = (
+                    "Use view_preview with view_set=decision to look at the four original before and current images. "
+                    "Display the image blocks and retain their four exact Markdown links for the user. When asked to decide, "
+                    "send one of the returned decide_preview actions explicitly. Retain runs protection review, save and "
+                    "independent Blender verification. Revert checks exact restoration. Report the actual outcome and, "
+                    "if verified, include the returned editable file link. "
+                ) + tool["description"]
+            elif self.spec["guided_reference"].get("reviewed_draft_decision"):
+                tool["description"] = (
+                    "Report each measured skin curve with its own source. When cross-draft material correspondence is "
+                    "unknown, report the two curves and the missing matching reference. Leave the reshaping direction unknown. "
+                ) + tool["description"]
         return tool
+
+    def _reviewed_decision_enabled(self):
+        return (self.spec.get("guided_reference", {}).get("reviewed_draft_decision") is True
+                and self.ordinary_guidance and getattr(self, "continuous_surface", False) and self.reopen is not None)
 
     def _tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
@@ -873,8 +895,11 @@ class LocalRefinement:
                         "Show the real PNG blocks for closeup_before, closeup_preview, target_angle_preview and "
                         "portrait_preview alongside its decision_evidence and original links. In Code Mode call "
                         "image on the corresponding blocks from result.content via their content_index. Text or "
-                        "printed base64 does not display the picture. Then send the returned review action and "
-                        "explicitly choose to retain or revert. Use the current original links only for that draft.")
+                        "printed base64 does not display the picture. "
+                        + ("Use portrait_before as the fourth before/current original and keep the oblique view available. "
+                           if self._reviewed_decision_enabled() else
+                           "Then send the returned review action and explicitly choose to retain or revert. ")
+                        + "Use the current original links only for that draft.")
         return tool
 
     def _action(self, op, **args):
@@ -1356,6 +1381,11 @@ class LocalRefinement:
                         "appearance_sha256": value["render_appearance_sha256"]}
         if value.get("view_set") == "decision":
             known["decision_originals"] = value["originals_delivery"]["status"] == "complete"
+            reviewed = value.get("reviewed_draft")
+            if reviewed and known["decision_originals"] and set(reviewed["required_roles"]) <= known["signed_view_roles"]:
+                self._reviewed_decisions[reviewed["decision_ref"]] = reviewed
+                for ref in list(self._reviewed_decisions)[:-8]:
+                    del self._reviewed_decisions[ref]
 
     @staticmethod
     def _comparison_pictures(comparison, known):
@@ -1648,9 +1678,14 @@ class LocalRefinement:
 
             self.service._check_request_budget("before_local_refine_decision_original_delivery")
             by_role = {(row["view"], row["state"]): (row, source) for row, source in originals}
+            enhanced = self._reviewed_decision_enabled()
+            roles_to_publish = (*DECISION_PICTURES, ("portrait", "before")) if enhanced else DECISION_PICTURES
             value = {**value, "originals_delivery": deliver_decision(
                 Path(self.spec["output_root"]) / "open_local_refine_images", value["preview_ref"],
-                value["preview_render_state_sha256"], [by_role[key] for key in DECISION_PICTURES])}
+                value["preview_render_state_sha256"], [by_role[key] for key in roles_to_publish],
+                include_before_portrait=enhanced)}
+            if enhanced:
+                value = self._describe_reviewed_draft(value, metadata)
         elif deliver_originals:
             from .local_refine_originals import deliver
 
@@ -1901,6 +1936,8 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if type(args) is dict and args.get("op") == "decide_preview":
+            return self._execute_reviewed_decision(args, default_session)
         if type(args) is dict and args.get("op") == "reinspect_reference_point":
             from .local_refine_point_reinspection import run as reinspect_point
 
@@ -1977,6 +2014,8 @@ class LocalRefinement:
             from .local_refine_delivery import verify_delivery
             service._check_request_budget("before_local_refine_independent_reopen")
             spec["deadline_ns"] = self._deadline()
+            if self._reviewed_decision_enabled():
+                spec["retry_incomplete_verification"] = True
             delivery = verify_delivery(spec, self.reopen["blender_path"], self.reopen["blender_sha256"])
             if not measurement_reopen:
                 return delivery
@@ -2010,6 +2049,94 @@ class LocalRefinement:
             if self.ordinary_guidance:
                 self._ordinary_observation = None
             raise
+
+    def _describe_reviewed_draft(self, value, images):
+        roles = ("closeup_before", "closeup_preview", "portrait_before", "portrait_preview")
+        photo_by_role = {row["role"]: row for row in images}
+        originals = {row["role"]: row for row in value["originals_delivery"]["files"]}
+        preview = value["preview_ref"]
+        compact = {"preview_ref": preview, "base_geometry_sha256": value["base_geometry_sha256"],
+                   "evaluated_geometry_sha256": value["evaluated_geometry_sha256"],
+                   "preview_render_state_sha256": value["preview_render_state_sha256"], "required_roles": list(roles),
+                   "pictures": [{**originals[role], "content_index": photo_by_role[role]["content_index"]}
+                                for role in roles if role in originals],
+                   "measured_effect": value.get("decision_evidence"),
+                   "appearance": "Whether this exact draft looks better is unresolved until you compare the images.",
+                   "geometry_review": "Review checks the fixed protection boundary, adjacent face orientation and contact."}
+        if value["originals_delivery"]["status"] == "complete" and len(compact["pictures"]) == len(roles):
+            key = sha256(json.dumps([self.session_id, preview, value["preview_render_state_sha256"],
+                                     [originals[role]["sha256"] for role in roles]], separators=(",", ":")).encode()).hexdigest()
+            ref = "reviewed-draft:" + key
+            compact.update(decision_ref=ref, operation_id="decision-" + key[:32], choices={
+                "retain_and_verify": self._action("decide_preview", preview_ref=preview, decision_ref=ref, decision="retain"),
+                "revert_and_verify": self._action("decide_preview", preview_ref=preview, decision_ref=ref, decision="revert")})
+        return {"reviewed_draft": compact, **value}
+
+    def _verify_reviewed_save(self, evidence, operation, deadline, stages):
+        from .local_refine_delivery import verify_delivery
+
+        began = time.perf_counter_ns()
+        try:
+            if time.perf_counter_ns() >= deadline:
+                raise TimeoutError("delivery_verification_deadline")
+            result = verify_delivery({**self.spec, "operation_id": operation, "deadline_ns": deadline,
+                                      "expected_selected_preview_ref": evidence["preview_ref"],
+                                      "retry_incomplete_verification": True},
+                                     self.reopen["blender_path"], self.reopen["blender_sha256"])
+        except (TimeoutError, ValueError) as error:
+            if str(error) != "delivery_verification_deadline":
+                raise
+            result = {"status": "saved", "saved": True, "verified": False, "reason": str(error)}
+        stages["independent_reopen"] = {"wall_ns": time.perf_counter_ns() - began,
+                                        "cache_hit": result.get("verification_cache_hit", False)}
+        if result["status"] == "unknown":
+            result["status"] = "verification_failed"
+        actions = {"verify_saved": self._action("verify_delivery", operation_id=operation)} if not result["verified"] else {}
+        return {**result, "operation_id": operation, "disk_copy_published": True,
+                "preview_ref": evidence["preview_ref"], "decision_stages": stages,
+                "originals": evidence["pictures"], "next_actions": actions}
+
+    def _execute_reviewed_decision(self, args, default_session):
+        from .local_refine_originals import verify_decision_files
+
+        valid = {"op", "preview_ref", "decision_ref", "decision"}
+        if (not self._reviewed_decision_enabled() or args.keys() - valid - {"session_id"} or not valid <= args.keys()
+                or args.get("session_id", default_session) != self.session_id
+                or any(type(args[key]) is not str for key in valid)
+                or args["decision"] not in ("retain", "revert")):
+            raise ValueError("local_refine_reviewed_decision_requires_explicit_current_choice")
+        evidence = self._reviewed_decisions.get(args["decision_ref"])
+        if evidence is None or args["preview_ref"] != evidence["preview_ref"]:
+            raise ValueError("local_refine_reviewed_decision_reference_unknown_or_expired")
+        service = self.service
+        if not service.config.get("enabled", True) or service._read_source_identity()[0] is not None:
+            raise ValueError("local_refine_source_identity_unverified")
+        service._check_request_budget("before_local_refine_reviewed_decision")
+        deadline = self._deadline()
+        operation = evidence["operation_id"]
+        root = Path(self.spec["output_root"])
+        stages = {"native_host_requests": 0}
+        if args["decision"] == "retain" and (root / ("lift-" + operation + ".json")).exists():
+            return self._verify_reviewed_save(evidence, operation, deadline, stages)
+        known = self._ordinary_draft
+        if (known is None or known["ref"] != args["preview_ref"] or known["geometry"] != evidence["evaluated_geometry_sha256"]):
+            raise ValueError("local_refine_reviewed_decision_draft_no_longer_current")
+        verify_decision_files(root / "open_local_refine_images", evidence["pictures"])
+        began = time.perf_counter_ns()
+        with service.host.transaction():
+            result = service.host.local_refine({**self.spec, "op": "decide_preview", "operation_id": operation,
+                "preview_ref": args["preview_ref"], "decision": args["decision"], "deadline_ns": deadline,
+                "decision_visual": [evidence["evaluated_geometry_sha256"], evidence["preview_render_state_sha256"]]})
+        stages.update(native_host_requests=1, host_wall_ns=time.perf_counter_ns() - began, **result["native_stages"])
+        if result["status"] == "saved":
+            self._ordinary_result(result["save"], {"op": "commit", "operation_id": operation})
+            self._selected_reference = self._located_reference = self._selected_reference_request = None
+            verified = self._verify_reviewed_save(evidence, operation, deadline, stages)
+            return {**verified, "review": result["review"], "save_receipt": result["save"]}
+        if result["status"] == "reverted":
+            self._ordinary_result(result, {"op": "revert"})
+            self._selected_reference = self._located_reference = self._selected_reference_request = None
+        return {**result, "decision_stages": stages, "originals": evidence["pictures"]}
 
     def _execute_expression_observation(self,args,default_session):
         allowed = {"op","session_id","pictures"}
