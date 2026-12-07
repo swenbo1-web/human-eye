@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在可见、可对应且已许可的眼下皮肤上，匹配总位移和保护条件后，按损前参照分配位移能否同时降低中心凹差与边缘坡度或法线偏差，并在独立角色复现？保留原 524 面分母，另报 243 面可见侧和 281 面遮挡侧，不据遮挡评分扩大许可。",
+    "next_research_question": "同一角色和相机下，模型提出的参照能支持还原、只能比较，还是只有光照变化？参照可信时，原笔触能否改善中心并让未标的皮肤过渡更接近原形？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,27 +84,48 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_CONTINUOUS_STROKE_MIDPOINT_091_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_RESTORATION_REFERENCE_CHOICE_092_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
-    "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
+    "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
+    "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-RESTORATION-REFERENCE-CHOICE-092",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "独立重开真实试稿，核原中档的上下界与实际中点、524 面整片收益、另一处预锁落点、回退与保护，验证原图和清理。",
+    "callback_action": "按三种来源独立验收普通插件选择与停手，对实际新稿冷开复量中心、过渡线、保护和同机位图，再核本轮清理。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_091",
-    "scope": "091",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "contract_frozen_092",
+    "scope": "092",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_subdivided_skin_vertex_visibility_090",
-    "independent_review": "verification/m6_continuous_stroke_midpoint_091_review/README.md"
+    "prior_closeout_key": "prior_plugin_continuous_stroke_midpoint_091"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-RESTORATION-REFERENCE-CHOICE-092",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_RESTORATION_REFERENCE_CHOICE_092_TASK.md",
+    "contract_blob": "b4a2006cfe405e5bf159b6672e1f3bfb8ba92830",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "d237926b72c04a693481db915d474cd683f268a5",
+    "baseline_product": "aaa07d3dc734b15d62c7b54e36535ebbd838224f",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_restoration_reference_choice_092/CASEBOOK.json",
+    "casebook_sha256": "0cd13de7db47c9ef7a2fc60b5dac5fede14d42b4be04b3bca4b68ea21aa9ccee",
+    "scope": "普通插件核查同侧损前档案、同稿对侧和换灯；在 Lee Perry-Smith 上分列参照判断、中心和过渡、范围安全、看稿和实际交付。",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "a5b1ae61bcbaa37236b66ddf39af81039e8bfa44",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_continuous_stroke_midpoint_091": {
     "id": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_CONTINUOUS_STROKE_MIDPOINT_091_TASK.md",
@@ -166,7 +187,22 @@
     "decision": "原定两工程位置均过门，保留隔离候选。一份自然稿交付，实际选回原半档。远侧残差不能签发眼下落笔。",
     "cleanup_completed": true,
     "cleanup_files": 607,
-    "cleanup_logical_bytes": 468923528
+    "cleanup_logical_bytes": 468923528,
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "独立重开真实试稿，核原中档的上下界与实际中点、524 面整片收益、另一处预锁落点、回退与保护，验证原图和清理。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_091",
+      "scope": "091",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_subdivided_skin_vertex_visibility_090",
+      "independent_review": "verification/m6_continuous_stroke_midpoint_091_review/README.md"
+    }
   },
   "prior_plugin_subdivided_skin_vertex_visibility_090": {
     "id": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
@@ -3443,7 +3479,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "091 独立复核并清理完成。三份成品冷开，两个固定点与一个自然稿通过原定轴向门。受测表面中 243 面可见，另 281 面在头部远侧；两组只读分列。未启下一轮、部署或推送。",
+  "last_observed_status": "092 已确定三类试验。规划侧已独立冷开 Lee 三份场景、解码九张原图，原生验证同形换灯。合同封存，待通知原实施对话。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
