@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "先用已知对应但网格重新编号或重剖分的同姿态皮肤，能否独立复认同一材料位置、拒绝错层并量出可用范围？只有造型偏好时，条件式方案和还原目标分别验。未派新轮。",
+    "next_research_question": "同姿态同源扫描重排和局部细分后，能否在双视找回同一材料点、拒绝无来源的光滑面，在原许可内真实试修？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -63,28 +63,44 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_REFINE_REFERENCE_SHAPE_INTENT_088_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_LOCAL_SURFACE_CORRESPONDENCE_089_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "按原收发和真实入模证据核两种截线、两方向造型偏好、无对应时的结论与 Artec 正例，复核本轮清理。",
+    "callback_action": "核对两端材料身份和留验误差、风持替换区及歧义反例、真实试修与独立重开，核清理后原件。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_088",
-    "scope": "088",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "frozen_089",
+    "scope": "089",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_decision_argument_recovery_087",
-    "closed_cycle_commit": "a84460b7a9553e936fc7517bac30c7306ed630d1",
-    "independent_review": "verification/m6_reference_shape_intent_088_review/README.md"
+    "prior_closeout_key": "prior_plugin_refine_reference_shape_intent_088"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_LOCAL_SURFACE_CORRESPONDENCE_089_TASK.md",
+    "contract_blob": "2cfb43ed847b2b730f1075f8d22120440637a2de",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "a84460b7a9553e936fc7517bac30c7306ed630d1",
+    "baseline_product": "569f81357e1c92fd18b3001d179c3bf8389e43af",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_skin_material_correspondence_089/CASEBOOK.json",
+    "casebook_sha256": "74c7c5a9d90e7875e93292b78113dfe4f15f863e41cc4436afd7d1173de8c172",
+    "scope": "真实同源网格重排、原面内细分及切向干扰。验证材料位置、未知保护、许可内试修和条件式自然交付。风持原区域只读。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_refine_reference_shape_intent_088": {
     "id": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_REFERENCE_SHAPE_INTENT_088_TASK.md",
@@ -121,11 +137,37 @@
     "formal_turns_completed": 8,
     "formal_total_scene_calls": 17,
     "formal_m4_calls": 0,
-    "wind_q1_implementation": {"A": "0/2", "B": "0/2"},
-    "wind_q1_independent": {"A": "1 conditional, 1 unsupported", "B": "1 ambiguous, 1 unsupported"},
-    "wind_explicit_preference": {"A": "2/2", "B": "2/2", "new_scene_calls_in_followups": 0},
+    "wind_q1_implementation": {
+      "A": "0/2",
+      "B": "0/2"
+    },
+    "wind_q1_independent": {
+      "A": "1 conditional, 1 unsupported",
+      "B": "1 ambiguous, 1 unsupported"
+    },
+    "wind_explicit_preference": {
+      "A": "2/2",
+      "B": "2/2",
+      "new_scene_calls_in_followups": 0
+    },
     "artec_engineering": "73260 同部位试修 64 点，524 面 RMS 0.305150→0.275918 mm，完整撤回，与新进程复开 087 键开关逐点相同。088 无新存件。",
-    "decision": "分稿测量和有对应的真实试修对照通过。新版未达到首问自然判断 2/2，风持零写，未采用或部署，不复投同题。"
+    "decision": "分稿测量和有对应的真实试修对照通过。新版未达到首问自然判断 2/2，风持零写，未采用或部署，不复投同题。",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "按原收发和真实入模证据核两种截线、两方向造型偏好、无对应时的结论与 Artec 正例，复核本轮清理。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_088",
+      "scope": "088",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_decision_argument_recovery_087",
+      "closed_cycle_commit": "a84460b7a9553e936fc7517bac30c7306ed630d1",
+      "independent_review": "verification/m6_reference_shape_intent_088_review/README.md"
+    }
   },
   "prior_plugin_refine_decision_argument_recovery_087": {
     "id": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
@@ -3206,7 +3248,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "088 独立验收和清理复核完成。两份曲线可各自实测，同组织配对仍为零。Artec 工程复核通过。风持明确偏好四问可讨论，无偏好时新版未过采用门。未启动 089，无轮询。",
+  "last_observed_status": "089 已冻结。规划在隔离 Blender 实际重排旧稿并细分 264 面，独立同像素负控 53/81；风持登记 935 三角中 0 个保留原面。尚未派发或运行普通工程。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
