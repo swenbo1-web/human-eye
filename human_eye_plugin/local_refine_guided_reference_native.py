@@ -369,7 +369,14 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
         if tx[0]==dx[0] and source_delta <= repeat and abs(delta)<=repeat:
             return {**result,"transfer":"unchanged","reason":"same_current_material_point_no_resolvable_difference"}
         return {**result,"reason":"other_current_patch_pose_and_tissue_equivalence_unproven"}
-    if not spec.get("expression_repair") or (not mapped and cfg["case"]!="artec") or sources["historical"]["skin_material_slots"] is None:
+    authority = config.get("same_side_history")
+    current, history = sources["current"], sources["historical"]
+    # The gallery key indexes the manifest. Only the registered source and
+    # the existing same-side permit are evidence for an editable comparison.
+    if (not spec.get("expression_repair") or not authority or history["skin_material_slots"] is None
+            or authority["historical_blend_sha256"] != history["source"]["sha256"]
+            or history["frame"] != current["frame"] or history["units_m"] != current["units_m"]
+            or history["object_name"] != current["object_name"]):
         return {**result,"reason":"historical_tissue_and_current_eye_transition_unproven"}
     from .local_refine_expression_native import _hard, _within
     lid, contra = _hard(front,config,mesh)

@@ -4,6 +4,7 @@ from hashlib import sha256
 import json
 from math import isfinite
 from pathlib import Path
+import re
 
 
 GALLERY = "reference_gallery"
@@ -44,13 +45,17 @@ def configuration(raw, digest, workspace):
     required = {"manifest", "case", "allow_selection"}
     options = {"continuation_actions", "observation_to_trial", "reviewed_draft_decision"}
     if (type(raw) is not dict or not required <= raw.keys() or raw.keys() - required - options
-            or raw["case"] not in ("artec", "wind") or type(raw["allow_selection"]) is not bool
+            or type(raw["case"]) is not str or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", raw["case"])
+            or type(raw["allow_selection"]) is not bool
             or any(type(raw.get(key, False)) is not bool or raw.get(key) and not raw["allow_selection"]
                    for key in options)
             or not Path(raw["manifest"]["path"]).resolve(strict=True).is_relative_to(workspace)):
         raise ValueError("guided_reference_private_manifest_required")
     bundle = json.loads(checked_bytes(raw["manifest"], 128*1024))
-    case = bundle["cases"][raw["case"]]
+    cases = bundle.get("cases") if type(bundle) is dict else None
+    if type(cases) is not dict or raw["case"] not in cases:
+        raise ValueError("guided_reference_registered_case_not_found")
+    case = cases[raw["case"]]
     if case["sources"]["current"]["source"]["sha256"] != digest:
         raise ValueError("guided_reference_current_file_changed")
     return case["sources"], {"manifest": raw["manifest"], "case": raw["case"],
