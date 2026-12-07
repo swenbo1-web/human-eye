@@ -125,11 +125,16 @@ def _clear_first_layer(point, camera, layers, incident, epsilon, tie):
 def _connected_corner(vertex, faces):
     """The accepted incident faces must form one fan through real shared edges."""
     rim = defaultdict(set)
+    edges = set()
     for face in faces:
         edge = [int(i) for i in face if i != vertex]
         if len(edge) != 2 or edge[0] == edge[1]:
             return False
         a,b = edge
+        key = (min(a,b),max(a,b))
+        if key in edges:
+            return False
+        edges.add(key)
         rim[a].add(b)
         rim[b].add(a)
     if not rim or any(len(neighbours)>2 for neighbours in rim.values()):
