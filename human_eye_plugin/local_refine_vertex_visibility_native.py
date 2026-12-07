@@ -36,7 +36,11 @@ def complete_archive(spec, source):
         return previous[1]
     try:
         with bpy.data.libraries.load(str(Path(source["source"]["path"])), link=False) as (contents, _):
-            known = list(contents.objects) == [source["object_name"]] and len(contents.scenes) == 1
+            helpers = {*contents.cameras, *contents.lights}
+            geometric_assets = ("curves","hair_curves","metaballs","volumes","pointclouds","grease_pencils")
+            known = (set(contents.objects) == {source["object_name"], *helpers}
+                     and source["object_name"] not in helpers and len(contents.scenes) == len(contents.meshes) == 1
+                     and not contents.node_groups and not any(getattr(contents,name,()) for name in geometric_assets))
     except (OSError, RuntimeError):
         known = False
     native.guard_deadline(spec)
