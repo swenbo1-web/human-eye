@@ -63,10 +63,11 @@ def _current(scene, graph, obj, mesh, material, slots, camera, second, pixel, ep
     return (tri[0], int(polygon), tri[1], point, int(material[tri[0]])), None
 
 
-def _history(source):
+def _history(source, *, pinned=None):
     native.require(native.file_hash(Path(source["source"]["path"]))==source["source"]["sha256"],
                    "guided_reference_historical_blend_changed")
-    with np.load(BytesIO(checked_bytes(source["native"],32*1024**2)),allow_pickle=False) as a:
+    data = checked_bytes(source["native"],32*1024**2) if pinned is None else pinned
+    with np.load(BytesIO(data),allow_pickle=False) as a:
         world, faces, polygons, slots = (a[key] for key in ("world","triangles","polygons","material_slots"))
         loops = a["triangle_loops"] if "triangle_loops" in a else None
     native.require(0<len(world)<=160_000 and 0<len(faces)<=360_000 and world.shape[1:]==(3,)
@@ -74,6 +75,13 @@ def _history(source):
         and faces.dtype.kind in "iu" and np.isfinite(world).all() and faces.min()>=0 and faces.max()<len(world),
         "guided_reference_invalid_historical_native_rows")
     return BVHTree.FromPolygons(world.tolist(), faces.tolist(), all_triangles=True), faces, world, polygons, slots, loops
+
+
+def history_for(spec, sources, config):
+    from . import local_refine_material_native as material
+
+    source = sources["historical"]
+    return material.history(spec,source) if material.authorized(config,sources) else _history(source)
 
 
 def _historic(data, allowed, camera, second, pixel, eps):
@@ -286,7 +294,7 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
         second = so if np.allclose(camera.back,sf.back,rtol=0,atol=1e-5) else sf
         if alias=="historical":
             if archive is None:
-                archive = _history(sources[alias])
+                archive = history_for(spec,sources,config)
             allowed = sources[alias]["skin_material_slots"]
             def observe(c,s,xy):
                 return _historic(archive,allowed,c,s,xy,eps)
@@ -309,6 +317,33 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
     result = {"status":"reference_compared","transfer":"unknown","writes":0,"target":outputs[0],
               "reference":outputs[1],"preserve":spec["preserve"],"feature":feature,
               "geometry_edit_authorized":False,"decision":"retain_current_shape"}
+    from . import local_refine_material_native as material
+
+    mapped = (donor[0]=="historical" and material.authorized(config,sources)
+              and not np.array_equal(mesh.faces,archive[1]))
+    if mapped and hits[0] is not None:
+        from .local_refine_guided_region_native import ReadSurfaces
+
+        index, cost = material.match_index(spec,sources,mesh,materials,archive)
+        read = ReadSurfaces(spec,sources,obj,mesh,materials,mesh.world,archive,scene,graph,factor)
+        pair = material.resolve(spec,index,sources,"current",outputs[0]["view_role"],
+                                outputs[0]["pixel"],hits[0],read,front.back)
+        mate = pair.get("historical")
+        selected = bool(mate is not None and hits[1] is not None and hits[1][0]==mate["triangle"]
+                        and np.linalg.norm(hits[1][3]-np.asarray(mate["world"]))*factor <= coarse.RAY_EPSILON_MM)
+        result["material_correspondence"] = {**pair,"selected_reference_is_match": selected}
+        result["material_index_work"] = cost
+        if not selected:
+            if mate is not None:
+                result["next_actions"] = {"inspect_same_material_point": action(
+                    spec,"compare_reference",target=spec["target"],feature=feature,preserve=spec["preserve"],
+                    reference={"image_ref":mate["image_ref"],"pixel":mate["pixel"]})}
+            return {**result,"reason":pair.get("reason","chosen_history_point_is_not_the_verified_mate")}
+        if feature != "horizontal_relief":
+            return {**result,"reason":"mapped_point_only_supports_original_outward_assessment"}
+    elif mapped:
+        result["material_correspondence"] = {"status":"unknown","reason":outputs[0]["reason"],
+                                             "selected_reference_is_match":False}
     if not all(h is not None for h in hits):
         return {**result,"reason":"selected_surface_not_proven_in_both_views"}
     repeat = config.get("same_side_history",{}).get("repeat_mm", .021)
@@ -318,21 +353,23 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
                                    hits, [row["section"] for row in outputs], samples, factor, repeat,
                                    spec.get("measurement_detail", "summary") == "points")
         result["cheekward_center"] = center
-    if any(row["section"]["value"] is None for row in outputs):
+    if not mapped and any(row["section"]["value"] is None for row in outputs):
         return {**result,"reason":"chosen_section_incompletely_visible"}
     tx, dx = hits
     source_delta = np.linalg.norm(((tx[3]-dx[3]) @ np.column_stack((front.right,front.up)))*factor)
     a,b = [row["section"]["value"] for row in outputs]
-    delta = (center.get("outward_center_gap_for_assessment_mm") if cheekward else
+    relative = a-b if a is not None and b is not None else None
+    delta = (-pair["signed_outward_mm"] if mapped else
+             center.get("outward_center_gap_for_assessment_mm") if cheekward else
              a-b if feature=="horizontal_relief" else (a-b)*SPAN_MM)
-    result.update(relative_target_minus_reference=a-b,
+    result.update(relative_target_minus_reference=relative,
                   proposed_outward_gap_mm=None if feature=="cheekward_slope" and donor[0]=="current" else delta,
                   tangent_separation_mm=float(source_delta))
     if donor[0]=="current":
         if tx[0]==dx[0] and source_delta <= repeat and abs(delta)<=repeat:
             return {**result,"transfer":"unchanged","reason":"same_current_material_point_no_resolvable_difference"}
         return {**result,"reason":"other_current_patch_pose_and_tissue_equivalence_unproven"}
-    if cfg["case"]!="artec" or sources["historical"]["skin_material_slots"] is None:
+    if not spec.get("expression_repair") or (not mapped and cfg["case"]!="artec") or sources["historical"]["skin_material_slots"] is None:
         return {**result,"reason":"historical_tissue_and_current_eye_transition_unproven"}
     from .local_refine_expression_native import _hard, _within
     lid, contra = _hard(front,config,mesh)
@@ -341,8 +378,8 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
     if ((lid|contra)[face].any() or not np.isin(face,config["licensed"]).all()
             or not _within(pixel,config["box"])):
         return {**result,"reason":"selected_target_is_protected_or_outside_original_license"}
-    if (not np.array_equal(archive[1],mesh.faces) or source_delta>1.25
-            or sources["historical"]["frame"]!=sources["current"]["frame"]):
+    if (not mapped and (not np.array_equal(archive[1],mesh.faces) or source_delta>1.25
+            or sources["historical"]["frame"]!=sources["current"]["frame"])):
         return {**result,"reason":"selected_reference_native_topology_or_pose_mismatch"}
     if cheekward and delta is None:
         return {**result,"reason":center["reason"]}
@@ -362,6 +399,9 @@ def _comparison(spec, sources, config, obj, mesh, materials, scene, graph, *, sc
                          "reference":{"image_ref":outputs[1]["image_ref"],"pixel":outputs[1]["pixel"],
                                       "source_sha256":outputs[1]["source_sha256"],"triangle":outputs[1]["triangle"],
                                       "feature":feature}}}
+    if mapped:
+        supported["_relation"]["material_continuity"] = material.CONTINUITY
+        supported["reason"] = "verified_homologous_material_point_supports_bounded_outward_trial"
     if cfg.get("reviewed_draft_decision"):
         point = observation_evidence(supported, archive, mesh, materials, config, sources)
         if point["transfer"] == "supported":
@@ -380,7 +420,10 @@ def observation_evidence(measured, archive, mesh, materials, config, sources):
         authority = config.get("same_side_history")
         now, old = measured["target"], measured["reference"]
         target, history = sources["current"], sources["historical"]
-        if (not authority or target["object_name"] != history["object_name"]
+        mapped = measured.get("material_correspondence")
+        if mapped and mapped["status"] == "matched" and mapped["selected_reference_is_match"]:
+            center_gap = -mapped["signed_outward_mm"]
+        elif (not authority or target["object_name"] != history["object_name"]
                 or target["frame"] != history["frame"] or target["units_m"] != history["units_m"]
                 or authority["historical_blend_sha256"] != history["source"]["sha256"]
                 or not np.array_equal(mesh.loops, archive[5])
@@ -437,7 +480,7 @@ def dispatch(spec, host=None):
     archive = None
     if observe and any(view["image_ref"] == spec["reference"]["image_ref"]
                        for view in sources["historical"]["views"].values()):
-        archive = _history(sources["historical"])
+        archive = history_for(spec,sources,current[0])
     result = _comparison(spec,sources,*current,archive=archive)
     context, actions = _route(spec,result.get("_relation"))
     if observe:
@@ -445,4 +488,4 @@ def dispatch(spec, host=None):
         result["_observation_points"] = [{"origin": "explicit_point_pair", "selection": selection,
                                          **observation_evidence(result, archive, current[2], current[3],
                                                                 current[0], sources)}]
-    return {**result,"selection_context":context,"next_actions":actions}
+    return {**result,"selection_context":context,"next_actions":{**actions,**result.get("next_actions",{})}}

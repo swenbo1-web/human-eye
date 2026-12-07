@@ -17,7 +17,10 @@ def _digest(value):
 
 
 def bounds(data, config):
-    if type(data) is not dict or set(data) != {"held", "repeat_mm", "historical_blend_sha256"}:
+    fields = {"held", "repeat_mm", "historical_blend_sha256"}
+    if (type(data) is not dict or not fields <= data.keys() or data.keys() - fields - {"material_continuity"}
+            or ("material_continuity" in data and
+                data["material_continuity"] != "reindexed_intact_faces_or_interior_fans")):
         raise ValueError("same_side_native_reference_required")
     held = data["held"]
     err = data["repeat_mm"]

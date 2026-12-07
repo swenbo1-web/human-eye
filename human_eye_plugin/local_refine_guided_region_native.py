@@ -1,12 +1,12 @@
 """Sample two caller-selected original images without altering a repair scope."""
 from collections import Counter
-from itertools import groupby
 from time import perf_counter_ns
 
 import numpy as np
 
 from . import local_refine_coarse_eye_native as coarse
 from . import local_refine_guided_reference_native as prepared
+from . import local_refine_material_native as material
 from . import local_refine_native as native
 from .local_refine_guided_reference import COMPARE, GALLERY, checked_bytes
 
@@ -110,7 +110,8 @@ def _section(alias, role, witnesses, sources, read, feature, scale):
             "skin_material_registered":sources[alias]["skin_material_slots"] is not None}
 
 
-def _region(spec, selection, role, alias, view, read, sources, world, archive, correspondence, repeat, front, factor):
+def _region(spec, selection, role, alias, view, read, sources, world, archive, correspondence, repeat, front, factor,
+            index=None):
     xs, ys = _grid(selection)
     mate_alias = "historical" if alias=="current" else "current"
     mate_view = sources[mate_alias]["views"][role]
@@ -120,7 +121,24 @@ def _region(spec, selection, role, alias, view, read, sources, world, archive, c
         for x in xs:
             native.guard_deadline(spec)
             xy = [x,y]
-            measured = _sample(alias,role,xy,read,opposite,world,archive,correspondence,repeat,front,factor)
+            if index is None:
+                measured = _sample(alias,role,xy,read,opposite,world,archive,correspondence,repeat,front,factor)
+            else:
+                hit, reason = read(alias,role,xy)
+                if hit is None:
+                    measured = {"code":"?","reason":reason,
+                                "material":{"status":"unknown","reason":reason}}
+                else:
+                    pair = material.resolve(spec,index,sources,alias,role,xy,hit,read,front.back)
+                    if pair["status"] != "matched":
+                        measured = {"hit":hit,"code":"u","reason":pair["reason"],"material":pair}
+                    else:
+                        mate = pair[mate_alias]
+                        length,signed = pair["distance_mm"],pair["signed_outward_mm"]
+                        code = "=" if length<=repeat else "+" if signed>repeat else "-" if signed < -repeat else "~"
+                        measured = {"hit":hit,"code":code,"reason":None,"material":pair,
+                                    "distance_mm":length,"signed_outward_mm":signed,
+                                    "mate_pixel":mate["pixel"],"mate_image_ref":mate["image_ref"]}
             rows.append({"pixel":xy,**measured})
     counts = Counter(row["code"] for row in rows)
     paired = [row for row in rows if row["code"] not in ("?", "u")]
@@ -141,7 +159,7 @@ def _region(spec, selection, role, alias, view, read, sources, world, archive, c
                     "unverified_reasons":dict(Counter(row["reason"] for row in rows if row["reason"]))},
         "same_location_history":{
             "status":"measured_at_paired_samples" if paired else "unknown",
-            "correspondence_missing_reason":correspondence,"repeatability_mm":repeat,
+            "correspondence_missing_reason":None if paired else correspondence,"repeatability_mm":repeat,
             "axis":"current minus historical along the registered frontal outward direction",
             "outward":counts["+"],"inward":counts["-"],"within_repeatability":counts["="],
             "mostly_tangential_or_small_axial_component":counts["~"],
@@ -160,6 +178,9 @@ def _region(spec, selection, role, alias, view, read, sources, world, archive, c
         result["paired_points_columns"] = ["row_major_grid_index","current_minus_historical_outward_mm","distance_mm"]
         result["paired_points"] = [[i,row["signed_outward_mm"],row["distance_mm"]]
                                    for i,row in enumerate(rows) if "distance_mm" in row]
+        if index is not None:
+            result["material_points"] = [{"grid_index":i,"pixel":row["pixel"],**row["material"]}
+                                         for i,row in enumerate(rows)]
     return result, witnesses
 
 
@@ -178,83 +199,6 @@ def _brief_region(result):
                                           "signed_outward_mm_range")}
     return {k:result[k] for k in ("selection","source","view_role","pose_frame","coverage")} | {
         "same_location_history":history,"section":section}
-
-
-def _sample_extreme(run, height):
-    offsets = [offset for offset, value in run if value == height]
-    return {"first_offset_mm": offsets[0], "outward_mm": height, "ties": len(offsets)}
-
-
-def _sample_runs(trace):
-    runs = []
-    for measured, stations in groupby(trace, key=lambda station: station[1] is not None):
-        run = list(stations)
-        first, last = run[0], run[-1]
-        record = {"measured": measured, "stations": len(run),
-                  "first_offset_mm": first[0], "last_offset_mm": last[0]}
-        if measured:
-            heights = [height for _, height in run]
-            record.update(lowest_sample=_sample_extreme(run, min(heights)),
-                          highest_sample=_sample_extreme(run, max(heights)))
-            if len(run) > 1:
-                change = last[1] - first[1]
-                record.update(outward_change_between_sampled_ends_mm=round(change, 6),
-                              secant_mm_per_mm=round(change / (last[0] - first[0]), 6))
-        runs.append(record)
-    return runs
-
-
-def _shape_intent(sections, sources, cross, comparison):
-    separate = {}
-    for role, row in sections.items():
-        section = row["section"]
-        trace = section.get("trace_mm", [])
-        separate[role] = {
-            "source": row["source"], "image_ref": row["image_ref"],
-            "anchor_pixel": section.get("anchor_pixel"), "anchor_triangle": section.get("anchor_triangle"),
-            "axis": section.get("axis"),
-            "skin_material_registered": sources[row["source"]]["skin_material_slots"] is not None,
-            "covered_stations": sum(height is not None for _, height in trace),
-            "requested_stations": section.get("stations"),
-            "missing_station_reasons": section.get("missing_station_reasons", {}),
-            "section_status": section["status"], "anchor_failure": section.get("reason"), "runs": _sample_runs(trace),
-        }
-    current_role = next((role for role, row in sections.items() if row["source"] == "current"), None)
-    current = sections[current_role]["section"] if current_role else {}
-    start = []
-    for offset, height in current.get("trace_mm", []):
-        if offset < 0:
-            continue
-        if height is None or (not start and offset != 0):
-            break
-        start.append([offset, height])
-    return {
-        "separate_sections": separate,
-        "measurement_basis": (
-            "Each section uses its own anchor and original view. Values are relative outward heights in mm. "
-            "Runs follow sampled stations; extrema refer to samples, and secant is the average between sampled endpoints."
-        ),
-        "restoration": {
-            "status": cross["status"],
-            "material_pair_coverage": cross["coverage"],
-            "restoration_direction": None, "target_surface": None, "displacement_mm": None,
-            "needed_evidence": cross.get("needed_reference", "An individually verified point pair and bound assessment."),
-            "limit": "The regional feature difference compares separate shapes."
-                     if comparison["status"] == "local_sections_only" else "The full-section feature difference is unknown.",
-        },
-        "preference_comparison": {
-            "applies_when": "The user names a design preference.",
-            "current_selection_role": current_role,
-            "current_axis": current.get("axis"),
-            "contiguous_from_current_anchor_mm": start,
-            "use": (
-                "Use the same view, anchor and measured stations to compare the initial rise or fall. "
-                "Use the sampled extrema and following measured stations to describe the turn, such as a rise after a sampled low. "
-                "Missing runs remain unknown. The user's preferred shape is a design choice."
-            ),
-            "geometry_edit_authorized": False,
-        },
-    }
 
 
 class ReadSurfaces:
@@ -323,10 +267,12 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
         _, _, view = catalogue[ref]
         native.require(view["crop"] is None,"guided_reference_full_view_required")
         checked_bytes(view["file"],5*1024**2)
-    archive = prepared._history(sources["historical"])
+    archive = prepared.history_for(spec,sources,config)
     authority = config.get("same_side_history")
     correspondence = _correspondence(sources,authority,mesh,materials,archive)
-    repeat = authority["repeat_mm"] if authority is not None and correspondence is None else None
+    index, cost = (material.match_index(spec,sources,mesh,materials,archive)
+                   if correspondence and material.authorized(config,sources) else (None,None))
+    repeat = authority["repeat_mm"] if authority is not None and (correspondence is None or index is not None) else None
     factor = config["observation"]["units_m"]*1000.
     front, _ = prepared._cameras(sources["current"])
     world = mesh.world
@@ -336,7 +282,7 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
     for key, selection in selections.items():
         alias, role, view = catalogue[selection["image_ref"]]
         results[key], witnesses = _region(spec,selection,role,alias,view,read,sources,world,archive,
-                                          correspondence,repeat,front,factor)
+                                          correspondence,repeat,front,factor,index)
         follow = _point_action(spec,selection,alias,witnesses)
         if follow is not None:
             actions["inspect_changed_"+key+"_material_point"] = follow if detailed else {
@@ -360,6 +306,11 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
         "regional_work":{"wall_ns":perf_counter_ns()-began,"historical_tree_builds":1,
                          "geometry_solver_calls":0,"preview_attempts_used":0},
     }
+    if index is not None:
+        result["material_index_work"] = cost
+        measured = any(row["coverage"]["paired_same_material_location"] for row in results.values())
+        if measured:
+            correspondence = None
     if detailed:
         result.update(decision="areas are evidence only; explicitly choose an exact point for a new comparison",
                       preserve=spec["preserve"],sample_codes=VOICES)
@@ -380,9 +331,9 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
         result["_observation_correspondence"] = correspondence
         result["regional_work"]["wall_ns"] = perf_counter_ns() - began
     if spec["guided_reference"].get("reviewed_draft_decision"):
-        sections = {role: {"source": row["source"], "source_sha256": row["source_sha256"],
-                          "original_link": row["original_link"], "image_ref": row["selection"]["image_ref"],
-                          "section": _brief_region(row)["section"]} for role, row in results.items()}
+        sections = [{"source": row["source"], "source_sha256": row["source_sha256"],
+                     "original_link": row["original_link"], "image_ref": row["selection"]["image_ref"],
+                     "section": _brief_region(row)["section"]} for row in results.values()]
         counts = {key: {name: row["coverage"][name] for name in ("paired_same_material_location", "attempted")}
                   for key, row in results.items()}
         paired = any(row["paired_same_material_location"] for row in counts.values())
@@ -393,10 +344,7 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
                          needed_reference="A corresponding current-pose view with visible matching native material points.")
         else:
             cross["point_evidence"] = "See separately verified point pairs. Region-wide restoration direction remains unknown."
-        shape = {"shape_intent": _shape_intent(sections, sources, cross, result["feature_comparison"]),
-                 "sections_in_source_order": list(sections.values()), "cross_draft_same_material": cross,
+        shape = {"sections_in_source_order": sections, "cross_draft_same_material": cross,
                  "decision": "Report the two local shapes separately. Leave direction unknown where no cross-draft evidence exists."}
         result = {"shape_evidence": shape, **result}
-        result["regional_work"]["wall_ns"] = perf_counter_ns() - began
-        native.guard_deadline(spec)
     return result

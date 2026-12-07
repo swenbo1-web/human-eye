@@ -150,16 +150,18 @@ def prepare(spec, host):
         stage = "point_compare"
         with _phase(spec,stages,stage):
             _selection_sources(spec,sources,authority)
-            archive = guided._history(sources["historical"])
+            archive = guided.history_for(spec,sources,config)
             compared = guided._comparison(spec,sources,*current,scope=None,archive=archive)
             evidence = _receipts(compared)
             if "cheekward_center" in compared:
                 cheekward["before_binding"] = compared["cheekward_center"]
             native.require(compared["transfer"]=="supported",compared.get("reason","guided_reference_selected_pair_unknown"))
-            native.require(np.array_equal(live.loops,archive[5]) and np.array_equal(live.polygons,archive[3])
-                           and np.array_equal(materials,archive[4])
-                           and _same_material(compared,archive,config["observation"]["units_m"]*1000.,
-                                              authority["repeat_mm"]),
+            mapped = compared.get("material_correspondence")
+            native.require((mapped is not None and mapped["status"]=="matched" and mapped["selected_reference_is_match"])
+                           or (np.array_equal(live.loops,archive[5]) and np.array_equal(live.polygons,archive[3])
+                               and np.array_equal(materials,archive[4])
+                               and _same_material(compared,archive,config["observation"]["units_m"]*1000.,
+                                                  authority["repeat_mm"])),
                            "guided_reference_prepare_same_native_material_point_unverified")
             first = compared["_relation"]
             native.require(observed is None or

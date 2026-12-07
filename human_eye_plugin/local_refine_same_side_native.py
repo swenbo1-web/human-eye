@@ -122,7 +122,10 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
     old = history["points_mm"]
     receipt = {"reference_name": history["name"], "source_blend_sha256": authority["historical_blend_sha256"],
                "same_side": True, "independent_eye_protection": True}
-    if old.shape != live.points.shape or not np.array_equal(history["triangles"], live.faces):
+    relation = spec.get("guided_relation")
+    mapped = relation is not None and relation.get("material_continuity") == authority.get("material_continuity") \
+             and authority.get("material_continuity") is not None
+    if not mapped and (old.shape != live.points.shape or not np.array_equal(history["triangles"], live.faces)):
         return None, {**receipt, "status": "unknown", "reason": "same_side_native_correspondence_changed"}
     held = native.mask(authority["held"], len(live.points), "same_side_held_support_outside_source")
     seen_now = shape._two_view_vertices(spec,obj,live,held)
@@ -133,14 +136,20 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
     edit = qualified & (radial < 1.)
     repeat = authority["repeat_mm"]
     guard = lambda: native.guard_deadline(spec)
-    archived = _old_visibility(old, live.faces, edit | fit | (held & seen_now), front, angle, guard, repeat=repeat)
+    outer = edit | fit | (held & seen_now)
+    if mapped:
+        from . import local_refine_material_native as material
+
+        old, archived, receipt["material_index_work"] = material.trial_support(
+            spec,config,obj,live,history,outer,front,angle,mm)
+    else:
+        archived = _old_visibility(old,live.faces,outer,front,angle,guard,repeat=repeat)
     mapped, note = rebase(points, old, frame, fit & archived, held & seen_now & archived, edit & archived, repeat)
     receipt.update(note)
     if mapped is None or not mapped["supported"]:
         return None, {**receipt, "reason": note.get("reason", "same_side_shape_of_current_boundary_conflicts")}
     held_area = int((edit & archived).sum())
     ceiling = np.minimum(.98*cap, np.maximum(0., mapped["gap"] - mapped["half_interval"] - repeat))
-    relation = spec.get("guided_relation")
     if relation is not None:
         if (relation["status"] != "supported" or relation["current_mesh_geometry"] != live.geometry()
                 or relation["target_triangle"] != spec["registration"]["source_triangle"]):
