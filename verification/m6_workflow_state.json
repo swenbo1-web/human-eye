@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在没有可信同组织对应时，M6 单独给出现稿可测站位、跨稿未知和显式造型偏好，能否让模型停止无依据的修复建议、仍能解释偏好取舍？用有可信参照的 Artec 核能否继续试修。",
+    "next_research_question": "分别说明自身曲线与跨稿对应后，只指定旧稿作参考时能否不臆定方向，给不同造型偏好时能否实事求是地说明当前可比较的站位？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -63,28 +63,44 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_REFINE_DECISION_ARGUMENT_RECOVERY_087_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_REFINE_REFERENCE_SHAPE_INTENT_088_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "核原错误到真实恢复请求、试稿、可开四图和实存或撤回。分别核风持恢复依据和造型偏好，验本轮清理后实物。",
+    "callback_action": "按原收发和真实入模证据核两种截线、两方向造型偏好、无对应时的结论与 Artec 正例，复核本轮清理。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_087",
-    "scope": "087",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "frozen_088",
+    "scope": "088",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_reviewed_draft_decision_086",
-    "closed_cycle_commit": "f178edd8ea14c894ee32cbef1f9112b96fd08251",
-    "independent_review": "verification/m6_decision_argument_recovery_087_review/README.md"
+    "prior_closeout_key": "prior_plugin_refine_decision_argument_recovery_087"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_REFINE_REFERENCE_SHAPE_INTENT_088_TASK.md",
+    "contract_blob": "e7dc975dd50be4cfb532e2df9fcd201946baa0a6",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "f178edd8ea14c894ee32cbef1f9112b96fd08251",
+    "baseline_product": "569f81357e1c92fd18b3001d179c3bf8389e43af",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_reference_shape_intent_088/CASEBOOK.json",
+    "casebook_sha256": "8d86e4392228d9e2f0486805e768bcf33466b0b053df1dd21f514a1ad603e01c",
+    "scope": "风持分来源看形状，同组织恢复和用户造型偏好分别判读。两臂四个只读风持会话，Artec 真实试修和撤回单计为工程对照。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_accepted": false,
+    "dispatch_attempts": 0,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_refine_decision_argument_recovery_087": {
     "id": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_DECISION_ARGUMENT_RECOVERY_087_TASK.md",
@@ -126,7 +142,23 @@
     "formal_total_scene_calls": 20,
     "saved_files_checked_with_fresh_blender": 3,
     "autonomous_trial_and_delivery": 1,
-    "decision": "保留隔离候选的同稿错参恢复。一次自然修复交付成立。风持无偏好时的方向判断未过，正式版不变。"
+    "decision": "保留隔离候选的同稿错参恢复。一次自然修复交付成立。风持无偏好时的方向判断未过，正式版不变。",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "核原错误到真实恢复请求、试稿、可开四图和实存或撤回。分别核风持恢复依据和造型偏好，验本轮清理后实物。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_087",
+      "scope": "087",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_reviewed_draft_decision_086",
+      "closed_cycle_commit": "f178edd8ea14c894ee32cbef1f9112b96fd08251",
+      "independent_review": "verification/m6_decision_argument_recovery_087_review/README.md"
+    }
   },
   "prior_plugin_refine_reviewed_draft_decision_086": {
     "id": "M6-PLUGIN-REFINE-REVIEWED-DRAFT-DECISION-086",
@@ -3147,7 +3179,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "087 独立复核完成。Artec 自然格在时限内交付，已有稿恢复两臂均成功；风持无同组织时的方向未过。已核本批清理，未派下一轮，未部署或推送。",
+  "last_observed_status": "087 已独立复核。088 已从普通原包、模型实收和两份原生三角表复算风持 46 个站位，固定同框双线各自可量而不能作恢复目标的反例及正式题文，待派发。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
