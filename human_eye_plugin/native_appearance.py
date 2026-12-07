@@ -32,10 +32,10 @@ def checkpoint(deadline):
             'native_appearance_deadline')
 
 
-def _opaque_material(material):
+def _opaque_material(material, *, allow_sided=False):
     if material is None:
         return ('default_opaque',)
-    require(not material.use_backface_culling,
+    require(allow_sided or not material.use_backface_culling,
             'native_appearance_single_sided_material_unsupported')
     require(material.use_nodes and material.node_tree is not None, 'native_appearance_material_unsupported')
     outputs = [node for node in material.node_tree.nodes if node.type == 'OUTPUT_MATERIAL'
@@ -55,7 +55,8 @@ def _opaque_material(material):
             socket = shader.inputs[key]
             require(not socket.is_linked and socket.default_value == expected,
                     'native_appearance_opacity_unproved')
-    return (material.name, shader.type)
+    return ((material.name, shader.type, "front_only") if material.use_backface_culling
+            else (material.name, shader.type))
 
 
 def _sequencer_preserves_camera(scene, render):
@@ -84,6 +85,157 @@ def _sequencer_preserves_camera(scene, render):
     except Exception:
         # Missing or unreadable RNA cannot establish that rendering is safe.
         return False
+
+
+def _deform_rig(obj):
+    """Admit a single visible Armature deform with identical viewport/render switches."""
+    mods = list(obj.modifiers)
+    if not mods:
+        return None
+    require(len(mods) == 1 and mods[0].type == 'ARMATURE',
+            'native_appearance_evaluated_visibility_unsupported')
+    mod = mods[0]
+    rig = mod.object
+    require(mod.show_render and mod.show_viewport and rig is not None
+            and rig.type == 'ARMATURE' and not rig.is_instancer
+            and not obj.data.shape_keys and not len(rig.modifiers)
+            and 0 < len(rig.pose.bones) <= 512, 'native_appearance_armature_state_unproved')
+    return rig
+
+
+def _surface_signature(host, graph, obj, *, expected=None, deadline=None):
+    """Bind this graph's ordered vertices, original face addresses, opacity and pose."""
+    import numpy as np
+    if deadline is not None:
+        checkpoint(deadline)
+    evaluated = obj.evaluated_get(graph)
+    rig = _deform_rig(obj)
+    scale = host._scale()
+    # The existing scene limit is also checked before a full viewport capture is admitted.
+    require(len(evaluated.data.vertices) <= _MAX_NATIVE_VERTICES
+            and len(evaluated.data.loops) <= 3 * _MAX_NATIVE_TRIANGLES,
+            'native_appearance_geometry_budget')
+    mesh = evaluated.to_mesh()
+    require(mesh is not None, 'native_appearance_surface_binding_unproved')
+    try:
+        def column(rows, name, width, dtype):
+            array = np.empty(len(rows) * width, dtype=dtype)
+            rows.foreach_get(name, array)
+            return array.reshape(len(rows), width)
+        mesh.calc_loop_triangles()
+        require(len(mesh.loop_triangles) <= _MAX_NATIVE_TRIANGLES, 'native_appearance_geometry_budget')
+        co = column(mesh.vertices, 'co', 3, np.float32)
+        matrix = np.asarray(evaluated.matrix_world, dtype=np.float64)
+        faces = column(mesh.loop_triangles, 'vertices', 3, np.int32)
+        polygons = column(mesh.loop_triangles, 'polygon_index', 1, np.int32)
+        corners = column(mesh.loop_triangles, 'loops', 3, np.int32)
+        slots = column(mesh.loop_triangles, 'material_index', 1, np.int32)
+        if rig is not None:
+            base = obj.data
+            # For triangular source polygons the original source-face and corner addresses
+            # can be checked directly without retessellating the user's source data.
+            require(len(base.vertices) == len(co) and len(base.polygons) == len(faces)
+                    and len(base.loops) == 3 * len(faces)
+                    and (column(base.polygons, 'loop_total', 1, np.int32) == 3).all(), 'native_appearance_armature_source_rows_unproved')
+            starts = column(base.polygons, 'loop_start', 1, np.int32)
+            refs = column(base.loops, 'vertex_index', 1, np.int32).ravel()
+            require(np.array_equal(polygons[:, 0], np.arange(len(faces)))
+                    and np.array_equal(corners, starts + np.arange(3))
+                    and np.array_equal(faces, refs[corners])
+                    and np.array_equal(slots, column(base.polygons, 'material_index', 1, np.int32)),
+                    'native_appearance_armature_source_rows_unproved')
+        if expected is not None:
+            require(np.array_equal(faces, expected['faces']) and len(co) == len(expected['vertices']),
+                    'native_appearance_evaluated_capture_mismatch')
+            # Match the resident producer's Python float sum, including its compensated
+            # rounding on newer Python. Never enlarge an equality tolerance for stale data.
+            rows = matrix.tolist()
+            for start in range(0, len(co), 1024):
+                if deadline is not None:
+                    checkpoint(deadline)
+                local = co[start:start+1024].tolist()
+                world = [[(sum((row[0]*x, row[1]*y, row[2]*z))+row[3])*scale
+                          for row in rows[:3]] for x, y, z in local]
+                require(np.array_equal(world, expected['vertices'][start:start+1024]),
+                        'native_appearance_evaluated_capture_mismatch')
+        descriptor = [_opaque_material(s.material, allow_sided=True) for s in evaluated.material_slots]
+        h = hashlib.sha256()
+        for arr in (co, matrix, faces, polygons, corners, slots):
+            h.update(struct.pack('!I', arr.size))
+            h.update(arr.tobytes(order='C'))
+        signature = [h.hexdigest(), scale, descriptor, obj.name_full]
+        if rig is not None:
+            e = rig.evaluated_get(graph)
+            signature.extend([rig.name_full, e.data.pose_position,
+                              [[b.name, [list(v) for v in b.matrix]] for b in e.pose.bones]])
+        if deadline is not None:
+            checkpoint(deadline)
+        return digest(signature)
+    finally:
+        evaluated.to_mesh_clear()
+
+
+@contextmanager
+def _checked_render(host, deadline, header, before_render=None):
+    """For admitted skinned or single-sided meshes require the actual render graph before publishing."""
+    expected = header.get('evaluated_surfaces')
+    proof = None
+    if not expected:
+        with _render_file(host, deadline, before_render) as item:
+            yield (*item, proof)
+        return
+
+    scene = host.scene
+    view_layer = host.view_layer.name
+    frame = (int(scene.frame_current), float(scene.frame_subframe))
+    objects = {host.object_id(o): o for o in scene.objects if o.type == 'MESH'}
+    seen = []
+    def check_render(actual_scene, graph=None):
+        if graph is None or graph.mode != 'RENDER':
+            return
+        try:
+            same_scene = getattr(actual_scene, 'original', actual_scene) == scene
+            require(same_scene and graph.view_layer.name == view_layer
+                    and (int(actual_scene.frame_current), float(actual_scene.frame_subframe)) == frame
+                    and len(seen) < 4, 'native_appearance_render_surface_unproved')
+            drawn = set()
+            for instance in graph.object_instances:
+                ob = instance.object
+                if not instance.show_self or ob.hide_render:
+                    continue
+                require(not instance.is_instance and ob.type in ('ARMATURE', 'MESH', 'LIGHT', 'CAMERA', 'EMPTY'),
+                        'native_appearance_render_surface_unproved')
+                if ob.type == 'MESH':
+                    require(ob.visible_camera and not ob.is_holdout and not ob.is_shadow_catcher,
+                            'native_appearance_render_surface_unproved')
+                    drawn.add(host.object_id(ob.original))
+            width, height = header['camera']['size_px']
+            require(drawn == set(expected) and _camera_pose(host, graph, actual_scene.camera, width, height)
+                    == header['camera'], 'native_appearance_render_surface_unproved')
+            receipt = {key: _surface_signature(host, graph, objects[key], deadline=deadline)
+                       for key in expected}
+            seen.append(receipt == expected)
+        except Exception:
+            # A handler exception alone does not cancel a Blender render. Carry it to the issuer.
+            seen.append(False)
+    handlers = host.bpy.app.handlers.frame_change_post
+    handlers.append(check_render)
+    try:
+        with _render_file(host, deadline, before_render) as item:
+            checkpoint(deadline)
+            require(seen and all(seen), 'native_appearance_render_surface_unproved')
+            proof = dict(mode='RENDER', callback_count=len(seen), object_count=len(expected),
+                         ordered_surface_sha256=digest(expected))
+            yield (*item, proof)
+    finally:
+        handlers.remove(check_render)
+
+
+def _front_normal(vertices, face, direction):
+    a, b, c = (vertices[i] for i in face)
+    normal = _v_cross([b[i]-a[i] for i in range(3)], [c[i]-a[i] for i in range(3)])
+    length = math.sqrt(_v_dot(normal, normal))
+    return length > 0 and _v_dot(normal, direction) < -1e-7 * length
 
 
 def _header(host, capture, deadline):
@@ -138,17 +290,21 @@ def _header(host, capture, deadline):
                 visit(child, excluded, altered)
 
     visit(layer.layer_collection)
+    in_view = [o for o in by_id.values() if o.name in active and not o.hide_render]
+    deformers = {mod.object.name for obj in in_view for mod in obj.modifiers
+                 if getattr(mod, 'type', None) == 'ARMATURE' and getattr(mod, 'object', None) is not None}
     for obj in scene.objects:
         if obj.name not in active or obj.hide_render:
             continue
-        require(obj.type in ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+        require((obj.type in ('MESH', 'LIGHT', 'CAMERA', 'EMPTY')
+                 or (obj.type == 'ARMATURE' and obj.name in deformers))
                 and not getattr(obj, 'is_instancer', False),
                 'native_appearance_non_mesh_render_source_unsupported')
     require(len(by_id) <= 32 and
             sum(len(mesh['faces']) for mesh in capture['meshes']) <= _MAX_NATIVE_TRIANGLES and
             sum(len(mesh['vertices']) for mesh in capture['meshes']) <= _MAX_NATIVE_VERTICES,
             'native_appearance_geometry_budget')
-    materials, visible = {}, []
+    materials, visible, front_only, has_deformer = {}, [], [], False
     for mesh in capture['meshes']:
         oid = mesh['object_id']
         obj = by_id[oid]
@@ -159,17 +315,36 @@ def _header(host, capture, deadline):
             continue
         require(obj.visible_camera and not obj.is_holdout and not obj.is_shadow_catcher
                 and not getattr(obj, 'is_instancer', False)
-                and not obj.modifiers and not obj.particle_systems,
+                and not obj.particle_systems,
                 'native_appearance_evaluated_visibility_unsupported')
         visible.append(oid)
-        materials[oid] = [_opaque_material(slot.material) for slot in obj.material_slots]
+        rig = _deform_rig(obj)
+        has_deformer = has_deformer or rig is not None
+        allow_sided = render.engine == 'BLENDER_EEVEE'
+        if rig is not None:
+            require(allow_sided, 'native_appearance_armature_state_unproved')
+        materials[oid] = [_opaque_material(slot.material, allow_sided=allow_sided) for slot in obj.material_slots]
+        if rig is not None or any(len(desc) == 3 for desc in materials[oid]):
+            eval_slots = [_opaque_material(slot.material, allow_sided=allow_sided)
+                          for slot in obj.evaluated_get(graph).material_slots]
+            require(eval_slots == materials[oid], 'native_appearance_evaluated_material_unproved')
+        if any(len(desc) == 3 and desc[-1] == 'front_only' for desc in materials[oid]):
+            require(obj.evaluated_get(graph).matrix_world.to_3x3().determinant() > 0,
+                    'native_appearance_sided_transform_unproved')
+            front_only.append(oid)
+    extra = {}
+    if has_deformer or front_only:
+        source = {m['object_id']: m for m in capture['meshes']}
+        extra = dict(evaluated_surfaces={key: _surface_signature(host, graph, by_id[key],
+                         expected=source[key], deadline=deadline) for key in visible},
+                     potential_backface_culling=front_only, frame_subframe=float(scene.frame_subframe))
     if deadline is not None:
         checkpoint(deadline)
     return dict(capture_state=capture['capture_state'], source_revision=capture['revision'],
         host_identity=capture['host_identity'], display_sha256=display['sha256'],
         camera=pose, visible_host_ids=visible, engine=render.engine,
         appearance_domain_sha256=digest(materials), frame_number=scene.frame_current,
-        opacity='opaque_only',
+        opacity='opaque_only', **extra,
         # Older RGB bindings have no channel field. Preserve that exact domain;
         # RGBA must carry its own current output setting in the frame identity.
         **({'color_mode': color_mode} if color_mode == 'RGBA' else {}))
@@ -322,7 +497,7 @@ def _read_png(path, size, color_mode):
     return png
 
 
-def _issue(host, binding, before, png, elapsed, *, parent_id=None, parent_binding=None):
+def _issue(host, binding, before, png, elapsed, *, parent_id=None, parent_binding=None, render_proof=None):
     identity = uuid.uuid4().hex
     store = _store(host)
     card = {'binding':binding, 'tree':None, 'offsets':None}
@@ -336,7 +511,8 @@ def _issue(host, binding, before, png, elapsed, *, parent_id=None, parent_bindin
         del store[next(iter(store))]
     return dict(native_frame_id=identity, binding=binding, capture_state_before=before['capture_state'],
         image_base64=base64.b64encode(png).decode('ascii'),
-        image_sha256=hashlib.sha256(png).hexdigest(), render_elapsed_ns=elapsed, render_restored=True)
+        image_sha256=hashlib.sha256(png).hexdigest(), render_elapsed_ns=elapsed, render_restored=True,
+        **({'evaluated_render_proof': render_proof} if render_proof is not None else {}))
 
 
 def render(host, deadline_ns):
@@ -345,7 +521,7 @@ def render(host, deadline_ns):
         before = _header(host, _capture(host), deadline_ns)
         settings = host.scene.render
         filepath = settings.filepath
-        with _render_file(host, deadline_ns) as (temporary, result, elapsed):
+        with _checked_render(host, deadline_ns, before) as (temporary, result, elapsed, proof):
             require('FINISHED' in result, 'native_appearance_render_failed')
             checkpoint(deadline_ns)
             after = _header(host, _capture(host), deadline_ns)
@@ -353,7 +529,7 @@ def render(host, deadline_ns):
                     'native_appearance_scene_changed_during_render')
             png = _read_png(temporary, after['camera']['size_px'], after.get('color_mode', 'RGB'))
             checkpoint(deadline_ns)
-        return _issue(host, after, before, png, elapsed)
+        return _issue(host, after, before, png, elapsed, render_proof=proof)
 
 
 def _checked_pixel(pose, pixel):
@@ -446,7 +622,7 @@ def render_context(host, native_frame_id, pixel, deadline_ns):
                         'native_appearance_context_projection_mismatch')
                 require(_stable_after_render(before, {**active, 'camera':parent_pose}),
                         'native_appearance_context_source_changed')
-                with _render_file(host, deadline_ns) as (temporary, result, elapsed):
+                with _checked_render(host, deadline_ns, active) as (temporary, result, elapsed, proof):
                     require('FINISHED' in result, 'native_appearance_render_failed')
                     rendered = _header(host, _capture(host), deadline_ns)
                     require(_stable_after_render(active, rendered),
@@ -475,11 +651,11 @@ def render_context(host, native_frame_id, pixel, deadline_ns):
             return dict(receipt, context_error=failure, capture_state_before=before['capture_state'],
                         render_elapsed_ns=elapsed, render_restored=True)
         return dict(_issue(host, {**after, 'camera':child_pose}, before, png, elapsed,
-                           parent_id=native_frame_id, parent_binding=after),
+                           parent_id=native_frame_id, parent_binding=after, render_proof=proof),
                     **receipt, parent_window=window)
 
 
-def _tree(capture, visible):
+def _tree(capture, visible, front_only=()):
     from mathutils.bvhtree import BVHTree
     vertices, faces, offsets, owners = [], [], [0], []
     for index, mesh in enumerate(capture['meshes']):
@@ -490,7 +666,13 @@ def _tree(capture, visible):
         faces.extend([base + i for i in row] for row in mesh['faces'])
         offsets.append(len(faces))
         owners.append(index)
-    return BVHTree.FromPolygons(vertices, faces, all_triangles=True), (offsets, owners)
+    mapping = (offsets, owners)
+    if front_only:
+        # Multiple slots can mix culling. Conservatively apply the front proof to the whole object.
+        guarded = {i: (m['vertices'], m['faces']) for i, m in enumerate(capture['meshes'])
+                   if m['object_id'] in front_only}
+        mapping = (*mapping, guarded)
+    return BVHTree.FromPolygons(vertices, faces, all_triangles=True), mapping
 
 
 
@@ -537,8 +719,12 @@ def _ray_at(tree, mapping, pose, rc):
     point, _, idx, _ = tree.ray_cast(start, direction.normalized(), direction.length)
     if point is None:
         return None, 'background_pixel'
-    offsets, owners = mapping
+    offsets, owners = mapping[:2]
     segment = bisect_right(offsets, idx) - 1
+    if len(mapping) == 3 and owners[segment] in mapping[2]:
+        verts, faces = mapping[2][owners[segment]]
+        if not _front_normal(verts, faces[idx-offsets[segment]], direction.normalized()):
+            return None, 'single_sided_first_surface_unproved'
     depth = -(view @ Vector((*point, 1.))).z
     require(0 < depth and pose['clip_start_m'] - 1e-6 <= depth <= pose['clip_end_m'] + 1e-6,
             'native_appearance_invalid_ray_depth')
@@ -706,7 +892,7 @@ def render_oblique(host, native_frame_id, pixel, camera_axes, source, deadline_n
         ownership = source['object_index'], source['source_triangle_index']
 
         if card['tree'] is None:
-            card['tree'], card['offsets'] = _tree(capture, set(before['visible_host_ids']))
+            card['tree'], card['offsets'] = _tree(capture, set(before['visible_host_ids']), before.get('potential_backface_culling', ()))
         tree, mapping = card['tree'], card['offsets']
         original, _ = _ray_at(tree, mapping, prior_pose, (pixel['row'], pixel['column']))
         require(_same_camera_point(original, point, ownership), 'native_oblique_prior_front_surface_unproved')
@@ -755,7 +941,7 @@ def render_oblique(host, native_frame_id, pixel, camera_axes, source, deadline_n
                 # No appearance cache: unchanged geometry does not establish
                 # unchanged texture, lighting or shading.
                 checkpoint(deadline_ns)
-                with _render_file(host, deadline_ns, count_render) as (temporary, result, elapsed):
+                with _checked_render(host, deadline_ns, active, count_render) as (temporary, result, elapsed, render_evidence):
                     require('FINISHED' in result, 'native_appearance_render_failed')
                     rendered = _header(host, _capture(host), deadline_ns)
                     require(scene.camera == camera and camera.data == data
@@ -793,7 +979,7 @@ def render_oblique(host, native_frame_id, pixel, camera_axes, source, deadline_n
             return dict(receipt, oblique_error=failure, capture_state_before=before['capture_state'],
                         render_elapsed_ns=elapsed, render_restored=True)
         return dict(_issue(host, {**after, 'camera': actual_pose}, before, png, elapsed,
-                           parent_id=native_frame_id, parent_binding=after),
+                           parent_id=native_frame_id, parent_binding=after, render_proof=render_evidence),
                     **receipt, reproduction=reproduction, same_surface=proof)
 
 
@@ -811,7 +997,7 @@ def pick(host, native_frame_id, pixel, deadline_ns):
         before = time.perf_counter_ns()
         built = card['tree'] is None
         if built:
-            card['tree'], card['offsets'] = _tree(capture, set(header['visible_host_ids']))
+            card['tree'], card['offsets'] = _tree(capture, set(header['visible_host_ids']), header.get('potential_backface_culling', ()))
         checkpoint(deadline_ns)
         hit, reason = _ray_at(card['tree'], card['offsets'], pose, (pixel['row'], pixel['column']))
         checkpoint(deadline_ns)
