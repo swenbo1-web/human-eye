@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "同一中档和 8° 折角限制下，在通过与失败的两个力度间多一次只读中点试算，能否在模型选点和新留验点上提高真实整片收益，并保持遮挡、接触和保护检查？",
+    "next_research_question": "在可见、可对应且已许可的眼下皮肤上，匹配总位移和保护条件后，按损前参照分配位移能否同时降低中心凹差与边缘坡度或法线偏差，并在独立角色复现？保留原 524 面分母，另报 243 面可见侧和 281 面遮挡侧，不据遮挡评分扩大许可。",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -44,16 +44,37 @@
         "originals": "D:/HumanEye/runs/M4-M6-ARTEC-CURRENT-SURFACE-HANDOFF-001/review_admin/ORIGINALS.json",
         "originals_sha256": "7ee5e0fffda51f2c13f7cbe3c6595cc82b298923f89c5b36377a636c50abcc73",
         "verified_original_files": 41,
-        "ordinary_m6_rpc_ids_independently_matched": [5, 6, 7, 8],
+        "ordinary_m6_rpc_ids_independently_matched": [
+          5,
+          6,
+          7,
+          8
+        ],
         "preselected_current_points_matched": 2,
         "formal_082_calls_used": 0
       },
       "formal_082_review": "verification/m6_m4_guided_refine_082_review/README.md",
-      "formal_082_m4_adoption": {"eligible_sessions": 1, "sessions_using_m4": 0, "m6_calls_in_b": 16},
+      "formal_082_m4_adoption": {
+        "eligible_sessions": 1,
+        "sessions_using_m4": 0,
+        "m6_calls_in_b": 16
+      },
       "formal_083_review": "verification/m6_selected_point_reinspection_083_review/README.md",
-      "formal_083_m4_adoption": {"eligible_B_sessions": 1, "B_sessions_using_m4": 1, "B_requested_obliques_received_and_reidentified": 2, "A_sessions_using_m4": 0, "artec_end_to_end_edits": "0/2"},
+      "formal_083_m4_adoption": {
+        "eligible_B_sessions": 1,
+        "B_sessions_using_m4": 1,
+        "B_requested_obliques_received_and_reidentified": 2,
+        "A_sessions_using_m4": 0,
+        "artec_end_to_end_edits": "0/2"
+      },
       "formal_084_review": "verification/m6_cheekward_center_direction_084_review/README.md",
-      "formal_084_m4_adoption": {"B_selected_points_reinspected": 2, "B_native_obliques_received_together": 2, "A_m4_calls": 0, "A_model_saved": 1, "B_model_trials": 0},
+      "formal_084_m4_adoption": {
+        "B_selected_points_reinspected": 2,
+        "B_native_obliques_received_together": 2,
+        "A_m4_calls": 0,
+        "A_model_saved": 1,
+        "B_model_trials": 0
+      },
       "formal_083_direction_finding": "A 的原生面 73260 中心恢复量独立读回 +0.907712 mm，3.5 mm 远端面 219218 三顶点逐位未动。两版共有的脸颊坡度分支在 A 的实收回包给出 -0.907719 mm 并拒绝。B 横向分支复量另一点，实际在查许可前用尽额度。风持跨稿同组织 0/81，正式无改动，模型终答仍给方向。",
       "m4_main": "e0597ddaadc9dcc24946e5fbde17ade392bf91d3",
       "m4_native_review": "https://github.com/swenbo1-web/human-eye/blob/7a9da9078bf19583b5fb5ebd4279eff88d9c830f/verification/m4_native_desktop_and_fixation_coverage_001/INDEPENDENT_REVIEW.md",
@@ -70,21 +91,22 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
-    "continue_current_cycle": true,
+    "continue_current_cycle": false,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
     "callback_action": "独立重开真实试稿，核原中档的上下界与实际中点、524 面整片收益、另一处预锁落点、回退与保护，验证原图和清理。",
     "research_paused": false,
-    "phase": "awaiting_implementation_callback_091",
+    "phase": "reviewed_and_cleaned_091",
     "scope": "091",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_subdivided_skin_vertex_visibility_090"
+    "prior_closeout_key": "prior_plugin_subdivided_skin_vertex_visibility_090",
+    "independent_review": "verification/m6_continuous_stroke_midpoint_091_review/README.md"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
-    "status": "dispatched_waiting_for_implementation",
+    "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_CONTINUOUS_STROKE_MIDPOINT_091_TASK.md",
     "contract_blob": "43bd8618454278905d5da595b57c559f5f81c41e",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -101,7 +123,7 @@
     "cleanup_required": true,
     "dispatch_attempts": 1,
     "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "contract_commit": "1ebf176fd9230fbefc08a775b90ed6e54b256f53",
     "dispatch_receipt": {
       "tool": "send_message_to_thread",
@@ -110,7 +132,41 @@
       "isError": false,
       "event": "accepted_for_delivery",
       "implementation_results_received": false
-    }
+    },
+    "implementation_commit": "d237926b72c04a693481db915d474cd683f268a5",
+    "candidate_product": "aaa07d3dc734b15d62c7b54e36535ebbd838224f",
+    "review": "verification/m6_continuous_stroke_midpoint_091_review/README.md",
+    "review_result": "verification/m6_continuous_stroke_midpoint_091_review/RESULT.json",
+    "review_commit": "1b84df76ded86176243e6a54020dc63dde6f4912",
+    "review_result_sha256": "4deb4f661a706d23d6c6cf1faf98b9e12afba8dd0fdf2d8050181bae9dabc98d",
+    "raw_inventory_sha256": "c2e5ce9a00a6557398e473254ecb6d8c48f0bcb03ae9a6ad27d9204779e0f32d",
+    "fixed_524_face_axial_rms_gains_mm": {
+      "main": 0.023294542352472802,
+      "second": 0.02133034134450229,
+      "model": 0.028000418976137476
+    },
+    "two_fixed_point_midpoints_accepted": 2,
+    "formal_sessions_run": 1,
+    "natural_point": 73242,
+    "natural_midpoint_used": false,
+    "ordinary_no_match": {
+      "wind": "0/81",
+      "plane": "0/81"
+    },
+    "independent_partition": {
+      "near_triangles": 243,
+      "far_triangles": 281,
+      "near_RMS_model_before_mm": 0.2780174157698542,
+      "near_RMS_model_after_mm": 0.2035147869028228,
+      "far_share_model_squared_error_after": 0.7549370947900996,
+      "native_reads": 10056,
+      "new_edit_permission": false,
+      "changed_frozen_score": false
+    },
+    "decision": "原定两工程位置均过门，保留隔离候选。一份自然稿交付，实际选回原半档。远侧残差不能签发眼下落笔。",
+    "cleanup_completed": true,
+    "cleanup_files": 607,
+    "cleanup_logical_bytes": 468923528
   },
   "prior_plugin_subdivided_skin_vertex_visibility_090": {
     "id": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
@@ -3387,8 +3443,8 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "091 固定合同已送到既有实施对话一次。留验点已预锁，两个已知实存位移场的折角预检结果相反。尚无 091 普通试笔、成品或自然验收，等完成回报后独立复核。",
-  "pending_followup": true,
+  "last_observed_status": "091 独立复核并清理完成。三份成品冷开，两个固定点与一个自然稿通过原定轴向门。受测表面中 243 面可见，另 281 面在头部远侧；两组只读分列。未启下一轮、部署或推送。",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
