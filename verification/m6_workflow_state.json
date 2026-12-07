@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "在已核同一原面的内部细分共边，能否用有内点余量的双视证据核实角点，或在角点仍固定时平滑分配位移，并保住真实窄遮挡、原 8° 折角和正常区约束？",
+    "next_research_question": "面内取样加精确顶点首层验证，能否在仍拒绝同材质近遮挡和重合壳层的前提下，恢复同源细分旧稿对连续眼下试笔的支持？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -63,27 +63,44 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_LOCAL_SURFACE_CORRESPONDENCE_089_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_SUBDIVIDED_SKIN_VERTEX_VISIBILITY_090_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "核对两端材料身份和留验误差、风持替换区及歧义反例、真实试修与独立重开，核清理后原件。",
+    "callback_action": "据真实双视首层、面内取样和原生数组核验细分共边、精确位置遮挡与试修质量，复查成品和清理。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_089",
-    "scope": "089",
-    "cleanup_completed": true,
-    "implementation_received": true,
-    "independent_review": "verification/m6_local_surface_correspondence_089_review/README.md",
+    "phase": "frozen_090",
+    "scope": "090",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_reference_shape_intent_088"
+    "prior_closeout_key": "prior_plugin_local_surface_correspondence_089"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_SUBDIVIDED_SKIN_VERTEX_VISIBILITY_090_TASK.md",
+    "contract_blob": "cbc1415c737a3e0815d647a45ac92dfd4540897e",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "d563b20a0d9e820d75f9279d2bc017e4e0971273",
+    "baseline_product": "4f43289e6c5f8857ce336810498f405643462ff3",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_subdivided_skin_visibility_090/CASEBOOK.json",
+    "casebook_sha256": "146fc6bbcff7223b84d2818abf5538deec97c517640605bb1497a36e30c3f2cf",
+    "scope": "同源细分旧稿上的角点可见性、实际位移与剩余误差。复用原中档和求解器，区分正面只挡精确点、后置和重叠错层。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_local_surface_correspondence_089": {
     "id": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_LOCAL_SURFACE_CORRESPONDENCE_089_TASK.md",
@@ -123,6 +140,22 @@
       "isError": false,
       "event": "accepted_for_delivery",
       "implementation_results_received": false
+    },
+    "review_commit": "27216757fbc72e39c527f864fcce558675b1de24",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "核对两端材料身份和留验误差、风持替换区及歧义反例、真实试修与独立重开，核清理后原件。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_089",
+      "scope": "089",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "independent_review": "verification/m6_local_surface_correspondence_089_review/README.md",
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_refine_reference_shape_intent_088"
     }
   },
   "prior_plugin_refine_reference_shape_intent_088": {
@@ -3273,7 +3306,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "089 已独立核查并完成清理复验。128 个留验点全部配对，实际试笔低于收益门槛，已从固定源码复现造成减量的五处共边双视拒绝。无新成品、正式模型投递、远端更新或下一轮派送。",
+  "last_observed_status": "090 规划预检及固定合同完成，已区分真实遮住精确顶点和邻点仍可见的情况。待向既有实施对话派送。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
