@@ -1,5 +1,6 @@
 """Sample two caller-selected original images without altering a repair scope."""
 from collections import Counter
+from itertools import groupby
 from time import perf_counter_ns
 
 import numpy as np
@@ -179,6 +180,83 @@ def _brief_region(result):
         "same_location_history":history,"section":section}
 
 
+def _sample_extreme(run, height):
+    offsets = [offset for offset, value in run if value == height]
+    return {"first_offset_mm": offsets[0], "outward_mm": height, "ties": len(offsets)}
+
+
+def _sample_runs(trace):
+    runs = []
+    for measured, stations in groupby(trace, key=lambda station: station[1] is not None):
+        run = list(stations)
+        first, last = run[0], run[-1]
+        record = {"measured": measured, "stations": len(run),
+                  "first_offset_mm": first[0], "last_offset_mm": last[0]}
+        if measured:
+            heights = [height for _, height in run]
+            record.update(lowest_sample=_sample_extreme(run, min(heights)),
+                          highest_sample=_sample_extreme(run, max(heights)))
+            if len(run) > 1:
+                change = last[1] - first[1]
+                record.update(outward_change_between_sampled_ends_mm=round(change, 6),
+                              secant_mm_per_mm=round(change / (last[0] - first[0]), 6))
+        runs.append(record)
+    return runs
+
+
+def _shape_intent(sections, sources, cross, comparison):
+    separate = {}
+    for role, row in sections.items():
+        section = row["section"]
+        trace = section.get("trace_mm", [])
+        separate[role] = {
+            "source": row["source"], "image_ref": row["image_ref"],
+            "anchor_pixel": section.get("anchor_pixel"), "anchor_triangle": section.get("anchor_triangle"),
+            "axis": section.get("axis"),
+            "skin_material_registered": sources[row["source"]]["skin_material_slots"] is not None,
+            "covered_stations": sum(height is not None for _, height in trace),
+            "requested_stations": section.get("stations"),
+            "missing_station_reasons": section.get("missing_station_reasons", {}),
+            "section_status": section["status"], "anchor_failure": section.get("reason"), "runs": _sample_runs(trace),
+        }
+    current_role = next((role for role, row in sections.items() if row["source"] == "current"), None)
+    current = sections[current_role]["section"] if current_role else {}
+    start = []
+    for offset, height in current.get("trace_mm", []):
+        if offset < 0:
+            continue
+        if height is None or (not start and offset != 0):
+            break
+        start.append([offset, height])
+    return {
+        "separate_sections": separate,
+        "measurement_basis": (
+            "Each section uses its own anchor and original view. Values are relative outward heights in mm. "
+            "Runs follow sampled stations; extrema refer to samples, and secant is the average between sampled endpoints."
+        ),
+        "restoration": {
+            "status": cross["status"],
+            "material_pair_coverage": cross["coverage"],
+            "restoration_direction": None, "target_surface": None, "displacement_mm": None,
+            "needed_evidence": cross.get("needed_reference", "An individually verified point pair and bound assessment."),
+            "limit": "The regional feature difference compares separate shapes."
+                     if comparison["status"] == "local_sections_only" else "The full-section feature difference is unknown.",
+        },
+        "preference_comparison": {
+            "applies_when": "The user names a design preference.",
+            "current_selection_role": current_role,
+            "current_axis": current.get("axis"),
+            "contiguous_from_current_anchor_mm": start,
+            "use": (
+                "Use the same view, anchor and measured stations to compare the initial rise or fall. "
+                "Use the sampled extrema and following measured stations to describe the turn, such as a rise after a sampled low. "
+                "Missing runs remain unknown. The user's preferred shape is a design choice."
+            ),
+            "geometry_edit_authorized": False,
+        },
+    }
+
+
 class ReadSurfaces:
     def __init__(self, spec, sources, obj, mesh, materials, world, archive, scene, graph, factor):
         self.spec = spec
@@ -302,9 +380,9 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
         result["_observation_correspondence"] = correspondence
         result["regional_work"]["wall_ns"] = perf_counter_ns() - began
     if spec["guided_reference"].get("reviewed_draft_decision"):
-        sections = [{"source": row["source"], "source_sha256": row["source_sha256"],
-                     "original_link": row["original_link"], "image_ref": row["selection"]["image_ref"],
-                     "section": _brief_region(row)["section"]} for row in results.values()]
+        sections = {role: {"source": row["source"], "source_sha256": row["source_sha256"],
+                          "original_link": row["original_link"], "image_ref": row["selection"]["image_ref"],
+                          "section": _brief_region(row)["section"]} for role, row in results.items()}
         counts = {key: {name: row["coverage"][name] for name in ("paired_same_material_location", "attempted")}
                   for key, row in results.items()}
         paired = any(row["paired_same_material_location"] for row in counts.values())
@@ -315,7 +393,10 @@ def regional_comparison(spec, sources, config, obj, mesh, materials, scene, grap
                          needed_reference="A corresponding current-pose view with visible matching native material points.")
         else:
             cross["point_evidence"] = "See separately verified point pairs. Region-wide restoration direction remains unknown."
-        shape = {"sections_in_source_order": sections, "cross_draft_same_material": cross,
+        shape = {"shape_intent": _shape_intent(sections, sources, cross, result["feature_comparison"]),
+                 "sections_in_source_order": list(sections.values()), "cross_draft_same_material": cross,
                  "decision": "Report the two local shapes separately. Leave direction unknown where no cross-draft evidence exists."}
         result = {"shape_evidence": shape, **result}
+        result["regional_work"]["wall_ns"] = perf_counter_ns() - began
+        native.guard_deadline(spec)
     return result
