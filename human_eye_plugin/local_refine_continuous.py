@@ -119,18 +119,47 @@ def continuous_stroke(points, faces, axis, radial, eligible, seeds, fixed, *, ma
                           float(peak_limit / field.max()), float(slope_limit / max(gradient, 1e-12)))
     outcome.update(connected_vertices=len(moving), native_edges=len(edges),
                    requested_scale=float(scale_target), feasible_scale=accepted_amount, attempts=[])
-    for shrink in (1., .5, .25, .125):
+    fold_limit = MAX_FOLD_INCREASE_DEG - ROUNDING_RESERVE_DEG
+
+    def check_strength(shrink):
         guard()
         trial = field * (accepted_amount * shrink)
-        proof = fold_evidence(points, points + trial[:, None] * axis, faces, trial > 0.)
-        outcome["attempts"].append({"scale": shrink, **proof})
+        moved = trial > 0.
+        checking = perf_counter_ns()
+        proof = fold_evidence(points, points + trial[:, None] * axis, faces, moved)
+        attempt = {"scale": shrink, **proof, "fold_wall_ns": perf_counter_ns() - checking}
+        outcome["attempts"].append(attempt)
+        return trial, moved, attempt
+
+    previous, previous_moved = None, None
+    for shrink in (1., .5, .25, .125):
+        trial, moved, proof = check_strength(shrink)
         if proof["status"] == "unknown":
+            return finish(None, "native_continuous_fold_cap_unverified")
+        if proof["status"] == "pass" and proof["max_increase_deg"] <= fold_limit:
             break
-        if proof["status"] == "pass" and proof["max_increase_deg"] <= MAX_FOLD_INCREASE_DEG - ROUNDING_RESERVE_DEG:
-            outcome.update(planned_total_mm=float(trial.sum()), planned_peak_mm=float(trial.max()),
-                           matched_before_native_rounding=bool(abs(accepted_amount * shrink - scale_target) <= 1e-10))
-            return finish(trial, "native_continuous_outward_stroke")
-    return finish(None, "native_continuous_fold_cap_unverified")
+        previous, previous_moved = proof, moved
+    else:
+        return finish(None, "native_continuous_fold_cap_unverified")
+
+    selected = shrink
+    if previous is not None:
+        higher_fold = previous.get("max_increase_deg")
+        # A flip or an unknown has no measured fold angle to bracket.
+        # Identical endpoint masks keep the same affected edge set throughout this interval.
+        if (higher_fold is not None and np.isfinite(higher_fold) and higher_fold > fold_limit
+                and np.array_equal(previous_moved, moved)):
+            midpoint = (shrink + previous["scale"]) / 2.
+            candidate, _, proof = check_strength(midpoint)
+            guard()
+            if proof["status"] == "pass" and proof["max_increase_deg"] <= fold_limit:
+                trial, selected = candidate, midpoint
+            outcome["midpoint"] = {"lower_scale": shrink, "higher_scale": previous["scale"],
+                                   "scale": midpoint, "used": selected == midpoint}
+
+    outcome.update(selected_scale=selected, planned_total_mm=float(trial.sum()), planned_peak_mm=float(trial.max()),
+                   matched_before_native_rounding=bool(abs(accepted_amount * selected - scale_target) <= 1e-10))
+    return finish(trial, "native_continuous_outward_stroke")
 
 
 def draft_evidence(scope, live, registration, guard):
