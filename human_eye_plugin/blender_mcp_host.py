@@ -250,6 +250,7 @@ class BlenderMCPHost:
         if guided_reference:
             tail += ('local_refine_cheekward', 'local_refine_guided_reference', 'local_refine_guided_reference_native',
                      'local_refine_material_correspondence', 'local_refine_material_native',
+                     'local_refine_vertex_visibility_native',
                      'local_refine_guided_region_native', 'local_refine_reference_trial_native',
                      'local_refine_point_reinspection_native', 'local_refine_reviewed_decision_native')
         for name in (*names, *self._regional_modeling_sources, *tail):

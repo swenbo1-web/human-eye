@@ -140,8 +140,12 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
     if mapped:
         from . import local_refine_material_native as material
 
-        old, archived, receipt["material_index_work"] = material.trial_support(
+        old, archived, receipt["material_index_work"], vertex_proof = material.trial_support(
             spec,config,obj,live,history,outer,front,angle,mm)
+        receipt["material_vertex_visibility"] = vertex_proof
+        if not vertex_proof["complete_sources"]:
+            return None, {**receipt, "status": "unknown",
+                          "reason": next(iter(vertex_proof["unknown_by_reason"]))}
     else:
         archived = _old_visibility(old,live.faces,outer,front,angle,guard,repeat=repeat)
     mapped, note = rebase(points, old, frame, fit & archived, held & seen_now & archived, edit & archived, repeat)

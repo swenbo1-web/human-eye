@@ -112,6 +112,8 @@ def resolve(spec, index, sources, alias, role, pixel, hit, read, outward):
 
 def trial_support(spec, config, obj, live, old_reference, region, front, angle, factor):
     """Give the existing solver only vertices visible on proven donor faces."""
+    from .local_refine_vertex_visibility_native import trial_visibility
+
     cfg = spec["guided_reference"]
     sources = json.loads(checked_bytes(cfg["manifest"],128*1024))["cases"][cfg["case"]]["sources"]
     native.require(authorized(config,sources), "same_side_material_continuity_not_registered")
@@ -127,21 +129,7 @@ def trial_support(spec, config, obj, live, old_reference, region, front, angle, 
     points = live.world*factor
     known = index.corners >= 0
     points[known] = archive[2][index.corners[known]]*factor
-    visible = np.zeros(len(points), dtype=bool)
-    eps = MATCH_EPSILON_MM/factor
-    checked = 0
-    for row in np.flatnonzero(region[live.faces].any(axis=1)):
-        native.guard_deadline(spec)
-        patch = index.patch(int(row))
-        if patch is None:
-            continue
-        corners = live.faces[row]
-        centroid = patch[0].mean(axis=0)
-        for i in np.flatnonzero(region[corners] & ~visible[corners]):
-            point = .985*patch[0][i]+.015*centroid
-            observed, _ = guided._historic(archive,source["skin_material_slots"],front,angle,front.pixels(point),eps)
-            checked += 1
-            if (observed is not None and observed[0] in patch[1] and observed[4]==slots[live.polygons[row]]
-                    and np.linalg.norm(observed[3]-point) <= eps):
-                visible[corners[i]] = True
-    return points, visible, {**cost,"actual_archived_vertex_visibility_checks":checked}
+    visible, proof = trial_visibility(spec,source,bpy.context.scene,graph,obj,live,archive,index,region,
+                                      (front,angle),guided._cameras(source),
+                                      config["observation"]["skin_material_slots"])
+    return points, visible, cost, proof

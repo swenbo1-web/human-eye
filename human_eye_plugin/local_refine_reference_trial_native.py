@@ -118,6 +118,7 @@ def prepare(spec, host):
     started = perf_counter_ns()
     stages, evidence = {}, {}
     cheekward = {}
+    material_vertex_visibility = None
     state = native.state_for()
     prior = state["scope"]
     limits = spec["trial_limits"]
@@ -211,6 +212,7 @@ def prepare(spec, host):
                                "guided_relation":relation},state=staged)
             ready = measured["trial_readiness"]
             summary = measured["surface_estimate"]
+            material_vertex_visibility = summary.get("same_side_history",{}).get("material_vertex_visibility")
             native.require(ready["can_start_reversible_preview"],ready["reason"])
             native.require(ready["reference_basis"]=="selected_comparison"
                            and summary["same_side_history"]["guided_reference_relation_ref"]==relation["relation_ref"]
@@ -238,6 +240,8 @@ def prepare(spec, host):
         if cheekward:
             result["cheekward_center"] = cheekward
             result["assessment"]["selected_relative_gap_limit_mm"] = summary["same_side_history"]["selected_relative_gap_limit_mm"]
+        if material_vertex_visibility is not None:
+            result["assessment"]["material_vertex_visibility"] = material_vertex_visibility
         json.dumps(result,allow_nan=False)
         native.guard_deadline(spec)
         state[CACHE] = {"key":key,"scope":scope,"prior":prior,"receipt":result}
@@ -249,6 +253,8 @@ def prepare(spec, host):
                     "preparation":{"stages":stages,"native_wall_ns":perf_counter_ns()-started},"next_actions":actions}
         if cheekward:
             response["cheekward_center"] = cheekward
+        if material_vertex_visibility is not None:
+            response["material_vertex_visibility"] = material_vertex_visibility
         return response
 
 
