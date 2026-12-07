@@ -1,0 +1,79 @@
+<section id="m6-eye-091" aria-label="Artec 眼下同机位原图对照">
+  <style>
+    #m6-eye-091 {display:grid; gap:calc(var(--font-size-base, 14px) * .6)}
+    #m6-eye-091 .scene {position:relative; width:100%; aspect-ratio:4/3; overflow:hidden; background:var(--muted)}
+    #m6-eye-091 .scene img,#m6-eye-091 .left {position:absolute; inset:0; width:100%; height:100%; display:block}
+    #m6-eye-091 .line {position:absolute; inset-block:0; width:1px; transform:translateX(-50%); background:var(--foreground); pointer-events:none}
+    #m6-eye-091 .legend {display:flex; flex-wrap:wrap; justify-content:space-between; gap:calc(var(--font-size-base, 14px) * .5)}
+    #m6-eye-091 .enlarged img {transform:scale(2)}
+  </style>
+  <h3>眼下凹陷 · 同机位原图局部</h3>
+  <div class="viz-controls">
+    <label class="form-label">查看哪一笔
+      <select class="form-select" data-case>
+        <option value="model">模型保留稿 · 修前与修后</option>
+        <option value="main">工程主例 · 修前与修后</option>
+        <option value="mainOld">工程主例 · 上一版与本轮</option>
+        <option value="second">预先锁定的落点 · 修前与修后</option>
+        <option value="secondOld">预先锁定的落点 · 旧版与本轮</option>
+      </select>
+    </label>
+    <label class="form-check form-switch"><input data-zoom class="form-check-input" type="checkbox"><span class="form-check-label">再放大两倍</span></label>
+  </div>
+  <div class="legend" aria-live="polite"><span data-name-left>左侧 · 修前</span><span data-name-right>右侧 · 模型保留稿</span></div>
+  <div class="scene" role="img" aria-label="两张从同一机位拍摄的眼下原图沿分界拼接">
+    <img data-right alt="">
+    <div class="left"><img data-left alt=""></div>
+    <span class="line" aria-hidden="true"></span>
+  </div>
+  <label class="form-label">分界位置 <output class="tabular-nums" data-value>50%</output>
+    <input class="form-range" data-split type="range" min="0" max="100" value="50" aria-label="两张原图的分界位置">
+  </label>
+  <span class="text-small text-muted">原图中央 480 × 360 像素 · 保留原色与明暗</span>
+  <template data-pixels>__VERIFIED_RGB_CROPS__</template>
+</section>
+<script>
+(() => {
+  const root=document.getElementById('m6-eye-091');
+  const get=s=>root.querySelector(s);
+  const data=JSON.parse(get('template').content.textContent);
+  const pairs={
+    model:['modelBefore','modelAfter','修前','模型保留稿'],
+    main:['mainBefore','mainAfter','修前','本轮中间力度'],
+    mainOld:['mainOld','mainAfter','旧版四分之一力度','本轮八分之三力度'],
+    second:['secondBefore','secondAfter','修前','本轮中间力度'],
+    secondOld:['secondOld','secondAfter','旧版四分之一力度','本轮八分之三力度']
+  };
+  const pick=get('[data-case]'),zoom=get('[data-zoom]'),split=get('[data-split]');
+  function renderImages(){
+    const [a,b,l,r]=pairs[pick.value];
+    get('[data-left]').src='data:image/webp;base64,'+data[a];
+    get('[data-right]').src='data:image/webp;base64,'+data[b];
+    get('[data-name-left]').textContent='左侧 · '+l;
+    get('[data-name-right]').textContent='右侧 · '+r;
+  }
+  function draw(){
+    const p=Number(split.value);
+    get('.left').style.clipPath='inset(0 '+(100-p)+'% 0 0)';
+    get('.line').style.left=p+'%';
+    get('.line').hidden=p===0||p===100;
+    get('[data-value]').value=p+'%';
+    get('.scene').classList.toggle('enlarged',zoom.checked);
+  }
+  function restore(s){
+    const state=s?.privateContent||{};
+    pick.value=Object.hasOwn(pairs,state.pair)?state.pair:'model';
+    zoom.checked=state.zoom===true;
+    split.value=Number.isFinite(state.split)?Math.min(100,Math.max(0,state.split)):50;
+    renderImages();draw();
+  }
+  function save(){
+    window.openai?.setWidgetState?.({modelContent:null,privateContent:{pair:pick.value,zoom:zoom.checked,split:Number(split.value)}})?.catch(()=>{});
+  }
+  pick.addEventListener('change',()=>{renderImages();draw();save()});
+  zoom.addEventListener('change',()=>{draw();save()});
+  split.addEventListener('input',draw);split.addEventListener('change',save);
+  window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState)restore(e.detail.globals.widgetState)});
+  restore(window.openai?.widgetState);
+})();
+</script>
