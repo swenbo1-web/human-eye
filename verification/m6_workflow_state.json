@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "同一角色和相机下，模型提出的参照能支持还原、只能比较，还是只有光照变化？参照可信时，原笔触能否改善中心并让未标的皮肤过渡更接近原形？",
+    "next_research_question": "可读的同侧原形已知时，在原范围与相同实际剂量下，能否让笔触同时减小已动面中仍占约 79.5% 的剩余平方误差、并在留出的脸颊过渡线产生可复量改善？没有可信原形时继续单独验证停手。",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -92,21 +92,22 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-RESTORATION-REFERENCE-CHOICE-092",
-    "continue_current_cycle": true,
+    "continue_current_cycle": false,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
     "callback_action": "按三种来源独立验收普通插件选择与停手，对实际新稿冷开复量中心、过渡线、保护和同机位图，再核本轮清理。",
     "research_paused": false,
-    "phase": "awaiting_implementation_callback_092",
+    "phase": "reviewed_and_cleaned_092",
     "scope": "092",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_continuous_stroke_midpoint_091"
+    "prior_closeout_key": "prior_plugin_continuous_stroke_midpoint_091",
+    "independent_review": "verification/m6_restoration_reference_choice_092_review/README.md"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-RESTORATION-REFERENCE-CHOICE-092",
-    "status": "dispatched_waiting_for_implementation",
+    "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_RESTORATION_REFERENCE_CHOICE_092_TASK.md",
     "contract_blob": "b4a2006cfe405e5bf159b6672e1f3bfb8ba92830",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -123,7 +124,7 @@
     "cleanup_required": true,
     "dispatch_attempts": 1,
     "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "contract_commit": "4aee0690dec6d4e556e60c3877f4a20f82ab1271",
     "dispatch_receipt": {
       "tool": "send_message_to_thread",
@@ -132,7 +133,34 @@
       "isError": false,
       "event": "accepted_for_delivery",
       "implementation_results_received": false
-    }
+    },
+    "implementation_commit": "08d05e1091cd58535fff7b90552c27cfb056e85f",
+    "candidate_product": "5b425faa44f5cfffc8be9c81f475afe3c5b49cdd",
+    "review": "verification/m6_restoration_reference_choice_092_review/README.md",
+    "review_commit": "c1f048258a95039be57807c27f65f16a7451f1e9",
+    "review_result": "verification/m6_restoration_reference_choice_092_review/RESULT.json",
+    "review_result_sha256": "71d592dead37fc04419e881b19368c57b3e39047cc51adc920cee0c633d8bd94",
+    "fresh_native_results": "verification/m6_restoration_reference_choice_092_review/NATIVE.json",
+    "native_result_sha256": "e594f9185cc9320066a4c7575d77396cfea4891361a56230c49b34250b51b410",
+    "raw_inventory_sha256": "239f204cc9b952d5a07f375db0c1d4fe9f0904bd1eb172ef6fa810c9cbe349f7",
+    "independent_lee_unmarked_gain_U": 0.000629038121723833,
+    "required_gain_U": 0.0007,
+    "positive_model_sessions_run": 0,
+    "negative_model_sessions_run": 2,
+    "decisions_without_edit": 2,
+    "negative_answers_with_openable_images": 1,
+    "lee_evidence": {
+      "center_inward_reduction_U": 0.0031601629167511986,
+      "strict_unmarked_faces": 67,
+      "touched_faces": 24,
+      "untouched_faces": 43,
+      "ordinary_image_peak_DN": 2,
+      "independent_neutral_peak_DN": 1
+    },
+    "decision": "保留普通来源登记兼容和工程稿。Lee 中心有改善，整片和过渡未达标，正题未投。两个只读负题未试写，换灯终答缺可开链接。保持隔离。",
+    "cleanup_completed": true,
+    "cleanup_files": 575,
+    "cleanup_logical_bytes": 292202586
   },
   "prior_plugin_continuous_stroke_midpoint_091": {
     "id": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
@@ -3488,7 +3516,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "092 方案和预检已固定并送达原实施对话。等待实施完成回报；独立研究分支继续自主管理，不轮询，不启动下一轮。",
+  "last_observed_status": "092 独立验收完成。八份场景冷开，Lee 同侧登记通过，67 张未标面改善 0.000629038 U，未到 0.00070 U；两道只读负题保持原形。本轮已按范围清理，未启动 093、部署或推送。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
