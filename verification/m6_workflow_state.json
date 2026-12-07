@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "分别说明自身曲线与跨稿对应后，只指定旧稿作参考时能否不臆定方向，给不同造型偏好时能否实事求是地说明当前可比较的站位？",
+    "next_research_question": "先用已知对应但网格重新编号或重剖分的同姿态皮肤，能否独立复认同一材料位置、拒绝错层并量出可用范围？只有造型偏好时，条件式方案和还原目标分别验。未派新轮。",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -70,21 +70,23 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
-    "continue_current_cycle": true,
+    "continue_current_cycle": false,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
     "callback_action": "按原收发和真实入模证据核两种截线、两方向造型偏好、无对应时的结论与 Artec 正例，复核本轮清理。",
     "research_paused": false,
-    "phase": "awaiting_implementation_callback_088",
+    "phase": "reviewed_and_cleaned_088",
     "scope": "088",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_refine_decision_argument_recovery_087"
+    "prior_closeout_key": "prior_plugin_refine_decision_argument_recovery_087",
+    "closed_cycle_commit": "a84460b7a9553e936fc7517bac30c7306ed630d1",
+    "independent_review": "verification/m6_reference_shape_intent_088_review/README.md"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
-    "status": "dispatched_waiting_for_implementation",
+    "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_REFINE_REFERENCE_SHAPE_INTENT_088_TASK.md",
     "contract_blob": "e7dc975dd50be4cfb532e2df9fcd201946baa0a6",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -98,7 +100,7 @@
     "cleanup_required": true,
     "dispatch_accepted": true,
     "dispatch_attempts": 1,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "contract_commit": "0c164256a232a510af262172b3a66eb9e4bfbf00",
     "dispatch_receipt": {
       "tool": "send_message_to_thread",
@@ -107,7 +109,23 @@
       "isError": false,
       "event": "accepted_for_delivery",
       "implementation_results_received": false
-    }
+    },
+    "implementation_commit": "a84460b7a9553e936fc7517bac30c7306ed630d1",
+    "product_commit": "31652cca8b4c3f54c09a382277c71f8020e23d7e",
+    "review": "verification/m6_reference_shape_intent_088_review/README.md",
+    "independent_result": "verification/m6_reference_shape_intent_088_review/RESULT.json",
+    "independent_result_sha256": "f41ffc95627a4e206f93416b80b4141ed76af9761cd521b6d7fa30d799073dfc",
+    "independent_text_lock": "15af5df31",
+    "cleanup_completed": true,
+    "formal_turns_sent": 8,
+    "formal_turns_completed": 8,
+    "formal_total_scene_calls": 17,
+    "formal_m4_calls": 0,
+    "wind_q1_implementation": {"A": "0/2", "B": "0/2"},
+    "wind_q1_independent": {"A": "1 conditional, 1 unsupported", "B": "1 ambiguous, 1 unsupported"},
+    "wind_explicit_preference": {"A": "2/2", "B": "2/2", "new_scene_calls_in_followups": 0},
+    "artec_engineering": "73260 同部位试修 64 点，524 面 RMS 0.305150→0.275918 mm，完整撤回，与新进程复开 087 键开关逐点相同。088 无新存件。",
+    "decision": "分稿测量和有对应的真实试修对照通过。新版未达到首问自然判断 2/2，风持零写，未采用或部署，不复投同题。"
   },
   "prior_plugin_refine_decision_argument_recovery_087": {
     "id": "M6-PLUGIN-REFINE-DECISION-ARGUMENT-RECOVERY-087",
@@ -3188,8 +3206,8 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "088 已向原实施对话派送一次并取得接收回执。风持 46 个站位与完整双横线反例已独立离线复算，普通入口及自然对照结果待回报，无轮询。",
-  "pending_followup": true,
+  "last_observed_status": "088 独立验收和清理复核完成。两份曲线可各自实测，同组织配对仍为零。Artec 工程复核通过。风持明确偏好四问可讨论，无偏好时新版未过采用门。未启动 089，无轮询。",
+  "pending_followup": false,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
