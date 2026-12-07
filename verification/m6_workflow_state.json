@@ -63,27 +63,47 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_SUBDIVIDED_SKIN_VERTEX_VISIBILITY_090_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_CONTINUOUS_STROKE_MIDPOINT_091_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "据真实双视首层、面内取样和原生数组核验细分共边、精确位置遮挡与试修质量，复查成品和清理。",
+    "callback_action": "独立重开真实试稿，核原中档的上下界与实际中点、524 面整片收益、另一处预锁落点、回退与保护，验证原图和清理。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_090",
-    "scope": "090",
-    "cleanup_completed": true,
-    "implementation_received": true,
-    "independent_review": "verification/m6_subdivided_skin_vertex_visibility_090_review/README.md",
+    "phase": "frozen_091",
+    "scope": "091",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_local_surface_correspondence_089"
+    "prior_closeout_key": "prior_plugin_subdivided_skin_vertex_visibility_090"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_CONTINUOUS_STROKE_MIDPOINT_091_TASK.md",
+    "contract_blob": "43bd8618454278905d5da595b57c559f5f81c41e",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "110a9bb389f791da8a42cea369ed27647ef82457",
+    "baseline_product": "45a3a8bd1fc725d0ea8596d63a901b40e913ba63",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_continuous_stroke_midpoint_091/CASEBOOK.json",
+    "casebook_sha256": "9592a11ad12b18d0374475756a351e5b7e1eaeb36017ca8c64a52303b6fba5a5",
+    "holdout": "verification/m6_continuous_stroke_midpoint_091/HOLDOUT.json",
+    "holdout_sha256": "56aaeb3b55383d124565c98c2835a2f87366bbf520e6c566d67fd0ac1ae89eed",
+    "holdout_lock_commit": "d013aa8485c7761c48bf6799fad32b32870cdd8a",
+    "scope": "原中档连续笔触额外一次折角中点计算。主例 73362、冻结的另一个落点 73214、回退与全量对照。",
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_subdivided_skin_vertex_visibility_090": {
     "id": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_SUBDIVIDED_SKIN_VERTEX_VISIBILITY_090_TASK.md",
@@ -106,8 +126,19 @@
     "review": "verification/m6_subdivided_skin_vertex_visibility_090_review/README.md",
     "independent_result": "verification/m6_subdivided_skin_vertex_visibility_090_review/RESULT.json",
     "independent_result_sha256": "0ccaf11e441b8e99f0045c0badcc9d8e8c5c832c0b01310b7826a3bee47b854f",
-    "fixed_point_gain_mm": {"development_old": 0.005947724, "development_new": 0.029443886, "holdout_both_exactly_equal": 0.029019541},
-    "actual_model_stroke": {"face": 73362, "native_faces_scored": 524, "axial_rms_gain_mm": 0.015996843, "required_gain_mm": 0.021, "saved_and_reopened": true, "whole_region_pass": false},
+    "fixed_point_gain_mm": {
+      "development_old": 0.005947724,
+      "development_new": 0.029443886,
+      "holdout_both_exactly_equal": 0.029019541
+    },
+    "actual_model_stroke": {
+      "face": 73362,
+      "native_faces_scored": 524,
+      "axial_rms_gain_mm": 0.015996843,
+      "required_gain_mm": 0.021,
+      "saved_and_reopened": true,
+      "whole_region_pass": false
+    },
     "actual_visibility_controls": "七组全部用整场原生三角独立复算。当前前片的零修改发生在原生写入前。两组多物体历史输入因场景归档不全而拒绝。",
     "paired_field_finding": "同一留验、64 个相同动点。固定点与自然选点实笔总量 7.84 / 3.92 mm。自选点半量一条边超 8°；八分之三纯数组估计改善 0.023295 mm、最大新增 6.507°，该力度尚无实笔或成品。",
     "formal_sessions_run": 2,
@@ -123,6 +154,22 @@
       "isError": false,
       "event": "accepted_for_delivery",
       "implementation_results_received": false
+    },
+    "review_commit": "6fb5d69a27a51e57a2a618bf54be14d8fe5c5fad",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "据真实双视首层、面内取样和原生数组核验细分共边、精确位置遮挡与试修质量，复查成品和清理。",
+      "research_paused": false,
+      "phase": "reviewed_and_cleaned_090",
+      "scope": "090",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "independent_review": "verification/m6_subdivided_skin_vertex_visibility_090_review/README.md",
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_local_surface_correspondence_089"
     }
   },
   "prior_plugin_local_surface_correspondence_089": {
@@ -3331,7 +3378,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "090 独立复核及本轮清理已完成。三份实物冷开、八张工程原图独立重渲。固定点两例达整片门，模型自选点改善 0.015997 mm 未过。同一位移场的中间力度值得实测。无下一轮派单、部署或远端动作。",
+  "last_observed_status": "091 已冻结两个输入、预检及实机合同。中点在一个真实位移场通过原折角检查，在另一个越界。尚未派单或生成 091 成品。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
