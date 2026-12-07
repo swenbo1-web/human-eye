@@ -75,7 +75,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "核对两端材料身份和留验误差、风持替换区及歧义反例、真实试修与独立重开，核清理后原件。",
     "research_paused": false,
-    "phase": "frozen_089",
+    "phase": "awaiting_implementation_callback_089",
     "scope": "089",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -84,7 +84,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
-    "status": "contract_frozen_before_dispatch",
+    "status": "dispatched_waiting_for_implementation",
     "contract": "docs/M6_PLUGIN_LOCAL_SURFACE_CORRESPONDENCE_089_TASK.md",
     "contract_blob": "2cfb43ed847b2b730f1075f8d22120440637a2de",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -96,9 +96,18 @@
     "scope": "真实同源网格重排、原面内细分及切向干扰。验证材料位置、未知保护、许可内试修和条件式自然交付。风持原区域只读。",
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_accepted": false,
-    "dispatch_attempts": 0,
-    "awaiting_implementation_callback": false
+    "dispatch_accepted": true,
+    "dispatch_attempts": 1,
+    "awaiting_implementation_callback": true,
+    "contract_commit": "5939ffc11d83e0447a852f4c4b044d6e0493b600",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": false
+    }
   },
   "prior_plugin_refine_reference_shape_intent_088": {
     "id": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
@@ -3248,8 +3257,8 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "089 已冻结。规划在隔离 Blender 实际重排旧稿并细分 264 面，独立同像素负控 53/81；风持登记 935 三角中 0 个保留原面。尚未派发或运行普通工程。",
-  "pending_followup": false,
+  "last_observed_status": "089 已向原实施对话派送一次并获接收回执。重排及局部细分的预检、风持替换区域分母、留验与负对照判据已固定，普通实施结果待完成回报。无轮询。",
+  "pending_followup": true,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
@@ -4004,13 +4013,13 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-REFINE-REFERENCE-SHAPE-INTENT-088",
-    "contract_commit": "0c164256a232a510af262172b3a66eb9e4bfbf00",
+    "cycle_id": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
+    "contract_commit": "5939ffc11d83e0447a852f4c4b044d6e0493b600",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
     "polling": false,
-    "on_completion": "independent_review_and_verify_088_cleanup"
+    "on_completion": "independent_review_and_verify_089_cleanup"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
