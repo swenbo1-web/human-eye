@@ -75,7 +75,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "独立重开真实试稿，核原中档的上下界与实际中点、524 面整片收益、另一处预锁落点、回退与保护，验证原图和清理。",
     "research_paused": false,
-    "phase": "frozen_091",
+    "phase": "awaiting_implementation_callback_091",
     "scope": "091",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -84,7 +84,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
-    "status": "contract_frozen_before_dispatch",
+    "status": "dispatched_waiting_for_implementation",
     "contract": "docs/M6_PLUGIN_CONTINUOUS_STROKE_MIDPOINT_091_TASK.md",
     "contract_blob": "43bd8618454278905d5da595b57c559f5f81c41e",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -99,9 +99,18 @@
     "scope": "原中档连续笔触额外一次折角中点计算。主例 73362、冻结的另一个落点 73214、回退与全量对照。",
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 0,
-    "dispatch_accepted": false,
-    "awaiting_implementation_callback": false
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": true,
+    "contract_commit": "1ebf176fd9230fbefc08a775b90ed6e54b256f53",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": false
+    }
   },
   "prior_plugin_subdivided_skin_vertex_visibility_090": {
     "id": "M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090",
@@ -3378,8 +3387,8 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "091 已冻结两个输入、预检及实机合同。中点在一个真实位移场通过原折角检查，在另一个越界。尚未派单或生成 091 成品。",
-  "pending_followup": false,
+  "last_observed_status": "091 固定合同已送到既有实施对话一次。留验点已预锁，两个已知实存位移场的折角预检结果相反。尚无 091 普通试笔、成品或自然验收，等完成回报后独立复核。",
+  "pending_followup": true,
   "reviewed_deliveries": [
     {
       "cycle_id": "M6-PLUGIN-LOCAL-REFINE-ENTRY-021-R1",
@@ -4134,13 +4143,13 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-LOCAL-SURFACE-CORRESPONDENCE-089",
-    "contract_commit": "5939ffc11d83e0447a852f4c4b044d6e0493b600",
+    "cycle_id": "M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091",
+    "contract_commit": "1ebf176fd9230fbefc08a775b90ed6e54b256f53",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
     "polling": false,
-    "on_completion": "independent_review_and_verify_089_cleanup"
+    "on_completion": "independent_review_and_verify_091_cleanup"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
