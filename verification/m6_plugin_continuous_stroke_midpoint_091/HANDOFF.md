@@ -1,0 +1,22 @@
+# M6 091 · 工程与自然验收交接
+
+批次 `M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091`。产品 B `aaa07d3dc734b15d62c7b54e36535ebbd838224f`。两处固定点的 524 面轴向 RMS 分别改善 0.023294542 和 0.021330341 毫米，均跨过相对修前 0.021 毫米的工程门。相对原版净改善分别为 0.007297699 和 0.006699132 毫米。两份实际写件用 Blender 新进程核过形态键关闭和恢复。[完整报告](REPORT.md)
+
+前片只遮顶点时，当前稿在写前拒绝，零临时写入。历史前片和等深异层使原角零移动。73260 的 3/4 档新增折角 9.823947° 被拦，实际半档保持原坐标。Smile 从全量首试即通过，实际坐标逐点复现。两份实际 App 校验均通过，主例看齐四图并精确撤回。[完整实机数据](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/ENGINEERING_091.json) · [全量首试](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/ordinary_geometry/strength_001/smile/continuous_total/QUALIFICATION_091.json) · [客户端核对](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/consumer/APP_FINAL.json)
+
+## 实物和四张原图
+
+- [原模型选点的可编辑工程稿](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_main/delivery/lift-decision-0e4b2730f8b5856ba0276cb087945daf.blend) · [该稿四张原图和普通收发](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_main/RESULT.json)
+- [第二处留验的可编辑工程稿](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_second/delivery/lift-decision-64bfbdb94eb250f279da54b00af72798.blend) · [该稿四张原图和普通收发](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_second/RESULT.json)
+- 主例 A 沿用 090 的真实保存件，第二处 A 是本轮另起的真试笔和撤回。[原 A 保存稿](/D:/HumanEye/runs/M6-PLUGIN-SUBDIVIDED-SKIN-VERTEX-VISIBILITY-090/consumer/formal_001/s01/delivery/lift-decision-2cb5a490120f7897b9996154972907d0.blend) · [第二处 A 实际终态](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/a02/A_second/RESULT.json)
+
+## 可直接打开的 1440 原图
+
+- 主例。[局部修前](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_main/delivery/open_local_refine_images/5dde089acbf35ddb5de46d78844b019d2b02a5c3d1df0426e0b42bbb46cb7984/closeup-before-6bb9f0f6c471dcd5fd4edccd.png) · [局部试后](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_main/delivery/open_local_refine_images/5dde089acbf35ddb5de46d78844b019d2b02a5c3d1df0426e0b42bbb46cb7984/closeup-preview-d05f02c2630b5c710216742d.png) · [全脸修前](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_main/delivery/open_local_refine_images/5dde089acbf35ddb5de46d78844b019d2b02a5c3d1df0426e0b42bbb46cb7984/portrait-before-0a4cd6c56a19a6cff36ad4d0.png) · [全脸试后](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_main/delivery/open_local_refine_images/5dde089acbf35ddb5de46d78844b019d2b02a5c3d1df0426e0b42bbb46cb7984/portrait-preview-8624bcecd6cab45bd6ba0a06.png)
+- 第二处留验。[局部修前](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_second/delivery/open_local_refine_images/21e19eb0dc46cd41d620ee0ec6e33467aef9f1a80cdce7816125e994ab2d2aea/closeup-before-b5a4cf5e9c6e49f7359360af.png) · [局部试后](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_second/delivery/open_local_refine_images/21e19eb0dc46cd41d620ee0ec6e33467aef9f1a80cdce7816125e994ab2d2aea/closeup-preview-6a39a3f9da1ec0e2c2d0af2b.png) · [全脸修前](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_second/delivery/open_local_refine_images/21e19eb0dc46cd41d620ee0ec6e33467aef9f1a80cdce7816125e994ab2d2aea/portrait-before-08a977783a8b72254eedc04f.png) · [全脸试后](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/engineering/b01/B_second/delivery/open_local_refine_images/21e19eb0dc46cd41d620ee0ec6e33467aef9f1a80cdce7816125e994ab2d2aea/portrait-preview-9caec7b9577e12edea3f4763.png)
+
+## 实际自然交付
+
+唯一自然题完成。模型另选 73242，3/4 中点超限被拒，保留半档，真实保存件独立重开。单点凹差约 0.818→0.551 毫米，524 面改善 0.028000419 毫米。实际最大折角增量 5.941129°，没有超限边。用户终答用时 234.607 秒，共 8 次实到业务，含两次参数拒绝。全部原图及可编辑文件能打开。本格只能验证安全回落及交付。[模型选的 Blender 文件](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/consumer/formal_001/s01/delivery/lift-decision-423d75ae0785b573181fa23c5b5d9999.blend) · [原终答的五张真图](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/consumer/formal_001/s01/turn_1/FINAL.txt) · [真实收件及独立评分](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/scoring/ACTUAL_MODEL_EFFECT_091.json)
+
+清理释放 468,923,528 字节，三份 Blender 交付和所有规定原图在清理后重新打开。私有进程与监听端口均关闭。[清理回执](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/cleanup_091_receipts/CLEANUP_RESULT.json) · [实物清单](/D:/HumanEye/runs/M6-PLUGIN-CONTINUOUS-STROKE-MIDPOINT-091/scoring/RETAINED_SOURCES.json) · [固定原件索引](EVIDENCE.json)
