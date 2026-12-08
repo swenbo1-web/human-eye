@@ -1,0 +1,204 @@
+{
+  "phase": "M6-VARIATIONAL-MANIFOLD-011 (Phase 11)",
+  "V1_HighDensity_81x81_Speedup": {
+    "total_vertices": 6561,
+    "n_basin": 1997,
+    "solve_mode": "sparse_pcg",
+    "phase10_ms": 5887.8013,
+    "phase11_ms": 1161.6594,
+    "speedup_x": 5.068440284647979,
+    "phase10_recovery_pct": 97.03247873103956,
+    "phase11_recovery_pct": 97.03247857569727,
+    "phase11_safety": {
+      "passed": true,
+      "flipped_faces": 0,
+      "extra_folds_above_limit": 0,
+      "max_fold_increase_deg": 0.17083926404257635,
+      "boundary_moved": 0
+    },
+    "world_max_diff": 4.6340782931658124e-08
+  },
+  "V2_Artec_300K_And_Gallery_Speedup": {
+    "phase10_ms": 277.7386,
+    "phase11_ms": 235.0674,
+    "speedup_x": 1.1815275108330634,
+    "used_tight_crop": true,
+    "phase10_raw_faces": 300000,
+    "phase10_front_faces": 145664,
+    "phase11_raw_faces": 116758,
+    "phase11_front_faces": 84439,
+    "phase10_score": {
+      "before_rms_mm": 0.305149989376756,
+      "after_rms_mm": 0.1536774730153427,
+      "rms_gain_mm": 0.15147251636141332,
+      "rms_reduction_pct": 49.638709367410954,
+      "before_outside_tol_mm2": 59.69886232487016,
+      "after_outside_tol_mm2": 55.29634998289784,
+      "outside_tol_reduction_pct": 7.3745330656632415,
+      "dose_sum_mm": 41.107360956764644,
+      "peak_mm": 0.8918874960981417,
+      "moved_vertices": 228,
+      "unlicensed_moved": 0,
+      "clean_licensed_total": 729,
+      "clean_licensed_moved": 43,
+      "clean_licensed_peak_mm": 0.04292910395053507,
+      "hard_protected_moves": {
+        "lower_lid": 0,
+        "contralateral_eye": 0
+      },
+      "adjacent_edge_evidence": {
+        "status": "passed",
+        "adjacent_normals_reversed": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 6.846095780004755
+      }
+    },
+    "phase11_score": {
+      "before_rms_mm": 0.305149989376756,
+      "after_rms_mm": 0.15362749574825316,
+      "rms_gain_mm": 0.15152249362850287,
+      "rms_reduction_pct": 49.65508730246893,
+      "before_outside_tol_mm2": 59.69886232487016,
+      "after_outside_tol_mm2": 55.278468176077354,
+      "outside_tol_reduction_pct": 7.404486411713915,
+      "dose_sum_mm": 41.08012611070049,
+      "peak_mm": 0.8909130741227774,
+      "moved_vertices": 228,
+      "unlicensed_moved": 0,
+      "clean_licensed_total": 729,
+      "clean_licensed_moved": 43,
+      "clean_licensed_peak_mm": 0.04259253575317257,
+      "hard_protected_moves": {
+        "lower_lid": 0,
+        "contralateral_eye": 0
+      },
+      "adjacent_edge_evidence": {
+        "status": "passed",
+        "adjacent_normals_reversed": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 6.824166784363346
+      }
+    },
+    "world_max_diff": 0.034191601256764036,
+    "gallery_prepare_ms": 180.529,
+    "gallery_4card_solve_ms": 36.9296
+  },
+  "V3_BVH_PDAS_Speedup_And_FengChi": {
+    "eyeball_bvh_pdas": {
+      "phase10_pdas_ms": 479.4809,
+      "phase11_bvh_pdas_ms": 10.0099,
+      "pdas_speedup_x": 47.90066833834504,
+      "phase11_pdas_diag": {
+        "active": true,
+        "initial_min_signed_dist": -0.029437911373734832,
+        "final_min_signed_dist": 0.003999999999878573,
+        "initial_penetrating_count": 25,
+        "final_penetrating_count": 0,
+        "iterations": 6,
+        "solve_ms": 10.0099
+      },
+      "phase11_safety": {
+        "passed": true,
+        "flipped_faces": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 0.8361690386277418,
+        "boundary_moved": 0
+      },
+      "hard_drift": 0.0
+    },
+    "fengchi_dual_layer": {
+      "total_ms": 37.136700000000005,
+      "safety": {
+        "passed": true,
+        "flipped_faces": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 7.520459587901952,
+        "boundary_moved": 0
+      },
+      "hard_drift_mm": 0.0,
+      "normal_div_max_deg": 87.69197363726423,
+      "normal_div_median_deg": 3.757866634646627,
+      "cold_reopen": {
+        "protected_loops_byte_drift": 0,
+        "protected_loops_normal_max_diff": 0.0,
+        "shape_key_peak_mm": 0.6681737171062675,
+        "shape_key_reversible": true,
+        "downstream_1mm_expr_actual_mm": 1.0000084747663296
+      }
+    }
+  },
+  "V4_Core_Benchmarks_Zero_Regression": {
+    "facecap_healthy_drift": 0.0,
+    "facecap_cases": {
+      "medium_dent": {
+        "recovery_pct": 14.002724964153952,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 36.5283
+      },
+      "wide_dent": {
+        "recovery_pct": 41.15405376777458,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 38.8411
+      }
+    },
+    "lee_cases": [
+      {
+        "donor": "decimated_055_rigid",
+        "condition": "narrow_dent",
+        "recovery_pct": 15.143815500688266,
+        "donor_rejected": false,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 152.41979999999998
+      },
+      {
+        "donor": "decimated_055_rigid",
+        "condition": "medium_dent",
+        "recovery_pct": 6.605580981523569,
+        "donor_rejected": false,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 192.4734
+      },
+      {
+        "donor": "decimated_055_rigid",
+        "condition": "wide_dent",
+        "recovery_pct": 4.0398421305303955,
+        "donor_rejected": false,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 176.54559999999998
+      },
+      {
+        "donor": "corrupted_025_noise004",
+        "condition": "narrow_dent",
+        "recovery_pct": 0.029703716423638928,
+        "donor_rejected": true,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 100.8961
+      },
+      {
+        "donor": "corrupted_025_noise004",
+        "condition": "medium_dent",
+        "recovery_pct": 0.3373291623145647,
+        "donor_rejected": true,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 97.9269
+      },
+      {
+        "donor": "corrupted_025_noise004",
+        "condition": "wide_dent",
+        "recovery_pct": 1.8625722741091857,
+        "donor_rejected": true,
+        "extra_folds": 0,
+        "hard_drift": 0.0,
+        "ms": 105.0329
+      }
+    ]
+  },
+  "suite_wall_ms": 11837.8305
+}
