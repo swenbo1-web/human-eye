@@ -1,0 +1,253 @@
+{
+  "phase": "M6-VARIATIONAL-MANIFOLD-010 (Phase 10)",
+  "W1_Performance_And_Gallery_Speedup": {
+    "artec_single_solve": {
+      "phase9_ms": 448.3218,
+      "phase10_ms": 257.1934,
+      "lazy_slip_skipped": true,
+      "area_dist_euc_prefilter": 0.023615388958824906,
+      "world_max_diff": 0.0,
+      "phase9_score": {
+        "before_rms_mm": 0.305149989376756,
+        "after_rms_mm": 0.1536774730153427,
+        "rms_gain_mm": 0.15147251636141332,
+        "rms_reduction_pct": 49.638709367410954,
+        "before_outside_tol_mm2": 59.69886232487016,
+        "after_outside_tol_mm2": 55.29634998289784,
+        "outside_tol_reduction_pct": 7.3745330656632415,
+        "dose_sum_mm": 41.107360956764644,
+        "peak_mm": 0.8918874960981417,
+        "moved_vertices": 228,
+        "unlicensed_moved": 0,
+        "clean_licensed_total": 729,
+        "clean_licensed_moved": 43,
+        "clean_licensed_peak_mm": 0.04292910395053507,
+        "hard_protected_moves": {
+          "lower_lid": 0,
+          "contralateral_eye": 0
+        },
+        "adjacent_edge_evidence": {
+          "status": "passed",
+          "adjacent_normals_reversed": 0,
+          "extra_folds_above_limit": 0,
+          "max_fold_increase_deg": 6.846095780004755
+        }
+      },
+      "phase10_score": {
+        "before_rms_mm": 0.305149989376756,
+        "after_rms_mm": 0.1536774730153427,
+        "rms_gain_mm": 0.15147251636141332,
+        "rms_reduction_pct": 49.638709367410954,
+        "before_outside_tol_mm2": 59.69886232487016,
+        "after_outside_tol_mm2": 55.29634998289784,
+        "outside_tol_reduction_pct": 7.3745330656632415,
+        "dose_sum_mm": 41.107360956764644,
+        "peak_mm": 0.8918874960981417,
+        "moved_vertices": 228,
+        "unlicensed_moved": 0,
+        "clean_licensed_total": 729,
+        "clean_licensed_moved": 43,
+        "clean_licensed_peak_mm": 0.04292910395053507,
+        "hard_protected_moves": {
+          "lower_lid": 0,
+          "contralateral_eye": 0
+        },
+        "adjacent_edge_evidence": {
+          "status": "passed",
+          "adjacent_normals_reversed": 0,
+          "extra_folds_above_limit": 0,
+          "max_fold_increase_deg": 6.846095780004755
+        }
+      }
+    },
+    "artec_4card_gallery": {
+      "uncached_phase9_ms": 2085.0633,
+      "session_prepare_ms": 236.278,
+      "cached_gallery_solve_ms": 29.8401,
+      "cached_speedup_x": 69.87454130515648,
+      "cards_max_world_diff": 0.0
+    },
+    "facecap_4card_gallery": {
+      "uncached_phase9_ms": 205.8641,
+      "session_prepare_ms": 30.9603,
+      "cached_gallery_solve_ms": 25.9918,
+      "cached_speedup_x": 7.9203479558937815,
+      "cards_max_world_diff": 0.0
+    }
+  },
+  "W2_FaceCap_ForceBasin_And_AutoSafety": {
+    "healthy_drift": 0.0,
+    "healthy_mode": "healthy_no_op",
+    "cases": [
+      {
+        "condition": "narrow_dent",
+        "auto_recovery_pct": 0.0,
+        "auto_n_basin": 0,
+        "auto_mode": "healthy_no_op",
+        "auto_extra_folds": 0,
+        "auto_hard_drift": 0.0,
+        "auto_lazy_slip_skipped": false,
+        "force_basin_recovery_pct": -0.8717849798494286,
+        "force_basin_n_basin": 74,
+        "force_basin_extra_folds": 0,
+        "force_basin_hard_drift": 0.0
+      },
+      {
+        "condition": "medium_dent",
+        "auto_recovery_pct": 13.14845425963662,
+        "auto_n_basin": 55,
+        "auto_mode": "cross_topology_hybrid",
+        "auto_extra_folds": 0,
+        "auto_hard_drift": 0.0,
+        "auto_lazy_slip_skipped": false
+      },
+      {
+        "condition": "wide_dent",
+        "auto_recovery_pct": 40.12953275480755,
+        "auto_n_basin": 67,
+        "auto_mode": "cross_topology_hybrid",
+        "auto_extra_folds": 0,
+        "auto_hard_drift": 0.0,
+        "auto_lazy_slip_skipped": false
+      }
+    ]
+  },
+  "W3_PDAS_Eyeball_Clearance_And_FengChi_Reopen": {
+    "eyeball_pdas_clearance": {
+      "obstacle_pdas": {
+        "active": true,
+        "initial_min_signed_dist": -0.02939907632071069,
+        "final_min_signed_dist": 0.003997755273863704,
+        "initial_penetrating_count": 25,
+        "final_penetrating_count": 0,
+        "iterations": 5,
+        "solve_ms": 163.9839
+      },
+      "safety": {
+        "passed": true,
+        "flipped_faces": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 0.8361690386277334,
+        "boundary_moved": 0
+      },
+      "hard_drift": 0.0
+    },
+    "fengchi_dual_layer": {
+      "diagnostics": {
+        "schema_version": "m6_production_v3",
+        "recommended_mode": "cross_topology_hybrid",
+        "solve_mode": "dense_cholesky",
+        "force_basin": false,
+        "route_decision": "euclidean",
+        "slip_gamma": 0.0,
+        "used_harmonic_routing": false,
+        "uv_hit_ratio": 0.0,
+        "lazy_slip_skipped": false,
+        "area_dist_euc_prefilter": 0.0,
+        "coherence_gate": {
+          "corr_dm": -0.02948079801904678,
+          "qn_coh": 0.9596279227127558,
+          "g_coh_dm": 0.0,
+          "g_coh_qn": 1.0,
+          "g_coh": 0.0,
+          "g_trust_soft": 0.9191424685611674,
+          "w_macro_gate": 0.9191424685611674,
+          "w_micro_gate": 0.9191424685611674,
+          "donor_rejected": false
+        },
+        "alignment": {
+          "collar_rms": 0.3976442531343303,
+          "rigid_collar_rms": 0.6505253275464821,
+          "warped_collar_rms": 0.3976442531343303,
+          "warp_applied": true,
+          "g_global": 0.37978561714029185,
+          "g_fit": 0.9999899391203537,
+          "g_dsnr": 0.5885855766539677,
+          "theta_collar_med_deg": 13.942743181314688,
+          "n_raw_donor_faces": 24275,
+          "n_front_donor_faces": 12085
+        },
+        "basin": {
+          "n_basin": 70,
+          "n_stage1_I": 133,
+          "rings_used": 3,
+          "fill_fraction": 0.5263157894736842,
+          "anomaly_max": 0.887938936639954,
+          "dos_max": 0.015422445794538246
+        },
+        "spectral": {
+          "w_macro": 0.8270799645580693,
+          "w_micro": 0.8270799645580693,
+          "macro_energy_ratio": 0.532828210189695
+        },
+        "obstacle_pdas": {
+          "active": false,
+          "initial_min_signed_dist": null,
+          "final_min_signed_dist": null,
+          "initial_penetrating_count": 0,
+          "final_penetrating_count": 0,
+          "iterations": 0,
+          "solve_ms": 0.0
+        },
+        "preference": {
+          "active": false,
+          "theta": null,
+          "keep_weight_eff": 0.35
+        },
+        "timings_ms": {
+          "prepare_ms": 28.383,
+          "solve_ms": 11.6574,
+          "total_ms": 40.0404
+        }
+      },
+      "alpha": 0.46414292908638066,
+      "safety": {
+        "passed": true,
+        "flipped_faces": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 7.542174341842303,
+        "boundary_moved": 0
+      },
+      "hard_drift_mm": 0.0,
+      "licensed_disp_rms_mm": 0.12850019070049615,
+      "normal_div_max_deg": 87.73686578424216,
+      "normal_div_median_deg": 3.757866634646627,
+      "cold_reopen": {
+        "protected_loops_byte_drift": 0,
+        "protected_loops_normal_max_diff": 0.0,
+        "shape_key_peak_mm": 0.6671606749147418,
+        "shape_key_reversible": true,
+        "downstream_1mm_expr_actual_mm": 1.0000084747662743
+      }
+    }
+  },
+  "W4_Dirty_Assets_And_5K_Sparse_Stress": {
+    "dirty_mesh": {
+      "all_finite": true,
+      "hard_fin_drift": 0.0,
+      "recovery_pct": 7.116526213061569,
+      "safety": {
+        "passed": true,
+        "flipped_faces": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 0.00019021903861785923,
+        "boundary_moved": 0
+      }
+    },
+    "high_density_81x81": {
+      "total_vertices": 6561,
+      "n_basin": 1997,
+      "solve_mode": "sparse_pcg",
+      "recovery_pct": 97.03247873103956,
+      "total_ms": 5741.9302,
+      "safety": {
+        "passed": true,
+        "flipped_faces": 0,
+        "extra_folds_above_limit": 0,
+        "max_fold_increase_deg": 0.17083863172484617,
+        "boundary_moved": 0
+      }
+    }
+  },
+  "suite_wall_ms": 12019.8791
+}
