@@ -1,0 +1,17 @@
+{
+  "frozen_source_sha256": "08fd6dabec24c314a235181f6ee2e97a0cb21d736b3de456832e4b464eaed8c4",
+  "source_state": "095 controlled native action copy; each check uses evaluated geometry, never a healthy absolute target",
+  "dense_grid": {"start": 49, "end": 50, "step": "1/128"},
+  "registered_checks": [49, 49.34375, 49.5, 49.65625, 50],
+  "outside_window": [1, 25, 48, 48.5, 48.75, 50.25, 50.5, 51, 75, 101],
+  "before_state_expectations": {"midpoint_strict_pairs": 7, "near_control_positive_gap_mm_max": 1},
+  "numeric_contact": {"signed_edge_margin_metres": 0.0000001, "barycentric_interior_margin": 0.00001, "aabb_distance_margin_metres": 0.0000001, "ambiguity_policy": "Separate near-zero cases and unresolved edge/point contacts from strict transversality. Report no guarantee between sampled poses or over unregistered surfaces."},
+  "functional_acceptance": [
+    "Native subject topology, all existing shape key position and metadata rows, all source actions and drivers, old rig data and weights retained.",
+    "All original sampled strict crossings removed; no new strict sleeve-arm and no new strict nonincident contacts between a changed incident face and any other face on the evaluated source mesh.",
+    "Real local key can be independently enabled, muted and re-enabled, with bit-identical restoration of all source vertices over all tested poses when muted and of the selected preview when re-enabled.",
+    "All registered non-writable vertices, all arm vertices, independent near controls, both endpoints, and all sampled poses outside the edit window are bit-identical.",
+    "No newly degenerate or flipped changed incident face; measured maximum per-vertex and framewise sum displacement within the original 4 and 8 mm limits, respectively.",
+    "Report separately every originally clear sample with nonzero movement, any unresolved near contact, peak local dihedral change, edge length ratios, total evaluated trajectory speed and neighboring velocity differences in seconds."
+  ]
+}
