@@ -6,7 +6,7 @@
 
 基线 A 固定为 `5b425faa44f5cfffc8be9c81f475afe3c5b49cdd`。实施从 `codex/m6-model-selection-001` 已封存的 093 提交 `9e2616e77070bf925b160e4e65bb8177e85a6276` 起步，只在隔离产品上动本轮需要的部分。A 已有选择性面角法线编辑能力。073 的 18 个面角真实试修、纯换灯与健康控制可直接回用。记录所测产品和原样输入，先从普通 Blender 和生产 stdio 确认当前能追溯到什么程度，再决定是否需要候选 B。[073 着色实证](/D:/CodexStorage/worktrees/m6-model-selection/hefe/verification/m6_plugin_expression_guided_skin_repair_073/REPORT.md)
 
-Lee 原图 `Map-COL.jpg` 是作者随扫描发布的 1024×1024 sRGB 贴图。原 GLB 的 53,052 个面角 UV 与已登记健康网格的三角顺序可对齐。075 几何夹具本身没有 UV。规划侧已在临时副本接回原 UV 和图像节点，正、斜两向的原生射线均首先命中同一皮肤面 6873。两次隔离灯光影响的渲染均复认原图坐标 (574,376) 的 RGB (242,213,209)。该点只校准来源。实施需另核实际编辑区整片的像素归属、滤波边界与两视可见性。作者 Lee Perry-Smith / Infinite-Realities，素材按 CC BY 3.0 署名使用。[本机实测与源摘要](../verification/m6_skin_appearance_layer_094/SOURCE.json) · [作者资源与许可证](https://github.com/mrdoob/three.js/tree/r169/examples/models/gltf/LeePerrySmith)
+Lee 原图 `Map-COL.jpg` 是作者随扫描发布的 1024×1024 sRGB 贴图。原 GLB 的 53,052 个面角 UV 与已登记健康网格的三角顺序可对齐。075 几何夹具本身没有 UV。规划侧在临时副本接回原 UV 和图像节点，正、斜两向的原生射线均首先命中同一皮肤面 6873。原图坐标 (574,376) 的文件 RGB 为 (227,170,163)，两张无光照重渲 PNG 的解码值相同。首份冻结合同 `247395b9e` 记录了二次转换值 (242,213,209)，结案时更正了取色口径。该点只校准来源。实施需另核实际编辑区整片的像素归属、滤波边界与两视可见性。作者 Lee Perry-Smith / Infinite-Realities，素材按 CC BY 3.0 署名使用。[文件解码与原生重渲](../verification/m6_skin_appearance_layer_094/SOURCE_FILE_RGB.json) · [保留的原始校准](../verification/m6_skin_appearance_layer_094/SOURCE.json) · [作者资源与许可证](https://github.com/mrdoob/three.js/tree/r169/examples/models/gltf/LeePerrySmith)
 
 ## 工程顺序
 

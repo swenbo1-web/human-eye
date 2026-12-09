@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 
 import bpy
@@ -50,8 +51,13 @@ def source_uv():
     return read(primitive["attributes"]["TEXCOORD_0"], "<f4", 2)[index]
 
 
-def to_srgb(values):
-    return np.rint(255 * np.where(values <= .0031308, 12.92 * values, 1.055 * values**(1 / 2.4) - .055)).astype(int)
+def file_rgb(path, x, y):
+    python = "D:/hefe/.human-eye/releases/9.7.2+20261028.support.discovery.r1/.venv/Scripts/python.exe"
+    reader = ("from PIL import Image; import sys, json\n"
+              "with Image.open(sys.argv[1]) as im:\n"
+              " print(json.dumps(im.convert('RGB').getpixel(tuple(map(int, sys.argv[2:])))))")
+    raw = subprocess.check_output([python, "-B", "-c", reader, str(path), str(x), str(y)], timeout=30)
+    return np.array(json.loads(raw), dtype=int)
 
 
 def main():
@@ -114,7 +120,8 @@ def main():
     image_uv = original_uv[FACE].T @ weights
     px, py = np.floor(image_uv * np.array(tex.size)).astype(int)
     off = 4 * (int(py) * tex.size[0] + int(px))
-    expected = to_srgb(np.array(tex.pixels[off:off + 3]))
+    expected = file_rgb(TEXTURE, int(px), int(tex.size[1] - 1 - py))
+    assert np.array_equal(expected, np.rint(255 * np.array(tex.pixels[off:off + 3])).astype(int))
     cameras = json.loads((REGISTERED / "REGISTRATION.json").read_bytes())["observation"]["cameras"]
     cam = bpy.data.cameras.new("Source verification")
     obj = bpy.data.objects.new("Source verification", cam)
@@ -151,23 +158,20 @@ def main():
             file = Path(tmp) / (name + ".png")
             scene.render.filepath = str(file)
             bpy.ops.render.render(write_still=True)
-            proof = bpy.data.images.load(str(file))
-            i = 4 * (16 * 33 + 16)
-            measured = to_srgb(np.array(proof.pixels[i:i + 3]))
+            measured = file_rgb(file, 16, 16)
             assert np.max(np.abs(expected - measured)) <= 2, (name, expected, measured)
             observations[name] = dict(face=face, point_error_mm=(point - Vector(world)).length * 1000,
                                       rendered_rgb=measured.tolist(), diagnostic_png_sha256=sha(file))
-            bpy.data.images.remove(proof)
     assert pins == {str(p): sha(p) for p in files}
     receipt = dict(inputs=pins, publisher="Lee Perry-Smith / Infinite-Realities, CC BY 3.0, three.js r169",
                    colour_url="https://raw.githubusercontent.com/mrdoob/three.js/r169/examples/models/gltf/LeePerrySmith/Map-COL.jpg",
                    geometry_vertex_count=len(points), native_faces=len(orig_faces), ordered_uv_corners=len(uv),
                    geometry_affine_fit_max_mm=fit_error_mm, imported_UV_vs_published_max_after_V_flip=v_error,
                    scene_native_uv_layers_before=0, source_map_size=[1024,1024], colour_space="sRGB",
-                   pixel_xy_top_left=[int(px), 1023 - int(py)], published_map_nearest_srgb=expected.tolist(),
+                   pixel_xy_top_left=[int(px), 1023 - int(py)], published_file_rgb=expected.tolist(),
                    two_ordinary_camera_directions_in_independent_source_probe=observations,
                    scope="Isolated source qualification. Tight emission crops establish texel identity. No repair, production call or natural test.")
-    (HERE / "SOURCE.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    (HERE / "SOURCE_FILE_RGB.json").write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":
