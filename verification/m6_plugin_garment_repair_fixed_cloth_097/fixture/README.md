@@ -1,0 +1,10 @@
+# 097 独立 Blender 复核
+
+正例在普通工具内完成实际可撤回预览，但未通过独立的正常姿态保护门。实际收录的 [活动预览快照](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/engineering/b_physical_001/midpose/qa_cold_candidate/seen_preview.blend) 仅作工程反例。普通宿主已撤回，未另存用户交付件，也未投模型正题。[九格普通入口清单](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/engineering/ORDINARY_097_FINAL.json)
+
+- [冻结的独立时刻](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/fixture/ORACLE_PLAN.json) 源于实际 096 回包并固定了 38 个原时刻、257 个密集时刻、256 个半步和 65 个另外错开点，以及六个窗外和两侧已知正常近接。共 584 个唯一实测时刻。先用原受控动作计算原生世界面与交线，再对同一源反序重开复测，584/584 世界数组逐字节相同。独立冷开分母内有 321 个 B 当次未求解的错开时刻。[修前原生轨迹与分母](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/fixture/oracle_source_001/BASELINE.json)
+- 独立读取实际预览时，原相穿在所有测试时刻均解除。修前已经分离的 49.6365966796875 帧仍有 0.013949 毫米意外位移，间隙从 0.009809 增至 0.020683 毫米。原 38 个时刻之一的 49.63671875 帧也移 0.012426 毫米，间隙从 0.013228 增至 0.022943 毫米。两处均未进入当次 69 个求解姿态。两处冻住的正常近接与六个窗外姿态均保持。旧蒙皮、动作、形态键及区外保护通过核对，关闭和重新启用各逐点恢复 584/584。新增接触检查覆盖登记双方和实际动面相对当前主体的非邻接面。其他独立场景物件和采样间的时间仍未穷举。[真实活动预览冷开首个工程失败](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/fixture/oracle_b_physical_003/COLD_READBACK.json)
+- 在最密两组等间距时刻上，修前和修后袖片峰速分别同为 1.429139、1.429412 米/秒。同态复测的峰速误差为零。对应修前峰加速度为 340.845、381.712 米/秒²，实际试稿为 6,337.773、8,401.828 米/秒²。五张受动相邻面最大的折角变化为 15.225°，相邻边长度比在 0.89572 至 1.0，没有新增翻面。
+- 另一次独立几何回放使用同一实际普通回包提出的原生位移与同峰剂量。49.5 帧两种时间写法均实际移动 2.960949 毫米。平台在两组时刻上的峰速分别为 21.717275、21.722435 米/秒，加速度为 174,800.784、349,440.785 米/秒²。平台与渐变都出现两处已经分离时的误动。这些值来自隔离对照，不计为普通试笔或交付。[同峰对照及各段成本](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/fixture/profile_context_001/INDEPENDENT_ONLY.json)
+- 独立弯折一个实际同片固定邻点的源副本在中段保留与正例相同七对面，普通 B 在独立留出邻点检查时拒绝，未创建临时层。普通基线原拒绝、B 实际撤回、弯折对照拒绝以及两侧近接的五组原生状态逐字节复核。[真实拒绝与撤回复核](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/cleanup_097_receipts/ENGINEERING_AUDIT.json)
+- 只清理本轮确认为可再生的 744 份文件，共 488,790,348 字节。收据文件夹单列，前后为 1,873 / 1,129 份。100 张保留 PNG 已完整解码，九份 Blender 文件各用新进程冷开，其中包括真实 B 反例副本、正常近接及独立弯折。终末核无本轮所属进程或监听端口。[清理与真实复开收据](/D:/HumanEye/runs/M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097/cleanup_097_receipts/CLEANUP_RESULT.json)
