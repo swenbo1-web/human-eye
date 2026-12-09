@@ -235,7 +235,7 @@ class BlenderMCPHost:
         if coarse_eye:
             tail += ('local_refine_coarse_eye_rank', 'local_refine_coarse_eye_native')
         if posed_garment_contact:
-            tail += ('_surface_proximity_032', 'posed_garment_contact_relation', 'posed_garment_contact_native')
+            tail += ('telemetry', '_surface_proximity_032', 'posed_garment_contact_relation', 'posed_garment_contact_native')
         if skin_appearance:
             tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
                      'local_refine_appearance')
