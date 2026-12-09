@@ -58,34 +58,34 @@ def weight_at(knots, frame):
     return a + (b - a) * ((frame - left) / (right - left))
 
 
-def author_curve(curve, knots):
+def author_curve(curve, knots, *, scale=FINE_DIVISIONS):
     """Remove Blender's default curve, then explicitly allocate all subframes."""
     if (len(knots) < 2 or knots[0][1] or knots[-1][1]
             or any(a[0] >= b[0] for a, b in zip(knots, knots[1:]))):
         raise ValueError("cloth_driver_requires_ordered_zero_boundaries")
     origin = knots[0][0]
     curve.driver.type = "SCRIPTED"
-    curve.driver.expression = f"(frame - {origin!r}) * {FINE_DIVISIONS}"
+    curve.driver.expression = f"(frame - {origin!r}) * {scale}"
     for modifier in list(curve.modifiers):
         curve.modifiers.remove(modifier)
     curve.keyframe_points.clear()
     curve.extrapolation = "CONSTANT"
     for frame, weight in knots:
-        point = curve.keyframe_points.insert((frame - origin) * FINE_DIVISIONS, weight, options={"FAST"})
+        point = curve.keyframe_points.insert((frame - origin) * scale, weight, options={"FAST"})
         point.interpolation = "LINEAR"
     curve.update()
-    return verify_curve(curve, knots)
+    return verify_curve(curve, knots, scale=scale)
 
 
-def verify_curve(curve, knots):
+def verify_curve(curve, knots, *, scale=FINE_DIVISIONS):
     origin = knots[0][0]
     actual = [tuple(point.co) for point in curve.keyframe_points]
-    expected = [((frame - origin) * FINE_DIVISIONS, weight) for frame, weight in knots]
+    expected = [((frame - origin) * scale, weight) for frame, weight in knots]
     if (len(actual) != len(expected) or curve.modifiers or curve.extrapolation != "CONSTANT"
-            or curve.driver.expression != f"(frame - {origin!r}) * {FINE_DIVISIONS}"
+            or curve.driver.expression != f"(frame - {origin!r}) * {scale}"
             or any(p.interpolation != "LINEAR" for p in curve.keyframe_points)
             or any(x != target_x or not isclose(y, target_y, abs_tol=1e-7, rel_tol=0.)
                    for (x, y), (target_x, target_y) in zip(actual, expected))):
         raise ValueError("cloth_driver_subframe_readback_unverified")
-    return {"origin_frame": origin, "driver_scale": FINE_DIVISIONS, "points": actual,
+    return {"origin_frame": origin, "driver_scale": scale, "points": actual,
             "interpolation": "LINEAR", "extrapolation": "CONSTANT", "modifiers": 0}

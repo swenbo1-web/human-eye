@@ -51,7 +51,7 @@ def config(settings, workspace, output):
         repair = settings["repair"]
         inputs = {"edit_scope", "interval", "reserved_frames"}
         if (type(repair) is not dict or set(repair) not in (inputs, inputs | {"method"})
-                or repair.get("method", "baseline") not in ("baseline", "fixed_cloth_conditioned")):
+                or repair.get("method", "baseline") not in ("baseline", "fixed_cloth_conditioned", "certified_transition")):
             raise ValueError("posed_contact_repair_scope_required")
         interval, reserved = repair["interval"], repair["reserved_frames"]
         if (not settings["rig"] or type(interval) is not list or len(interval) != 2

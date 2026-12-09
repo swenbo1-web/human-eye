@@ -238,7 +238,8 @@ class BlenderMCPHost:
             tail += ('telemetry', '_surface_proximity_032', 'posed_garment_contact_relation', 'posed_garment_contact_native')
         if posed_garment_repair:
             tail += ('posed_garment_repair_solve', 'posed_garment_repair_time', 'posed_garment_repair_skin',
-                     'posed_garment_repair_conditioned', 'posed_garment_repair_native')
+                     'posed_garment_repair_conditioned', 'posed_garment_repair_minimum',
+                     'posed_garment_repair_transition', 'posed_garment_repair_boundary_native', 'posed_garment_repair_native')
         if skin_appearance:
             tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
                      'local_refine_appearance')
