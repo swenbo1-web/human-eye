@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "普通插件在 Lee 原范围内固定总位移，自行利用同侧参照分配局部峰值，能否同时守住保护并过未标面及留出过渡门？",
+    "next_research_question": "Can the ordinary read-only M6 identify an intervening garment/body crossing, distinguish it from tangency and proximity, and return reproducible face and pose evidence?",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,59 +84,47 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_RESTORATION_REFERENCE_CHOICE_092_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_POSED_GARMENT_CONTACT_095_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-SKIN-APPEARANCE-LAYER-094",
+    "finish_cycle": "M6-PLUGIN-POSED-GARMENT-CONTACT-095",
     "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Review the actual applied layer, matched skin and affected texels, ordinary evidence, retained files and cleanup.",
+    "callback_action": "Verify ordinary posed cloth/body source and intermediate crossings against native witnesses, sampled coverage, negative controls, natural report and cleanup.",
     "research_paused": false,
-    "phase": "implementation_running_094",
-    "scope": "094",
+    "phase": "contract_frozen_095",
+    "scope": "095",
     "cleanup_completed": false,
     "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_same_side_transition_dose_093"
+    "prior_closeout_key": "prior_plugin_skin_appearance_layer_094"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-SKIN-APPEARANCE-LAYER-094",
-    "status": "dispatched_waiting_for_implementation_callback",
-    "contract": "docs/M6_PLUGIN_SKIN_APPEARANCE_LAYER_094_TASK.md",
-    "contract_blob": "46c703f0b5d7d5296c6f744265c8ef8f78b25478",
+    "id": "M6-PLUGIN-POSED-GARMENT-CONTACT-095",
+    "status": "contract_frozen_before_dispatch",
+    "contract": "docs/M6_PLUGIN_POSED_GARMENT_CONTACT_095_TASK.md",
+    "contract_blob": "923fe3db61612090cbae7ea9551781ef2b810d73",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_start_head": "9e2616e77070bf925b160e4e65bb8177e85a6276",
+    "implementation_start_head": "d0530fb903e36b5568096699a075e54d1be17d54",
     "baseline_product": "5b425faa44f5cfffc8be9c81f475afe3c5b49cdd",
     "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
-    "preflight": "verification/m6_skin_appearance_layer_094/SOURCE.json",
-    "preflight_sha256": "90b9d7a3517c422f7e37802923891df9792bc672a164f034eefa4c110ad44ebe",
-    "scope": "Attribute localized skin colour changes to actual image texture, corner normals, lighting or geometry; verify evidence, scope, reversible material repair and real user delivery.",
+    "preflight": "verification/m6_posed_garment_contact_095/SOURCE.json",
+    "preflight_sha256": "eae86fd89f04a88625cf31f0f43494440477deacfd8f08c0e6f7b66e0fcf633c",
+    "midpose_control": "verification/m6_posed_garment_contact_095/MIDPOSE_CONTROL.json",
+    "midpose_control_sha256": "1bf902569d21d3fe54f9522f7bc596485c837d4520237c5005ef8ae237f6ffa5",
+    "scope": "Read-only multi-pose sleeve/body surface intersection, normal tangency and a gap; attest original source, pose coverage and native witnesses.",
     "independent_research_branch": "codex/m6-variational-manifold-001",
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 1,
-    "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
-    "contract_commit": "247395b9ed82630d16722b14e15f08478b1b3f06",
-    "dispatch_receipt": {
-      "tool": "send_message_to_thread",
-      "hostId": "local",
-      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-      "isError": false,
-      "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    },
-    "independent_shared_texel_control": {
-      "path": "verification/m6_skin_appearance_layer_094/SHARED_TEXEL.json",
-      "sha256": "40a5e9e49a98f56adb63fcab93f36a102d6bbe1b9632fe8bdb90b5e5da38cf9f",
-      "ordinary_product_calls": 0
-    }
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3728,7 +3716,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "093 已送原实施对话并通过独立评分演练。重开旧 Lee 与 Artec，复现原负、正对照。尚未收到新候选回报，依既有回报驱动做下一次独立验收。",
+  "last_observed_status": "094 independently closed; 095 posed sleeve/body source and intermediate-frame control confirmed before dispatch.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -5859,5 +5847,85 @@
     },
     "new_task": false,
     "reply_required": false
+  },
+  "prior_plugin_skin_appearance_layer_094": {
+    "id": "M6-PLUGIN-SKIN-APPEARANCE-LAYER-094",
+    "status": "independently_reviewed_and_cleaned",
+    "contract": "docs/M6_PLUGIN_SKIN_APPEARANCE_LAYER_094_TASK.md",
+    "contract_blob": "46c703f0b5d7d5296c6f744265c8ef8f78b25478",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "9e2616e77070bf925b160e4e65bb8177e85a6276",
+    "baseline_product": "5b425faa44f5cfffc8be9c81f475afe3c5b49cdd",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_skin_appearance_layer_094/SOURCE.json",
+    "preflight_sha256": "90b9d7a3517c422f7e37802923891df9792bc672a164f034eefa4c110ad44ebe",
+    "scope": "Attribute localized skin colour changes to actual image texture, corner normals, lighting or geometry; verify evidence, scope, reversible material repair and real user delivery.",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": false,
+    "contract_commit": "247395b9ed82630d16722b14e15f08478b1b3f06",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": false
+    },
+    "independent_shared_texel_control": {
+      "path": "verification/m6_skin_appearance_layer_094/SHARED_TEXEL.json",
+      "sha256": "40a5e9e49a98f56adb63fcab93f36a102d6bbe1b9632fe8bdb90b5e5da38cf9f",
+      "ordinary_product_calls": 0
+    },
+    "implementation_commit": "d0530fb903e36b5568096699a075e54d1be17d54",
+    "candidate_product": "ad1e0e6a54daf445b47cab1a63bf747e4e4ca280",
+    "review": "verification/m6_skin_appearance_layer_094_review/README.md",
+    "review_result": "verification/m6_skin_appearance_layer_094_review/DELIVERIES.json",
+    "review_use": "verification/m6_skin_appearance_layer_094_review/ORDINARY.json",
+    "review_commit": "f8a5b978a7fa73f39b06cec2a3eaa80e469b5897",
+    "review_result_sha256": "28a976de938baa19c64f5db79812bb1b6e1e2404d1ef85015afe8444baffb36c",
+    "review_use_sha256": "d39de26e2f255d3edbd3675c6a7b82fc4ed545d41c716fa6a6ae22d15e8edaf7",
+    "raw_inventory_sha256": "2b7cedaf4ebb6ab700320fdc4e5884b8315926496c74a157d20847e97b6f793d",
+    "files": 1889,
+    "original_corrected_file_rgb": [
+      227,
+      170,
+      163
+    ],
+    "correct_texels_each": 197,
+    "fully_enclosed_positive_material_owners": [
+      0,
+      13
+    ],
+    "formal_layers": [
+      2,
+      2
+    ],
+    "formal_positive_editable_delivery": [
+      0,
+      1
+    ],
+    "cleanup_completed": true,
+    "cleanup_files": 836,
+    "cleanup_logical_bytes": 221992809,
+    "decision": "Retain isolated reversible texture recovery. Positive model selection could not enclose an owner face; no automatic scope enlargement.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-SKIN-APPEARANCE-LAYER-094",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "Review the actual applied layer, matched skin and affected texels, ordinary evidence, retained files and cleanup.",
+      "research_paused": false,
+      "phase": "independently_reviewed_and_cleaned",
+      "scope": "094",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_same_side_transition_dose_093"
+    }
   }
 }
