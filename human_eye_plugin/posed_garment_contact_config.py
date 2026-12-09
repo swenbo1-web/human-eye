@@ -8,6 +8,10 @@ from .local_refine_appearance_config import SHA, camera, number, pin
 KEY = "posed_garment_contact"
 INSPECT = "inspect_garment_contact"
 VIEW = "view_garment_contact"
+PREPARE = "prepare_garment_repair"
+PREVIEW = "preview_garment_repair"
+REVERT = "revert_garment_repair"
+REPAIR_OPERATIONS = (PREPARE, PREVIEW, REVERT)
 
 
 def _name(item):
@@ -16,7 +20,7 @@ def _name(item):
 
 def config(settings, workspace, output):
     required = {"scene", "objects", "rig", "action", "fps", "units_m", "schedule", "registration", "photos"}
-    if type(settings) is not dict or set(settings) != required:
+    if type(settings) is not dict or set(settings) not in (required, required | {"repair"}):
         raise ValueError("posed_contact_trusted_registration_required")
     objects, schedule = settings["objects"], settings["schedule"]
     if (not _name(settings["scene"]) or type(objects) is not dict or set(objects) != {"sleeve", "arm"}
@@ -41,11 +45,24 @@ def config(settings, workspace, output):
             raise ValueError("posed_contact_photo_registration_unverified")
         listed.add((row["frame"], row["role"]))
         views.append({**row, "file": pin(row["file"], ".png", workspace, output), "camera": camera(row["camera"])})
-    return {**deepcopy(settings), "photos": views,
-            "registration": pin(settings["registration"], ".npz", workspace, output)}
+    result = {**deepcopy(settings), "photos": views,
+              "registration": pin(settings["registration"], ".npz", workspace, output)}
+    if "repair" in settings:
+        repair = settings["repair"]
+        if type(repair) is not dict or set(repair) != {"edit_scope", "interval", "reserved_frames"}:
+            raise ValueError("posed_contact_repair_scope_required")
+        interval, reserved = repair["interval"], repair["reserved_frames"]
+        if (not settings["rig"] or type(interval) is not list or len(interval) != 2
+                or any(type(v) is not int for v in interval) or interval[1] != interval[0] + 1
+                or not set(interval) <= set(schedule) or type(reserved) is not list or len(reserved) > 8
+                or any(not number(v) or not interval[0] < v < interval[1]
+                       or v * 128 != int(v * 128) for v in reserved) or reserved != sorted(set(reserved))):
+            raise ValueError("posed_contact_repair_interval_unverified")
+        result["repair"]["edit_scope"] = pin(repair["edit_scope"], ".json", workspace, output)
+    return result
 
 
-def tool_schema(tool):
+def tool_schema(tool, *, repair=False):
     schema = tool["inputSchema"]
     schema["required"] = ["op", "session_id"]
     session = schema["properties"]["session_id"]
@@ -66,18 +83,40 @@ def tool_schema(tool):
         "Display the returned image blocks and use originals_delivery.files for links the user can open. "
         "Use view_garment_contact to reopen this exact observation's photos. All operations are read-only."
     )
+    if repair:
+        schema["properties"]["op"]["enum"].extend(REPAIR_OPERATIONS)
+        schema["properties"].update({
+            "plan_ref": {"type": "string"}, "preview_ref": {"type": "string"},
+            "authorize": {"type": "boolean", "description": "Explicit permission for the listed temporary preview."},
+        })
+        tool["description"] = (tool["description"].removesuffix(" All operations are read-only.")
+            + " The registered editable session may prepare a repair from a fresh observation_ref. Preparation is read-only."
+            + " Only with authorization, send the returned preview request. Revert a trial using its exact preview_ref.")
     return tool
 
 
-def request(args, default, session):
-    if type(args) is not dict or args.get("op") not in (INSPECT, VIEW) or args.get("session_id", default) != session:
+def request(args, default, session, *, repair=False):
+    operations = (INSPECT, VIEW, *REPAIR_OPERATIONS) if repair else (INSPECT, VIEW)
+    if type(args) is not dict or args.get("op") not in operations or args.get("session_id", default) != session:
         raise ValueError("posed_contact_operation_or_session_invalid")
     extra = set(args) - {"op", "session_id"}
-    if args["op"] == VIEW:
+    if args["op"] in (VIEW, PREPARE):
         ref = args.get("observation_ref")
         if (extra != {"observation_ref"} or type(ref) is not str
                 or re.fullmatch(r"local-refine-posed-contact:[0-9a-f]{32}", ref) is None):
             raise ValueError("posed_contact_observation_reference_invalid")
+        return dict(args)
+    if args["op"] == PREVIEW:
+        ref = args.get("plan_ref")
+        if (extra != {"plan_ref", "authorize"} or args["authorize"] is not True or type(ref) is not str
+                or re.fullmatch(r"local-refine-garment-plan:[0-9a-f]{32}", ref) is None):
+            raise ValueError("posed_contact_explicit_preview_authority_required")
+        return dict(args)
+    if args["op"] == REVERT:
+        ref = args.get("preview_ref")
+        if (extra != {"preview_ref"} or type(ref) is not str
+                or re.fullmatch(r"local-refine-garment-preview:[0-9a-f]{32}", ref) is None):
+            raise ValueError("posed_contact_current_trial_reference_required")
         return dict(args)
     fields = {"start_frame", "end_frame"}
     if extra - fields - {"include_originals"} or type(args.get("include_originals", False)) is not bool:

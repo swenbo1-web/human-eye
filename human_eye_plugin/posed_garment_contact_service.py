@@ -9,7 +9,7 @@ from .posed_garment_contact_config import INSPECT, KEY, VIEW, request
 
 
 def execute(editor, args, default_session):
-    arguments = request(args, default_session, editor.session_id)
+    arguments = request(args, default_session, editor.session_id, repair="repair" in editor.spec[KEY])
     service = editor.service
     if service.host is None or service._read_source_identity()[0] is not None:
         raise ValueError("posed_contact_live_source_unverified")

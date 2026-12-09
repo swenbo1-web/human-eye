@@ -200,7 +200,8 @@ class LocalRefinement:
                 raise ValueError("posed_contact_requires_dedicated_read_only_session")
             self.spec["posed_garment_contact"] = config(settings["posed_garment_contact"], workspace, output)
             self.posed_garment_contact = True
-            service.host.enable_local_refine(coarse_eye=True, posed_garment_contact=True)
+            service.host.enable_local_refine(coarse_eye=True, posed_garment_contact=True,
+                posed_garment_repair="repair" in self.spec["posed_garment_contact"])
             return
         if "skin_appearance" in settings:
             from .local_refine_appearance_config import SHA, configuration
@@ -625,7 +626,7 @@ class LocalRefinement:
         if getattr(self, "posed_garment_contact", False):
             from .posed_garment_contact_config import tool_schema
 
-            return tool_schema(tool)
+            return tool_schema(tool, repair="repair" in self.spec["posed_garment_contact"])
         if getattr(self, "skin_appearance", False):
             from .local_refine_appearance_config import tool_schema
 

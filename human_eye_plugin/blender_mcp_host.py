@@ -208,7 +208,7 @@ class BlenderMCPHost:
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
                             coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False,
                             surface_target=False, same_side=False, same_side_review=False, guided_reference=False,
-                            skin_appearance=False, posed_garment_contact=False):
+                            skin_appearance=False, posed_garment_contact=False, posed_garment_repair=False):
         sources, chunks = [], []
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -236,6 +236,9 @@ class BlenderMCPHost:
             tail += ('local_refine_coarse_eye_rank', 'local_refine_coarse_eye_native')
         if posed_garment_contact:
             tail += ('telemetry', '_surface_proximity_032', 'posed_garment_contact_relation', 'posed_garment_contact_native')
+        if posed_garment_repair:
+            tail += ('posed_garment_repair_solve', 'posed_garment_repair_time', 'posed_garment_repair_skin',
+                     'posed_garment_repair_native')
         if skin_appearance:
             tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
                      'local_refine_appearance')

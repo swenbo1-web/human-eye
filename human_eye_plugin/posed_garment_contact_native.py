@@ -266,6 +266,11 @@ def dispatch(spec, _host):
     before = _scene_stamp(scene, subjects, rig, parts)
     sessions = bpy.app.driver_namespace.setdefault("human_eye_posed_contact_v1", {})
     key = spec["session_id"]
+    if spec["op"] in {"prepare_garment_repair", "preview_garment_repair", "revert_garment_repair"}:
+        require("repair" in config, "repair_scope_unavailable")
+        from .posed_garment_repair_native import dispatch_repair
+
+        return dispatch_repair(spec, scene, subjects, rig, parts, before, sessions.get(key), original)
     if spec["op"] == "view_garment_contact":
         stored = sessions.get(key)
         require(stored and stored["report"]["observation_ref"] == spec["observation_ref"] and stored["context"] == before,
