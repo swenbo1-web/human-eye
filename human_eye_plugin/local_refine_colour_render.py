@@ -25,11 +25,12 @@ def draw(source, folder, config, roles, guard):
     size = config["size"]
     registered = config["registered_colour_views"]
     fmt = render.image_settings
+    sequenced = source.sequence_editor and len(source.sequence_editor.strips_all) > 0
     if (render.engine not in {"CYCLES", "BLENDER_EEVEE"} or fmt.file_format != "PNG" or fmt.color_depth != "8"
             or fmt.color_mode != "RGB" or [render.resolution_x, render.resolution_y] != [size, size]
             or render.resolution_percentage != 100 or render.pixel_aspect_x != render.pixel_aspect_y
             or getattr(source, "compositing_node_group", None) or getattr(source, "node_tree", None)
-            or source.sequence_editor or render.use_multiview or render.use_border
+            or sequenced or render.use_multiview or render.use_border
             or set(roles) != set(VIEWS)):
         raise ValueError("local_refine_colour_original_render_settings_unverified")
     assigned = {}
