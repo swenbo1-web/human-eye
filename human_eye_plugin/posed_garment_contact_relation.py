@@ -140,7 +140,9 @@ def inspect_pose(meshes, roles, units, checkpoint):
         reason = str(exc)
     contacts = sum(counts.values())
     complete = reason is None and not degenerate and not counts["numerically_marginal_intersection"]
-    clearance = {"status": "unknown"}
+    certified = sum(counts[kind] for kind in ("transverse_crossing", "boundary_contact", "coplanar_overlap"))
+    clearance = ({"status": "zero_distance_at_certified_contact", "distance_mm": 0.}
+                 if certified else {"status": "unknown"})
     if complete and contacts == 0:
         if closest and Q(closest[0], closest[1] * factor * factor) <= NEAR_M ** 2:
             i, j = closest_pair

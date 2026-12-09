@@ -1,5 +1,6 @@
 """Bind a read-only garment contact observation to one private source and schedule."""
 from copy import deepcopy
+import re
 
 from .local_refine_appearance_config import SHA, camera, number, pin
 
@@ -74,7 +75,8 @@ def request(args, default, session):
     extra = set(args) - {"op", "session_id"}
     if args["op"] == VIEW:
         ref = args.get("observation_ref")
-        if extra != {"observation_ref"} or type(ref) is not str or not ref.startswith("posed-contact:") or len(ref) > 120:
+        if (extra != {"observation_ref"} or type(ref) is not str
+                or re.fullmatch(r"local-refine-posed-contact:[0-9a-f]{32}", ref) is None):
             raise ValueError("posed_contact_observation_reference_invalid")
         return dict(args)
     fields = {"start_frame", "end_frame"}
