@@ -9,8 +9,8 @@ from .local_refine_appearance_config import PHOTO_ROLES, PHOTO_VIEWS, SHA, reque
 from .local_refine_originals import _publish, verify_decision_files
 
 
-MAX_IMAGE = 3 * 1024 * 1024
-MAX_TOTAL = 14 * 1024 * 1024
+MAX_IMAGE = 4 * 1024 * 1024
+MAX_TOTAL = 24 * 1024 * 1024
 
 
 def _output(editor):

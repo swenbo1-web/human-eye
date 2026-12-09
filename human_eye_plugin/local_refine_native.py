@@ -2150,9 +2150,6 @@ def dispatch(spec, host=None):
     if isinstance(spec, dict) and "eye_shading" in spec:
         from .local_refine_shading import dispatch as shade
         return shade(spec, host)
-    if isinstance(spec, dict) and "skin_appearance" in spec:
-        from .local_refine_appearance import dispatch as appearance
-        return appearance(spec)
     if isinstance(spec, dict) and spec.get("op") == "regional_modeling_diagnose":
         from .regional_modeling_native import dispatch as diagnose_region
         return diagnose_region(spec)

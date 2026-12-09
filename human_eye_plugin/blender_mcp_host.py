@@ -749,6 +749,7 @@ class BlenderMCPHost:
                 lines += bootstrap
             lines += [
                 '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
+                '    if "skin_appearance" in _request["params"]["spec"]: _module = ".local_refine_appearance"',
                 '    if "surface_target" in _request["params"]["spec"]: _module = ".local_refine_surface_target_native"',
                 '    _same_side = _request["params"]["spec"].get("same_side_review")',
                 '    if _same_side is not None:',

@@ -173,7 +173,9 @@ def assess(spec, store, original):
     require(old_sha == config["current_texture_sha256"], "active_texture_no_longer_matches_registered_photo")
     items = photos(spec)
     ref = config["reference"]
+    require(store.get("gallery_identity", state) == state, "live_state_no_longer_matches_issued_photo")
     if "picture_ref" not in spec:
+        store["gallery_identity"] = state
         return {"status": "appearance_gallery", "read_only": True, "writes": 0,
                 "photos": {role: {k: row[k] for k in ("picture_ref", "sha256", "width", "height")}
                            for role, row in items.items()},
@@ -182,7 +184,7 @@ def assess(spec, store, original):
                 "editable_region_registered": bool(config["writable_polygons"]),
                 "_appearance_images": list(items.values()), "image_binding": state}
     main = next((key for key, row in items.items() if row["picture_ref"] == spec["picture_ref"]), None)
-    require(main is not None, "unknown_or_stale_picture_reference")
+    require(main is not None and store.get("gallery_identity") == state, "unknown_or_stale_picture_reference")
     by_view = source.cameras(config)
     samples, low, high = _box_samples(spec, scene, obj, current, by_view, main)
     cover = sum(row["source"]["status"] == "registered_skin" and row["alternate"] is not None
@@ -296,7 +298,7 @@ def view(spec, obj, draft):
                               "revert": action(spec, "revert", preview_ref=draft["ref"])}}
 
 
-def dispatch(spec):
+def dispatch(spec, _host):
     native.guard_deadline(spec)
     original, root = native.isolated_file(spec)
     now = perf_counter_ns()
