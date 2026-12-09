@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "Can read-only fixed cloth constrain the correction and a measured subframe dose clear actual crossings without moving separated poses or causing a new speed spike?",
+    "next_research_question": "Can a native sleeve correction protect the whole measured clear interval, remove supported crossings at the smallest provable clearance, and avoid an added speed spike through entry and exit?",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,57 +84,58 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_GARMENT_REPAIR_FIXED_CLOTH_097_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_GARMENT_CONTACT_TRANSITION_098_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097",
+    "finish_cycle": "M6-PLUGIN-GARMENT-CONTACT-TRANSITION-098",
     "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Independently evaluate ordinary fixed-cloth fit, true subframe curve, held-out contacts, movement, intact protected poses, real delivery/rollback and cleanup.",
+    "callback_action": "Audit finite contact, protected clear and uncertain poses, native entry and exit motion, retimed holdout, user deliverables or first blocker, and cleanup.",
     "research_paused": false,
-    "phase": "implementation_running_097",
-    "scope": "097",
+    "phase": "contract_frozen_pending_dispatch_098",
+    "scope": "098",
     "cleanup_completed": false,
     "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_pose_local_garment_repair_096"
+    "prior_closeout_key": "prior_plugin_garment_repair_fixed_cloth_097"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097",
-    "status": "dispatched_waiting_for_implementation_callback",
-    "contract": "docs/M6_PLUGIN_GARMENT_REPAIR_FIXED_CLOTH_097_TASK.md",
-    "contract_blob": "3ad8af394baee49c0d8f5ad3b87b30a63974682d",
+    "id": "M6-PLUGIN-GARMENT-CONTACT-TRANSITION-098",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_GARMENT_CONTACT_TRANSITION_098_TASK.md",
+    "contract_blob": "bb62877c26e11528934961e5cefebffa6ee211fb",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_start_head": "de5fc5a5b03986006af36b369f26c266feb2471c",
-    "baseline_product": "2529a3fc965929a86fe240ad04993ade6394f617",
+    "implementation_start_head": "ada41aa08719d223df2e487afceebe0e258a8146",
+    "baseline_product": "0b7731ed924c2bfec612c9b71688ab5b332e863a",
     "near_baseline": "c7b196f61bec11eb4bca881b435e303f0534be7e",
-    "preflight": "verification/m6_garment_repair_fixed_cloth_097/PREFLIGHT.json",
-    "preflight_sha256": "4a4a928a128af15437b589acae8ac9c701ac39a32409b88d16dce03abe4608ff",
-    "conditioned_time": "verification/m6_garment_repair_fixed_cloth_097/CONDITIONED_TIME.json",
-    "conditioned_time_sha256": "517ae5a4ca27148e1872431b5ee3025c48bbc29698d3be9fc77e417bd252a4e9",
-    "scope": "Fit a pose-local sleeve correction from verifiable fixed cloth, represent subframe timing faithfully and validate the measured movement with unchanged clear poses.",
+    "planning_preflight": {
+      "BOUNDARY": {
+        "path": "verification/m6_garment_contact_transition_098/BOUNDARY.json",
+        "sha256": "86b66514cc8a2b587a51abba0759afd0ecbb2b8863337ed43d89f845ee44ea05"
+      },
+      "PROFILES": {
+        "path": "verification/m6_garment_contact_transition_098/PROFILES.json",
+        "sha256": "d2f5e252dc9029d87dc0f076afab2d25c55255f9795a575f51b7bc2b5341ac33"
+      },
+      "ROUNDING": {
+        "path": "verification/m6_garment_contact_transition_098/ROUNDING.json",
+        "sha256": "f7b33a81f1be9f8b5b525689863a46a7e2c442649aa5ba19824ab46b8edc03a8"
+      }
+    },
+    "scope": "Protect separated and uncertain poses at both native contact boundaries, test movement against source on the same time grid, and deliver only the independently qualified full or explicitly partial repair.",
     "independent_research_branch": "codex/m6-variational-manifold-001",
     "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 1,
-    "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
-    "contract_commit": "28c5bb3b438ed1f8c35504caedf6a0b00b5c4086",
-    "dispatch_receipt": {
-      "tool": "send_message_to_thread",
-      "hostId": "local",
-      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-      "isError": false,
-      "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    }
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3726,7 +3727,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "095 independently reviewed. The native 096 planning control cleared the 35 crossing samples and held 94 clear samples in 129 evaluations. 096 was dispatched once to the original implementation chat. Ordinary repair and natural near-contact results await its callback.",
+  "last_observed_status": "097 independently reopened and reviewed; the full repair failed in two already separated poses. 098 frozen after native onset/exit, movement and rounding controls.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -6080,6 +6081,100 @@
       "implementation_received": true,
       "remote_push": false,
       "prior_closeout_key": "prior_plugin_posed_garment_contact_095"
+    }
+  },
+  "prior_plugin_garment_repair_fixed_cloth_097": {
+    "id": "M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097",
+    "status": "independently_reviewed_and_cleaned",
+    "contract": "docs/M6_PLUGIN_GARMENT_REPAIR_FIXED_CLOTH_097_TASK.md",
+    "contract_blob": "3ad8af394baee49c0d8f5ad3b87b30a63974682d",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "de5fc5a5b03986006af36b369f26c266feb2471c",
+    "baseline_product": "2529a3fc965929a86fe240ad04993ade6394f617",
+    "near_baseline": "c7b196f61bec11eb4bca881b435e303f0534be7e",
+    "preflight": "verification/m6_garment_repair_fixed_cloth_097/PREFLIGHT.json",
+    "preflight_sha256": "4a4a928a128af15437b589acae8ac9c701ac39a32409b88d16dce03abe4608ff",
+    "conditioned_time": "verification/m6_garment_repair_fixed_cloth_097/CONDITIONED_TIME.json",
+    "conditioned_time_sha256": "517ae5a4ca27148e1872431b5ee3025c48bbc29698d3be9fc77e417bd252a4e9",
+    "scope": "Fit a pose-local sleeve correction from verifiable fixed cloth, represent subframe timing faithfully and validate the measured movement with unchanged clear poses.",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": false,
+    "contract_commit": "28c5bb3b438ed1f8c35504caedf6a0b00b5c4086",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": true
+    },
+    "implementation_commit": "ada41aa08719d223df2e487afceebe0e258a8146",
+    "candidate_product": "0b7731ed924c2bfec612c9b71688ab5b332e863a",
+    "review": "verification/m6_garment_repair_fixed_cloth_097_review/README.md",
+    "review_result": "verification/m6_garment_repair_fixed_cloth_097_review/RESULT.json",
+    "review_native": "verification/m6_garment_repair_fixed_cloth_097_review/COLD.json",
+    "review_commit": "5cf72aa873d6054e52af5991c7cd3db634f0cfb2",
+    "review_result_sha256": "769493817665e1110c34a78b2642956cb437764e50276b942c75a4ec8fd1af88",
+    "review_native_sha256": "331f4cdcc5e6f4a7d4f37ae5166b72cb206d9b8d6f769108c4facdc8dae46a8f",
+    "raw_inventory_sha256": "1aaf8e226485d3720663bdeb70e12293d7844c927fd576eca971896e6d69f426",
+    "files": 1145,
+    "retained_bytes": 1049423473,
+    "cleanup_completed": true,
+    "cleanup_files": 744,
+    "cleanup_logical_bytes": 488790348,
+    "measured_native_poses": 584,
+    "original_crossing_poses": 156,
+    "remaining_crossing_poses": 0,
+    "fresh_held_out_poses": 321,
+    "originally_clear_poses": 428,
+    "changed_originally_clear": [
+      {
+        "frame": 49.6365966796875,
+        "original_gap_mm": 0.009808765287973266,
+        "corrected_gap_mm": 0.020682684146616996,
+        "vertex_move_mm": 0.013949344884108658,
+        "native_weight": 0.004719018004834652,
+        "used_by_fit": false
+      },
+      {
+        "frame": 49.63671875,
+        "original_gap_mm": 0.013227530180716271,
+        "corrected_gap_mm": 0.022942868110262186,
+        "vertex_move_mm": 0.012426014680885427,
+        "native_weight": 0.004194682464003563,
+        "used_by_fit": false
+      }
+    ],
+    "protected_coordinate_changes": 0,
+    "moved_vertex": 32021,
+    "peak_mm": 2.9609489909456093,
+    "ordinary_slots": 9,
+    "ordinary_calls": 30,
+    "formal_repair_submitted": [
+      0,
+      1
+    ],
+    "delivered_files": 0,
+    "decision": "Keep the fixed-neighbour fit and reversible subframe trial as research. The full repair gate failed at two separated poses and the ordinary positive was not run.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "Independently evaluate ordinary fixed-cloth fit, true subframe curve, held-out contacts, movement, intact protected poses, real delivery/rollback and cleanup.",
+      "research_paused": false,
+      "phase": "independently_reviewed_and_cleaned",
+      "scope": "097",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_pose_local_garment_repair_096"
     }
   }
 }
