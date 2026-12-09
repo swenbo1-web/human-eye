@@ -56,5 +56,9 @@ def image_content(editor, response, args):
                           "pose_sha256": row["pose_sha256"], "camera": row["camera"]})
         blocks.append({"type": "image", "mimeType": "image/png", "data": b64encode(raw).decode("ascii")})
         total += len(raw)
+    # Keep the ordinary summary, limitations and durable photo links together.
+    # A client may limit text length while still receiving the original PNG blocks.
+    full_samples = response.pop("samples")
     return {**response, "originals_delivery": {"status": "partial" if unavailable else "complete",
-                                               "files": originals, "unavailable": unavailable}}, blocks
+                                               "files": originals, "unavailable": unavailable},
+            "samples": full_samples}, blocks

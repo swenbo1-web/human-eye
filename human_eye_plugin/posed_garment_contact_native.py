@@ -233,6 +233,28 @@ def _bounded_range(spec, schedule):
     return [beginning, ending], requested, gaps, sorted(absent_endpoints)
 
 
+def _findings(samples):
+    result = []
+    for sample in samples:
+        witnesses = sample["witnesses"]
+        panel = {"frame": sample["frame"], "status": sample["status"], "pair_coverage_complete": sample["pair_coverage"]["complete"],
+                 "crossing_pairs": sample["crossing_pairs"], "boundary_touch_pairs": sample["boundary_touch_pairs"],
+                 "coplanar_overlap_pairs": sample["coplanar_overlap_pairs"], "clearance": sample["clearance"],
+                 "native_pairs": [[row["sleeve"]["triangle"], row["arm"]["triangle"], row["relation"]] for row in witnesses]}
+        first = next((row for row in witnesses if row["relation"] == "transverse_crossing"), None)
+        if first is not None:
+            fields = ("object", "triangle", "polygon", "point_world_m", "barycentric")
+            panel["example"] = {role: {field: first[role][field] for field in fields} for role in ROLES}
+            panel["example"]["edge_proof"] = first["edge_proof"]
+        panel["camera_first_layers"] = [
+            {"view": view["view"],
+             "witnesses_behind_first_surface": sum(row["status"] == "registered_witness_behind_visible_surface"
+                                                   for row in view["first_layers"]),
+             "checked_witnesses": len(view["first_layers"])} for view in sample["captured_views"]]
+        result.append(panel)
+    return result
+
+
 def dispatch(spec, _host):
     config = spec["posed_garment_contact"]
     began = perf_counter_ns()
@@ -282,13 +304,14 @@ def dispatch(spec, _host):
               "coverage": {"requested_range": window, "frozen_registered_frames": config["schedule"],
                            "scheduled_in_range": requested, "complete_samples": observed, "unresolved_samples": incomplete,
                            "unobserved_endpoints": missing, "between_samples": gaps, "continuous_check": False},
-              "samples": samples, "scene_restoration": {"frame": original_frame, "subframe": original_subframe,
-                                                         "exact_state_verified": True},
+              "scene_restoration": {"frame": original_frame, "subframe": original_subframe, "exact_state_verified": True},
               "limitations": {"cloth_thickness": "unknown", "solid_penetration_depth": "unknown",
                               "repair_amount": "unknown", "exact_first_contact_time": "unknown",
                               "source_scope": "only the registered sleeve and bare-arm faces",
                               "clock": "read from this live Blender; pose images are independently captured originals"},
+              "sample_findings": _findings(samples),
               "native_wall_ns": perf_counter_ns() - began,
-              "next_requests": {"open_originals": {"op": "view_garment_contact", "session_id": key, "observation_ref": ref}}}
+              "next_requests": {"open_originals": {"op": "view_garment_contact", "session_id": key, "observation_ref": ref}},
+              "samples": samples}
     sessions[key] = {"report": report, "context": before, "photos": photos}
     return {**report, "_posed_contact_images": photos if spec.get("include_originals") else []}
