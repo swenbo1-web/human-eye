@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "Can the ordinary colour tool recover scoped same-source eye texture in the model's actual selection, account for lighting spill separately, and leave protected materials and unsupported texels intact?",
+    "next_research_question": "Can the plugin show which surrounding colours get closer to or farther from a registered source in the actual lighting before a model decides to try a scoped repair or retain an explicitly protected image?",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,62 +84,49 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_SELECTED_COLOUR_FOOTPRINT_099_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_COLOUR_SURROUND_REFERENCE_100_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-SELECTED-COLOUR-FOOTPRINT-099",
+    "finish_cycle": "M6-PLUGIN-COLOUR-SURROUND-REFERENCE-100",
     "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Audit actual texel ownership, whole filter footprints and dual-view visibility; separately verify protected material and original studio photos, held-out case, natural decisions, reopening and cleanup.",
+    "callback_action": "Verify matched-source before/eligible/reference images against actual independent saves, positive and adverse outside changes, strict rollback, model inputs before the trial, end-user links, cost and cleanup.",
     "research_paused": false,
-    "phase": "implementation_running_099",
-    "scope": "099",
+    "phase": "contract_frozen_100",
+    "scope": "100",
     "cleanup_completed": false,
     "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_garment_contact_transition_098"
+    "prior_closeout_key": "prior_plugin_selected_colour_footprint_099"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-SELECTED-COLOUR-FOOTPRINT-099",
-    "status": "dispatched_waiting_for_implementation_callback",
-    "contract": "docs/M6_PLUGIN_SELECTED_COLOUR_FOOTPRINT_099_TASK.md",
-    "contract_blob": "714c238032e54272819e1aa2cf5d7f1b6269c206",
+    "id": "M6-PLUGIN-COLOUR-SURROUND-REFERENCE-100",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_COLOUR_SURROUND_REFERENCE_100_TASK.md",
+    "contract_blob": "375211d9a4cf10395b2c6b9d877ec1d25b514609",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_start_head": "9ab3d88c13eae49a204fc5b680f1df652c7285af",
-    "baseline_product": "ad1e0e6a54daf445b47cab1a63bf747e4e4ca280",
+    "implementation_start_head": "39b0bf7175af30f7be5191077efa88edf26398ca",
+    "baseline_product": "a20664757b2740b70b387228abd7a1b0e401e943",
     "planning_preflight": {
-      "QUALIFICATION": {
-        "path": "verification/m6_selected_colour_footprint_099/QUALIFICATION.json",
-        "sha256": "df642cf6c9fdcaf5471bed80cdc2407b9c5519553f2821be1b32be075ae65835"
-      },
-      "OPTICS": {
-        "path": "verification/m6_selected_colour_footprint_099/OPTICS.json",
-        "sha256": "a28ec91788e76c4fd782b83ac806aa452778d1cd43a8e2bf1077c07822318134"
+      "REFERENCE": {
+        "path": "verification/m6_colour_surround_reference_100/REFERENCE.json",
+        "sha256": "fe7211a46fd386746bb4608ddffbfb45eac62603575f791ea0757dfaf68c83ea"
       }
     },
-    "scope": "Restore demonstrably selected base-colour texel footprints using the existing ordinary workflow. Test the model's real box and a cut-through selection, distinguish direct surface edits from bounced-light changes in the actual photos, and verify a held-out edit before natural use.",
+    "scope": "Before a real texture trial, compare unedited, eligible and registered-source colours in the same two views and original lighting. Quantify the direction of changes outside the selection. Preserve native material ownership and explicit pixel-equality constraints, then test actual ordinary and strict natural decisions.",
     "independent_research_branch": "codex/m6-variational-manifold-001",
     "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 1,
-    "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
-    "contract_commit": "c951de6bfa654179502ea9cf1bb721016d5bf51f",
-    "dispatch_receipt": {
-      "tool": "send_message_to_thread",
-      "hostId": "local",
-      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-      "isError": false,
-      "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    }
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3731,7 +3718,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "098 closed after independent reconstruction and custody review. The 099 scoped colour-footprint contract was delivered once to the implementation chat. Ordinary results and scoped cleanup await its callback.",
+  "last_observed_status": "099 independently reviewed with two saved objects and two reverted-trial snapshots. 100 matched-light preflight and contract ready for dispatch.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -6263,5 +6250,101 @@
       "prior_closeout_key": "prior_plugin_garment_repair_fixed_cloth_097"
     },
     "decision": "Close the per-pose sleeve dose method. The first rejection was overly conservative but earlier and held-out strict crossings, new pairs and acceleration ruled out a repair. Keep the qualified read-only contact and proximity measurements."
+  },
+  "prior_plugin_selected_colour_footprint_099": {
+    "id": "M6-PLUGIN-SELECTED-COLOUR-FOOTPRINT-099",
+    "status": "independently_reviewed_and_cleaned",
+    "contract": "docs/M6_PLUGIN_SELECTED_COLOUR_FOOTPRINT_099_TASK.md",
+    "contract_blob": "714c238032e54272819e1aa2cf5d7f1b6269c206",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "9ab3d88c13eae49a204fc5b680f1df652c7285af",
+    "baseline_product": "ad1e0e6a54daf445b47cab1a63bf747e4e4ca280",
+    "planning_preflight": {
+      "QUALIFICATION": {
+        "path": "verification/m6_selected_colour_footprint_099/QUALIFICATION.json",
+        "sha256": "df642cf6c9fdcaf5471bed80cdc2407b9c5519553f2821be1b32be075ae65835"
+      },
+      "OPTICS": {
+        "path": "verification/m6_selected_colour_footprint_099/OPTICS.json",
+        "sha256": "a28ec91788e76c4fd782b83ac806aa452778d1cd43a8e2bf1077c07822318134"
+      }
+    },
+    "scope": "Restore demonstrably selected base-colour texel footprints using the existing ordinary workflow. Test the model's real box and a cut-through selection, distinguish direct surface edits from bounced-light changes in the actual photos, and verify a held-out edit before natural use.",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": false,
+    "contract_commit": "c951de6bfa654179502ea9cf1bb721016d5bf51f",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": true
+    },
+    "implementation_commit": "39b0bf7175af30f7be5191077efa88edf26398ca",
+    "candidate_product": "a20664757b2740b70b387228abd7a1b0e401e943",
+    "review": "verification/m6_selected_colour_footprint_099_review/README.md",
+    "review_result": "verification/m6_selected_colour_footprint_099_review/RECEIPTS.json",
+    "review_native": "verification/m6_selected_colour_footprint_099_review/COLD.json",
+    "review_commit": "d3b297c08b548f6e7275e39c1c5d0c4219800903",
+    "review_result_sha256": "60b6ebd9dcc93064aaf914911401a2d0453162ca069561835e411ad4b0896b0f",
+    "review_native_sha256": "48eb4e561e13490aaa21d0c492183b060fd5bad00b0f531387b62e7e772e6cab",
+    "raw_inventory_sha256": "86d721a509b4f23e073483e48a0161f84bd94effcc4d6455ec5de0af65a561bb",
+    "files": 2500,
+    "retained_bytes": 1652321079,
+    "cleanup_completed": true,
+    "cleanup_files": 1335,
+    "cleanup_logical_bytes": 188997465,
+    "ordinary_slots": 26,
+    "actual_ordinary_calls": 99,
+    "independent_native_reopens": {
+      "saved": 2,
+      "snapshots_of_reverted_trials": 2
+    },
+    "restored_texels": {
+      "full": 195,
+      "half": 72,
+      "independent_patch": 54,
+      "shared": 195
+    },
+    "full_original_front_off_reference": {
+      "before": 3018,
+      "trial": 41
+    },
+    "decoded_retained_png": 363,
+    "verified_cold_open_records": 51,
+    "natural_positive_editable_deliveries": {
+      "delivered": 0,
+      "issued": 1
+    },
+    "natural_strict_stops": {
+      "correct": 1,
+      "issued": 1
+    },
+    "final_literal_image_links": {
+      "open": 3,
+      "given": 4
+    },
+    "decision": "Keep the scoped texel recovery and strict rollback in isolation. The positive task consumed its trial on the strict photo constraint. Let the model inspect the expected material and optical effects under matched lighting before choosing a trial.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-SELECTED-COLOUR-FOOTPRINT-099",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "Audit actual texel ownership, whole filter footprints and dual-view visibility; separately verify protected material and original studio photos, held-out case, natural decisions, reopening and cleanup.",
+      "research_paused": false,
+      "phase": "independently_reviewed_and_cleaned",
+      "scope": "099",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_garment_contact_transition_098"
+    }
   }
 }
