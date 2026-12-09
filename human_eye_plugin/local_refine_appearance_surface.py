@@ -66,8 +66,9 @@ def surface(obj, uv_name):
             "materials": column(mesh.polygons, "material_index", 1, np.int32).ravel(), "uv": uv,
             "world": world, "lighting": light_numbers(bpy.context.scene),
             "world_points": state["points"] @ world[:3, :3].T + world[:3, 3],
-            "protected": {key: shading._stamp(state[key]) for key in ("points", "raw", "base_raw", "normals",
-                                                                      "triangles", "triangle_loops")},
+            "protected": {**{key: shading._stamp(state[key]) for key in ("points", "raw", "base_raw", "normals",
+                                                                         "triangles", "triangle_loops")},
+                          "active_uv": shading._stamp(uv)},
             "shape_keys": state["shape_key_sha256"], "geometry_sha": native.mesh_read(obj).geometry()}
 
 

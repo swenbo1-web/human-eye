@@ -35,7 +35,8 @@ PNG = b"\x89PNG\r\n\x1a\n"
 
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
-            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene", "seam_controls", "neutral_studio"}
+            or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene",
+                                "seam_controls", "neutral_studio", "registered_colour_views"}
             or ("neutral_studio" in config and type(config["neutral_studio"]) is not bool)
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
@@ -782,7 +783,11 @@ def _worker(request_path):
         if perf_counter_ns() >= job["deadline_ns"]:
             raise ValueError("local_refine_visual_background_deadline")
 
-    frames = _render(config, source, meshes, folder, roles, guard)
+    if "registered_colour_views" in config:
+        colour = importlib.import_module(package.__name__ + ".local_refine_colour_render")
+        frames = colour.draw(source, folder, config, roles, guard)
+    else:
+        frames = _render(config, source, meshes, folder, roles, guard)
     if config.get("seam_controls") is True:
         if config.get("coarse_current_scene") is not True or shading or "portrait" not in frames:
             raise ValueError("local_refine_visible_seam_render_source_unqualified")

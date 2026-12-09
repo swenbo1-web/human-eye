@@ -242,6 +242,7 @@ class BlenderMCPHost:
                      'posed_garment_repair_transition', 'posed_garment_repair_boundary_native', 'posed_garment_repair_native')
         if skin_appearance:
             tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
+                     'local_refine_colour_footprint', 'local_refine_colour_render', 'local_refine_colour_selection',
                      'local_refine_appearance')
         if visible_seam:
             tail += ('local_refine_visible_seam_rank', 'local_refine_visible_seam_native')
