@@ -119,7 +119,8 @@ def _old_visibility(points, faces, region, front, angle, guard, *, repeat):
 def _ordered_visibility(spec, obj, live, history, region, mm):
     from . import local_refine_guided_reference_native as guided
     from .local_refine_guided_reference import checked_bytes
-    from .local_refine_vertex_visibility_native import trial_visibility
+    from .local_refine_vertex_visibility_native import complete_archive, trial_visibility
+    from .local_refine_visual import verify_archive_coverage
 
     config = spec["guided_reference"]
     sources = json.loads(checked_bytes(config["manifest"], 128 * 1024))["cases"][config["case"]]["sources"]
@@ -132,9 +133,16 @@ def _ordered_visibility(spec, obj, live, history, region, mm):
         return None, {"complete_sources": False, "reason": "native_transition_same_material_archive_changed"}
     ordered = SimpleNamespace(factor=mm, corners=np.arange(len(points)), material=slots,
                               patch=lambda row: (points[faces[row]], {row}))
-    return trial_visibility(spec, sources["historical"], scene, graph, obj, live, archive, ordered, region,
-                            guided._cameras(sources["current"]), guided._cameras(sources["historical"]),
-                            sources["current"]["skin_material_slots"])
+    historical = sources["historical"]
+    worker = None
+    if (historical.get("rendered_meshes") == [historical["object_name"]]
+            and historical.get("same_native_coordinates_and_faces") is True
+            and historical.get("render_native_digest_unchanged") is True
+            and not complete_archive(spec, historical)):
+        worker = verify_archive_coverage(spec, historical)
+    return trial_visibility(spec, historical, scene, graph, obj, live, archive, ordered, region,
+                            guided._cameras(sources["current"]), guided._cameras(historical),
+                            sources["current"]["skin_material_slots"], archive_worker=worker)
 
 
 def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed, cap, total):

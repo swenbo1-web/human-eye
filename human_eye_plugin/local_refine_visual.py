@@ -541,13 +541,14 @@ def _owned_snapshot(config, source, obj, geometry_sha, appearance, folder, roles
 
 
 def _independent_render(config, full, pinned, object_name, geometry_sha, appearance, folder, roles,
-                        deadline_ns, *, snapshot_ns=0, native_identity=None):
+                        deadline_ns, *, snapshot_ns=0, native_identity=None, archive_coverage=None):
     helper = Path(__file__).resolve(strict=True)
     req = folder / "RENDER_REQUEST.json"
     _json_write(req, {"snapshot_path": str(full), "snapshot": pinned, "config": config, "roles": roles,
                       "object": object_name, "expected_geometry_sha256": geometry_sha,
                       "appearance_sha256": appearance, "native_identity": native_identity,
-                      "source_gui_pid": os.getpid(), "deadline_ns": deadline_ns})
+                      "source_gui_pid": os.getpid(), "deadline_ns": deadline_ns,
+                      **({"archive_coverage": archive_coverage} if archive_coverage is not None else {})})
     env = {name: value for name, value in os.environ.items()
            if not name.upper().startswith(("BLENDER_", "BLENDERMCP_", "PYTHON"))}
     worker_began = perf_counter_ns()
@@ -586,6 +587,11 @@ def _independent_render(config, full, pinned, object_name, geometry_sha, appeara
     if rc != 0 or not out.is_file() or not worker["reaped"] or not worker["profile_removed"]:
         raise ValueError("local_refine_visual_independent_renderer_failed")
     decoded = json.loads(out.read_bytes())
+    if archive_coverage is not None:
+        if (decoded != {"pid": child.pid, "geometry_sha256": geometry_sha, "archive_coverage": True}
+                or pinned != _file_pin(full)):
+            raise ValueError("local_refine_archive_coverage_not_verified")
+        return decoded, worker
     if (set(decoded) != {"pid", "blender_version", "geometry_sha256", "appearance_sha256", "frames"}
             or decoded["pid"] == os.getpid() or decoded["pid"] != child.pid
             or (geometry_sha is not None and decoded["geometry_sha256"] != geometry_sha)
@@ -593,6 +599,25 @@ def _independent_render(config, full, pinned, object_name, geometry_sha, appeara
             or set(decoded["frames"]) != set(roles) or pinned != _file_pin(full)):
         raise ValueError("local_refine_visual_independent_state_not_verified")
     return decoded, worker
+
+
+def verify_archive_coverage(spec, source):
+    """Cold-read the registered archive without rendering or rewriting it."""
+    path = Path(source["source"]["path"]).resolve(strict=True)
+    pin = {key: source["source"][key] for key in ("bytes", "sha256")}
+    stamp = [str(path), pin, source["geometry_sha256"], source["object_name"], source["frame"],
+             source["units_m"], spec["session_id"]]
+    key = "_human_eye_verified_ordered_archive"
+    prior = bpy.app.driver_namespace.get(key)
+    if _file_pin(path) != pin:
+        raise ValueError("local_refine_archive_coverage_source_changed")
+    if prior is not None and prior[0] == stamp:
+        return {**prior[1], "reused": True}
+    _, worker = _independent_render(None, path, pin, source["object_name"], source["geometry_sha256"],
+                                     None, _visual_root(spec["output_root"]), (), spec["deadline_ns"],
+                                     archive_coverage={"frame": source["frame"], "units_m": source["units_m"]})
+    bpy.app.driver_namespace[key] = stamp, worker
+    return {**worker, "reused": False}
 
 
 def archive_identity(source, mesh):
@@ -698,11 +723,6 @@ def _worker(request_path):
     if (Path(bpy.data.filepath).resolve(strict=True) != original or _file_pin(original) != job["snapshot"]
             or os.getpid() == job["source_gui_pid"]):
         raise ValueError("local_refine_visual_independent_snapshot_mismatch")
-    config = validate(job["config"])
-    roles = tuple(job["roles"])
-    available = DETAIL + PORTRAIT + (CLOSEUP if "closeup" in config else ())
-    if not roles or len(set(roles)) != len(roles) or not set(roles) <= set(available):
-        raise ValueError("local_refine_visual_view_set_invalid")
     package = types.ModuleType("_local_refine_visual_worker")
     package.__path__ = [str(Path(__file__).resolve(strict=True).parent)]
     sys.modules[package.__name__] = package
@@ -711,6 +731,31 @@ def _worker(request_path):
     obj = source.objects.get(job["object"])
     if obj is None:
         raise ValueError("local_refine_visual_subject_missing")
+    if "archive_coverage" in job:
+        proof = job["archive_coverage"]
+        bpy.context.view_layer.update()
+        graph = bpy.context.evaluated_depsgraph_get()
+        inert = {"CAMERA", "LIGHT", "EMPTY"}
+        if (obj.type != "MESH" or not obj.visible_get() or obj.hide_render
+                or [source.frame_current, source.frame_subframe] != proof["frame"]
+                or source.unit_settings.scale_length != proof["units_m"]
+                or any(item != source and len(item.objects) for item in bpy.data.scenes)
+                or any(item != obj and (item.type not in inert or item.instance_type != "NONE"
+                        or item.instance_collection is not None or (item.type == "EMPTY" and item.data is not None))
+                       for item in bpy.data.objects)
+                or any(item.is_instance or (item.object.original != obj and item.object.type not in inert)
+                       for item in graph.object_instances)
+                or native.mesh_read(obj).geometry() != job["expected_geometry_sha256"]
+                or _file_pin(original) != job["snapshot"]):
+            raise ValueError("local_refine_archive_coverage_not_verified")
+        _json_write(folder / "RENDER_RESULT.json", {"pid": os.getpid(),
+                    "geometry_sha256": job["expected_geometry_sha256"], "archive_coverage": True})
+        return
+    config = validate(job["config"])
+    roles = tuple(job["roles"])
+    available = DETAIL + PORTRAIT + (CLOSEUP if "closeup" in config else ())
+    if not roles or len(set(roles)) != len(roles) or not set(roles) <= set(available):
+        raise ValueError("local_refine_visual_view_set_invalid")
     if job["native_identity"] is not None and obj.mode == "SCULPT" and bpy.context.view_layer.objects.active == obj:
         # Saved archives may remember an editor mode. The private worker leaves it only in memory.
         if bpy.ops.object.mode_set(mode="OBJECT") != {"FINISHED"}:

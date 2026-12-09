@@ -149,7 +149,7 @@ def _connected_corner(vertex, faces):
 
 
 def trial_visibility(spec, source, scene, graph, obj, live, archive, index, region,
-                     cameras, historical_cameras, current_slots):
+                     cameras, historical_cameras, current_slots, *, archive_worker=None):
     started = perf_counter_ns()
     visible = np.zeros(len(region),dtype=bool)
     note = {"requested_vertices":int(np.count_nonzero(region)), "certified_vertices":0,
@@ -159,8 +159,10 @@ def trial_visibility(spec, source, scene, graph, obj, live, archive, index, regi
     def finish(reasons):
         return visible,{**note,"unknown_by_reason":dict(reasons),"wall_ns":perf_counter_ns()-started}
 
-    if not complete_archive(spec,source):
+    if archive_worker is None and not complete_archive(spec,source):
         return finish({"historical_full_visible_scene_unverified": note["requested_vertices"]})
+    if archive_worker is not None:
+        note["historical_archive_worker"] = archive_worker
     layers = _live_surfaces(spec,graph,obj,live)
     if layers is None:
         return finish({"current_full_visible_scene_unverified": note["requested_vertices"]})
