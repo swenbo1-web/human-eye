@@ -44,6 +44,7 @@ def snapshot(spec, obj):
     _, appearance, _ = visual.context(scene, obj, current["geometry_sha"])
     blockers = native.capture_contact()
     require(not blockers.get("issues") and not blockers.get("local_refine_capture_unknown"), "scene_surface_coverage_unverified")
+    selection.verify_render_membership(scene, blockers)
     others = [[str(name), source.shading._stamp(row["points"], row["triangles"], row["loops"])]
               for name, row in sorted(blockers["meshes"].items())]
     return current, native.fingerprint([current["protected"], current["shape_keys"], current["geometry_sha"],
@@ -274,7 +275,8 @@ def preview(spec, store, obj, root):
         edit.remove(obj, bound)
         require(snapshot(spec, obj)[1] == token["state"], "strict_photo_trial_rollback_unverified")
         return {"status": "colour_preview_refused", "reason": failure, "writes": 0,
-                "temporary_colour_layer_restored_exactly": True, "rendered_fit": measure,
+                "temporary_live_colour_write": True, "temporary_colour_layer_restored_exactly": True,
+                "persistent_scene_writes": 0, "rendered_fit": measure,
                 "trial_texels": token["texel_count"], "before_render_process": before_worker,
                 "after_render_process": after_worker}
     ref = native.token("colour-preview")

@@ -7,7 +7,34 @@ import numpy as np
 
 from . import local_refine_appearance_surface as source
 from . import local_refine_colour_footprint as footprint
+from . import local_refine_colour_render as render
 from . import local_refine_native as native
+from . import local_refine_visual as visual
+
+
+def verify_render_membership(scene, captured):
+    layer = bpy.context.view_layer
+    source.require(len(scene.view_layers) == 1 and bpy.context.scene == scene,
+                   "photo_render_view_layer_unverified")
+    stack = [layer.layer_collection]
+    while stack:
+        node = stack.pop()
+        source.require(not node.holdout and not node.indirect_only and not node.exclude
+                       and not node.collection.hide_render, "photo_render_collection_visibility_unverified")
+        stack.extend(node.children)
+    for obj in scene.objects:
+        if obj.type in visual.NO_GEOMETRY or obj.hide_render:
+            continue
+        source.require(obj.type == "MESH" and obj.visible_get(view_layer=layer)
+                       and ("object", obj.name_full) in captured["meshes"]
+                       and not obj.is_holdout and not obj.is_shadow_catcher,
+                       "photo_render_geometry_missing_from_visibility_evidence")
+        for slot in obj.material_slots:
+            material = slot.material
+            if material and material.use_nodes and material.node_tree:
+                unsupported = any(node.type == "OUTPUT_MATERIAL" and node.is_active_output
+                                  and node.inputs["Displacement"].is_linked for node in material.node_tree.nodes)
+                source.require(not unsupported, "photo_render_displacement_unsupported")
 
 
 def select(spec, scene, obj, current, cameras, main, low, high, before, reference):
@@ -37,8 +64,20 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
     rejected, visible = dict(scan["rejected"]), {}
     if pieces:
         tolerance = native.POSITION_TOLERANCE_M / config["units_m"]
+        clips = render.cameras(scene, {view: photo["camera"] for view, photo in config["photos"].items()})
+        for key, fragments in list(pieces.items()):
+            for view, cam in cameras.items():
+                depths = np.concatenate([(cam.position - np.asarray(part["world_exact"], dtype=np.float64)) @ cam.back
+                                         for part in fragments])
+                lens = clips[view].data
+                if not np.all((depths > lens.clip_start + tolerance) & (depths < lens.clip_end - tolerance)):
+                    rejected[key] = {"reason": "footprint_outside_native_camera_clip", "view": view}
+                    del pieces[key]
+                    break
+    if pieces:
         subject = ("object", obj.name_full)
         visibility = native.capture_contact()
+        verify_render_membership(scene, visibility)
         data = visibility.get("meshes", {}).get(subject)
         source.require(data is not None and np.array_equal(data["triangles"], current["faces"])
                        and np.array_equal(data["loops"], current["loops"]), "texture_footprint_native_mapping_changed")

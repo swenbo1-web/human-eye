@@ -20,6 +20,20 @@ def settings(config, photos):
                             "registered_colour_views": {role: photos[view]["camera"] for role, view in VIEWS.items()}})
 
 
+def cameras(source, registered):
+    if any(marker.camera is not None for marker in source.timeline_markers):
+        raise ValueError("local_refine_colour_timeline_camera_override")
+    assigned = {}
+    for role, pin in registered.items():
+        hits = [camera for camera in source.objects if camera.type == "CAMERA" and camera.data.type == "ORTHO"
+                and camera.data.ortho_scale == pin["scale"] and camera.data.shift_x == camera.data.shift_y == 0.
+                and [list(row) for row in camera.matrix_world] == pin["world_camera"]]
+        if len(hits) != 1:
+            raise ValueError("local_refine_colour_source_camera_not_unique")
+        assigned[role] = hits[0]
+    return assigned
+
+
 def draw(source, folder, config, roles, guard):
     render = source.render
     size = config["size"]
@@ -33,14 +47,7 @@ def draw(source, folder, config, roles, guard):
             or sequenced or render.use_multiview or render.use_border
             or set(roles) != set(VIEWS)):
         raise ValueError("local_refine_colour_original_render_settings_unverified")
-    assigned = {}
-    for role, pin in registered.items():
-        hits = [camera for camera in source.objects if camera.type == "CAMERA" and camera.data.type == "ORTHO"
-                and camera.data.ortho_scale == pin["scale"] and camera.data.shift_x == camera.data.shift_y == 0.
-                and [list(row) for row in camera.matrix_world] == pin["world_camera"]]
-        if len(hits) != 1:
-            raise ValueError("local_refine_colour_source_camera_not_unique")
-        assigned[role] = hits[0]
+    assigned = cameras(source, registered)
     camera_before, old_path = source.camera, render.filepath
     images = {}
     try:
@@ -53,6 +60,8 @@ def draw(source, folder, config, roles, guard):
             if bpy.ops.render.render(write_still=True, scene=source.name) != {"FINISHED"}:
                 raise ValueError("local_refine_colour_original_render_incomplete")
             guard()
+            if source.camera != cameras(source, registered)[role]:
+                raise ValueError("local_refine_colour_rendered_camera_changed")
             clean = folder / (role + ".png")
             visual._without_render_annotations(full, clean)
             images[role] = {**visual.image_pin(clean), "camera": {**registered[role], "crop": None},
@@ -77,8 +86,8 @@ def _pixels(pin, size, deadline):
     exact = visual.image_pin(path)
     if (exact["sha256"], exact["width"], exact["height"]) != (pin["sha256"], size, size):
         raise ValueError("local_refine_colour_comparison_original_changed")
-    rows, _ = visual._rgb8_png_pixels(path, size, size, (0, 0, size, size), deadline)
-    return np.frombuffer(b"".join(rows), dtype=np.uint8).reshape(size, size, 3)
+    rows, colour = visual._rgb8_png_pixels(path, size, size, (0, 0, size, size), deadline)
+    return np.frombuffer(b"".join(rows), dtype=np.uint8).reshape(size, size, 3), tuple(colour)
 
 
 def _changes(before, after):
@@ -96,7 +105,10 @@ def compare(spec, measured, before, after):
         if a["camera"] != b["camera"] or a["camera"] != {**original["camera"], "crop": None}:
             raise ValueError("local_refine_colour_comparison_camera_unverified")
         raw_paths = (a, b, original["file"])
-        start, trial, pinned = (_pixels(row, size, spec["deadline_ns"]) for row in raw_paths)
+        (start, a_colour), (trial, b_colour), (pinned, orig_colour) = (
+            _pixels(row, size, spec["deadline_ns"]) for row in raw_paths)
+        if a_colour != b_colour or a_colour != orig_colour:
+            raise ValueError("local_refine_colour_comparison_colour_profiles_differ")
         drift, _ = _changes(pinned, start)
         differences, delta = _changes(start, trial)
         receipt = {"whole_image": differences, "registered_same_state_difference": drift,
