@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "可读的同侧原形已知时，在原范围与相同实际剂量下，能否让笔触同时减小已动面中仍占约 79.5% 的剩余平方误差、并在留出的脸颊过渡线产生可复量改善？没有可信原形时继续单独验证停手。",
+    "next_research_question": "普通插件在 Lee 原范围内固定总位移，自行利用同侧参照分配局部峰值，能否同时守住保护并过未标面及留出过渡门？",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -91,21 +91,41 @@
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-RESTORATION-REFERENCE-CHOICE-092",
-    "continue_current_cycle": false,
+    "finish_cycle": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
+    "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "按三种来源独立验收普通插件选择与停手，对实际新稿冷开复量中心、过渡线、保护和同机位图，再核本轮清理。",
+    "callback_action": "独立重开各实际 Lee 稿，核总量和峰值、原生保护、67 面和五种登记偏移的过渡，按实核条件验收自然交付及清理。",
     "research_paused": false,
-    "phase": "reviewed_and_cleaned_092",
-    "scope": "092",
-    "cleanup_completed": true,
-    "implementation_received": true,
+    "phase": "contract_frozen_093",
+    "scope": "093",
+    "cleanup_completed": false,
+    "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_continuous_stroke_midpoint_091",
-    "independent_review": "verification/m6_restoration_reference_choice_092_review/README.md"
+    "prior_closeout_key": "prior_plugin_restoration_reference_choice_092"
   },
   "current_cycle": {
+    "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_SAME_SIDE_TRANSITION_DOSE_093_TASK.md",
+    "contract_blob": "3a3962f316eba3450e63eef36e06816548d68314",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "08d05e1091cd58535fff7b90552c27cfb056e85f",
+    "baseline_product": "5b425faa44f5cfffc8be9c81f475afe3c5b49cdd",
+    "m4_observation_candidate": "f0006b46f668d81c7452b84a261b1eb62fc4aa7a",
+    "preflight": "verification/m6_same_side_transition_dose_093/BASELINE.json",
+    "casebook_sha256": "8c3de6ba0ab6219898774bcb7aa917639ee5c6576f7ba97c5bb72a498633a4b7",
+    "scope": "普通 Lee 同侧旧稿，固定总位移，匹配旧峰值与在原许可内重新分配局部峰值分别计，保护和留出过渡合格后再行自然看稿。",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
+  },
+  "prior_plugin_restoration_reference_choice_092": {
     "id": "M6-PLUGIN-RESTORATION-REFERENCE-CHOICE-092",
     "status": "independently_reviewed_and_cleaned",
     "contract": "docs/M6_PLUGIN_RESTORATION_REFERENCE_CHOICE_092_TASK.md",
@@ -725,7 +745,11 @@
     "review": "verification/m6_selected_point_reinspection_083_review/README.md",
     "independent_result": "verification/m6_selected_point_reinspection_083_review/RESULT.json",
     "cleanup_completed": true,
-    "formal_service_roundtrips": {"artec_B": 18, "artec_A": 10, "wind_readonly": 3},
+    "formal_service_roundtrips": {
+      "artec_B": 18,
+      "artec_A": 10,
+      "wind_readonly": 3
+    },
     "formal_terminals": "5/5",
     "formal_artec_trials": "0/2",
     "natural_m4_to_m6_adoption": "B 1/1，2 张自选点斜视均从 M4 实收至模型；A 0/1。",
@@ -1277,7 +1301,10 @@
     "contract_blob": "3a4486be4a6e286d1d5649ce879382962caf3ddf",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_start_head": "b17262326b76125135da074bb383f5469eadb5a6",
-    "baseline_from_067": ["c535434384eeb63517c3edb92f4a82332c725bfb", "871797d91558d135512e8775002699083aa1461a"],
+    "baseline_from_067": [
+      "c535434384eeb63517c3edb92f4a82332c725bfb",
+      "871797d91558d135512e8775002699083aa1461a"
+    ],
     "scope": "区分同一眼下的几何与着色，有限历史截线引导可写皮肤接回，风持同机位与 052 比较，小损伤和健康 Face 同条件验收。",
     "candidate_deployed": false,
     "dispatch_accepted": true,
@@ -1301,7 +1328,11 @@
     "contract_blob": "d252e94e67997d42826b0bf038b294fd5683dd54",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "implementation_start_head": "8c8ce78ca505ee427b5f1865a22bbf4e7a9517dd",
-    "baseline_from_066": ["b17e11460575e596faec3fc0a2103582b6512e99", "6cb9eb3d7d775298269a8d9ecc50b0e0ce7a7874", "5aad1931c47dfc300a722cfaf08ced9fbd0a0efd"],
+    "baseline_from_066": [
+      "b17e11460575e596faec3fc0a2103582b6512e99",
+      "6cb9eb3d7d775298269a8d9ecc50b0e0ce7a7874",
+      "5aad1931c47dfc300a722cfaf08ced9fbd0a0efd"
+    ],
     "scope": "双眼高清近景和同源三角补证，已知部位以同角色正常弧度校准误差，用实际受损与健康网格检验受保护的连续修复。",
     "candidate_deployed": false,
     "dispatch_accepted": true,
@@ -2397,7 +2428,20 @@
     "review_commit": "379d6473b89084a4e3c373ff1722610f9bdece80",
     "review_doc": "docs/M6_PLUGIN_JOINT_REFINE_TARGET_027_REVIEW.md",
     "raw_inventory_sha256": "d7437284911d47c9f61f6c6262b56d3a0a0fb8521afbb3fd97b4cb6d4ddca034",
-    "engineering_markers_within_band": {"face": [3, 3], "yunhex": [2, 2], "new_face_pair": [2, 2]},
+    "engineering_markers_within_band": {
+      "face": [
+        3,
+        3
+      ],
+      "yunhex": [
+        2,
+        2
+      ],
+      "new_face_pair": [
+        2,
+        2
+      ]
+    },
     "formal_submitted": 3,
     "positive_model_tasks": 2,
     "positive_model_files": 0,
@@ -2615,11 +2659,37 @@
     "evidence_sha256": "a62e8ce850402689be814e47bd08c99b621bee9e0dbd369b862673d725861895",
     "review_source_files_verified": 4090,
     "formal_completed": 28,
-    "first_complete_mixed_original_then_front": {"richie": [0, 2], "yunhex": [2, 2], "per_arm_per_character": 2},
-    "first_complete_controls_original_then_front": [8, 7],
+    "first_complete_mixed_original_then_front": {
+      "richie": [
+        0,
+        2
+      ],
+      "yunhex": [
+        2,
+        2
+      ],
+      "per_arm_per_character": 2
+    },
+    "first_complete_controls_original_then_front": [
+      8,
+      7
+    ],
     "control_pairs": 10,
-    "earlier_complete_front": {"action_and_scope": [9, 14], "excluding_s27_depth_count_error": [8, 13]},
-    "paired_median_seconds_earlier": {"from_prompt": 2.4701613, "from_first_integrated_receipt": 0.3641924, "from_prompt_excluding_s27_error": 3.2856872},
+    "earlier_complete_front": {
+      "action_and_scope": [
+        9,
+        14
+      ],
+      "excluding_s27_depth_count_error": [
+        8,
+        13
+      ]
+    },
+    "paired_median_seconds_earlier": {
+      "from_prompt": 2.4701613,
+      "from_first_integrated_receipt": 0.3641924,
+      "from_prompt_excluding_s27_error": 3.2856872
+    },
     "disposition": "Close summary order testing. Retain 019 order in research and keep desktop 006. No next cycle dispatched."
   },
   "prior_plugin_eye_first_reply_019": {
@@ -2648,10 +2718,25 @@
     "same_thread_goal_switches_completed": 4,
     "same_quality_first_pairs": 10,
     "earlier_complete_candidate_first_pairs": 8,
-    "first_all_layers_control_then_candidate": {"richie": [4, 4], "yunhex": [5, 5]},
-    "actual_png_bytes_control_then_candidate": [1289156, 505592],
+    "first_all_layers_control_then_candidate": {
+      "richie": [
+        4,
+        4
+      ],
+      "yunhex": [
+        5,
+        5
+      ]
+    },
+    "actual_png_bytes_control_then_candidate": [
+      1289156,
+      505592
+    ],
     "candidate_own_png_bytes_avoided": 517451,
-    "first_candidate_summary_prefix_bytes_range": [2443, 2909],
+    "first_candidate_summary_prefix_bytes_range": [
+      2443,
+      2909
+    ],
     "disposition": "Retain same-state image reuse and explicit redisplay as isolated evidence. Reading all independent causes in the first decision did not improve across characters. A literal summary-first comparison is a research proposal only."
   },
   "prior_plugin_eye_cause_018": {
@@ -2678,7 +2763,16 @@
     "correct_grounded_full_answers": 24,
     "same_quality_first_pairs": 10,
     "purpose_earlier_first_complete_pairs": 7,
-    "first_layer_complete_by_family_stepwise_then_purpose": {"yanyite": [2, 4], "face": [3, 3]},
+    "first_layer_complete_by_family_stepwise_then_purpose": {
+      "yanyite": [
+        2,
+        4
+      ],
+      "face": [
+        3,
+        3
+      ]
+    },
     "cross_family_first_judgment_accuracy_gain": "not_established",
     "disposition": "Keep the isolated read-only purpose interface as research. Next design priority is exposing independent layer changes together and reusing identical observations with their conditions. No trained model or desktop activation in this cycle."
   },
@@ -2868,7 +2962,12 @@
       "archived_front_png_sha256": "34f43b899bf988b675db7df9b0295d1c0c063679fc0414d4f33003b6843ed4f4",
       "front_camera_setup_sha256": "d4098c99bca537d80fe46da52b44cf275ecd5a0e548597d511040ae8e6011e9c",
       "baseline_inventory_sha256": "12a6a8cd31ed2b9373b8a459da6f5083e69db0e43f895a472af7d3e62a2f60b9",
-      "archived_arrays_matched_to_inventory": ["vertices", "loops", "edges", "polygons"],
+      "archived_arrays_matched_to_inventory": [
+        "vertices",
+        "loops",
+        "edges",
+        "polygons"
+      ],
       "independent_live_blender_recheck": false
     },
     "candidate_deployed": false,
@@ -2918,7 +3017,10 @@
     "review_doc": "docs/M6_PLUGIN_NEAREST_ARGUMENT_RECOVERY_009_REVIEW.md",
     "independent_results": "verification/m6_plugin_nearest_argument_recovery_009_review/RESULTS.json",
     "grounded_answers": "8/8, one fixed model on B02 with an induced first request error",
-    "next_call_sufficient_AB": [1, 2],
+    "next_call_sufficient_AB": [
+      1,
+      2
+    ],
     "four_pair_median_seconds_saved_after_error": 7.7333482,
     "four_pair_median_seconds_saved_from_prompt": 2.4288483,
     "candidate_deployed": false
@@ -3101,7 +3203,10 @@
     "implementation_commit": "528ba16648855b9b04aa6cce124eafd670dd6eed",
     "review_doc": "docs/M6_PLUGIN_NEAREST_GUIDANCE_003_REVIEW.md",
     "independent_results": "verification/m6_plugin_nearest_guidance_003_review/RESULTS.json",
-    "named_first_sufficient_A_B": [3, 4],
+    "named_first_sufficient_A_B": [
+      3,
+      4
+    ],
     "correct_final_out_of_10": 9,
     "awaiting_implementation_callback": false
   },
@@ -3134,12 +3239,18 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "baseline_version": "9.7.2+k049final",
     "baseline_source_sha256": "7075c79b8aff6821e3cb37882b7123be2728cbf38972f34b93e05ef8afa8e50c",
-    "named_task_pairs_per_family": [4, 4],
+    "named_task_pairs_per_family": [
+      4,
+      4
+    ],
     "separate_control_pairs": 2,
     "implementation_commit": "977f46fbb9b4ca77bf921e54212f6b835f8e9d16",
     "review_doc": "docs/M6_PLUGIN_FIRST_ANSWER_001_REVIEW.md",
     "independent_results": "verification/m6_plugin_first_answer_001_review/RESULTS.json",
-    "first_sufficient_A_B": [0, 8],
+    "first_sufficient_A_B": [
+      0,
+      8
+    ],
     "earlier_visible_named_pairs": 7,
     "awaiting_implementation_callback": false
   },
@@ -3365,7 +3476,10 @@
     "review_commit": "3e9e06ea381d3ad3669f7ac14e5ba25e4ba245f0",
     "review": "docs/M6_R3_FRESH_BUDGET_044_REVIEW.md",
     "independent_review": "verification/m6_r3_fresh_budget_044_review/INDEPENDENT_044.json",
-    "open_findings": ["Original R3 and C tested all 15,625 pressure pairs; 032 skipped 13,955 via witness projection.", "Fresh-case total work reached 69.68%; previous artificial remaining-budget counterexample remains scoped."],
+    "open_findings": [
+      "Original R3 and C tested all 15,625 pressure pairs; 032 skipped 13,955 via witness projection.",
+      "Fresh-case total work reached 69.68%; previous artificial remaining-budget counterexample remains scoped."
+    ],
     "awaiting_implementation_callback": false,
     "official_replacement_activated": false
   },
@@ -3392,7 +3506,11 @@
     "review": "docs/M6_R3_REGION_REPLACEMENT_043_REVIEW.md",
     "independent_review": "verification/m6_bvh_region_attribution_043_review/INDEPENDENT_DELIVERY_043.json",
     "supplemental_credit_control": "verification/m6_bvh_region_attribution_043_review/REMAINING_CREDIT_043.json",
-    "open_findings": ["Precharged low region: B known and C unknown; normal requests start from zero.", "G60 client's close clock includes wire archival after wait and reader join.", "043 real cross-family case did not activate C."],
+    "open_findings": [
+      "Precharged low region: B known and C unknown; normal requests start from zero.",
+      "G60 client's close clock includes wire archival after wait and reader join.",
+      "043 real cross-family case did not activate C."
+    ],
     "awaiting_implementation_callback": false,
     "official_replacement_activated": false
   },
@@ -3465,7 +3583,10 @@
       "consent_receipt": "D:/HumanEye/runs/M6-039-INDEPENDENT-PAIR-DUAL-SPAWN/recovery/trace/RUNAS_LAUNCH_RESULT.json",
       "prepared_recovery_commit": "64d1834079c89c348e6108d93b8521a6c63b9a7c",
       "prepared_recovery_manifest_sha256": "74b566fc66df480448bf785eec79473019824052c9700b0906eac09259728b94",
-      "raw_evidence_independently_verified": { "original_members": 87, "recovery_members": 109 },
+      "raw_evidence_independently_verified": {
+        "original_members": 87,
+        "recovery_members": 109
+      },
       "preflight_hardening": "The implementation sealed ownership/teardown and slot-receipt repairs with isolated controls; no real trace or scientific slots executed.",
       "repair_commit": "1b517dcbe308def0371ed6c8fee818e41c495c37",
       "last_evidence_commit": "d02b37643f42e7de653de89d876588c6b46ba7d0",
@@ -3488,7 +3609,11 @@
       "publication_status": "non_forced_fast_forward_with_three_exact_blobs_verified",
       "published_commit": "a2cd0c594eea4d6fb940902d023485f931d6c1a5",
       "published_tree": "84f3ff5d4aee832e12d6605ab82042ae27d748a4",
-      "published_files": ["RESUME_REPORT.md", "RESUME_RESULTS.json", "RESUME_REVIEW.md"]
+      "published_files": [
+        "RESUME_REPORT.md",
+        "RESUME_RESULTS.json",
+        "RESUME_REVIEW.md"
+      ]
     },
     "publication": {
       "status": "published_remote_ref_verified",
@@ -3516,7 +3641,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "092 独立验收完成。八份场景冷开，Lee 同侧登记通过，67 张未标面改善 0.000629038 U，未到 0.00070 U；两道只读负题保持原形。本轮已按范围清理，未启动 093、部署或推送。",
+  "last_observed_status": "093 几何合同及原件基线已冻结，待送原实施对话。",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
