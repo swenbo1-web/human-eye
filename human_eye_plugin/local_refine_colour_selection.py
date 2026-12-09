@@ -16,15 +16,22 @@ def verify_render_membership(scene, captured):
     layer = bpy.context.view_layer
     source.require(len(scene.view_layers) == 1 and bpy.context.scene == scene,
                    "photo_render_view_layer_unverified")
-    stack = [layer.layer_collection]
+    stack = [(layer.layer_collection, False)]
+    rendered = set()
     while stack:
-        node = stack.pop()
-        source.require(not node.holdout and not node.indirect_only and not node.exclude
-                       and not node.collection.hide_render, "photo_render_collection_visibility_unverified")
-        stack.extend(node.children)
-    for obj in scene.objects:
-        if obj.type in visual.NO_GEOMETRY or obj.hide_render:
+        node, masked = stack.pop()
+        if node.exclude or node.collection.hide_render:
             continue
+        masked = masked or node.holdout or node.indirect_only
+        for obj in node.collection.objects:
+            if obj.hide_render:
+                continue
+            source.require(obj.instance_type == "NONE", "photo_render_instances_unverified")
+            if obj.type not in visual.NO_GEOMETRY:
+                source.require(not masked, "photo_render_collection_visibility_unverified")
+                rendered.add(obj)
+        stack.extend((child, masked) for child in node.children)
+    for obj in rendered:
         source.require(obj.type == "MESH" and obj.visible_get(view_layer=layer)
                        and ("object", obj.name_full) in captured["meshes"]
                        and not obj.is_holdout and not obj.is_shadow_catcher,
@@ -52,7 +59,8 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
     def guard():
         native.guard_deadline(spec)
 
-    scan = footprint.selection(current, changed, using, config["writable_polygons"], cameras, main, low, high, guard)
+    scan = footprint.selection(current, changed, using, config["writable_polygons"], cameras, main, low, high, guard,
+                               photo_guard=render.photo_guard(scene))
     if not scan["complete"]:
         return selected, [], {**info, "coverage_complete": False, "reason": scan["reason"],
                               "unknown_texels": int(changed.sum())}

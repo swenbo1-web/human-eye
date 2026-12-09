@@ -84,12 +84,12 @@ class _Camera:
                 self.size / 2 - exact.dot(offset, self.up) / self.step)
 
 
-def _inside(polygon, low, high):
-    return all(low[axis] + _PHOTO_GUARD < point[axis] < high[axis] - _PHOTO_GUARD
+def _inside(polygon, low, high, guard):
+    return all(low[axis] + guard < point[axis] < high[axis] - guard
                for point in polygon for axis in _XY)
 
 
-def _usage(face, polygon, cameras, main, low, high, writable, world):
+def _usage(face, polygon, cameras, main, low, high, writable, world, photo_guard):
     weights = [row[2:] for row in polygon]
     triangle = world.triangle("subject", face)
     points = [_interpolate(triangle, bary) for bary in weights]
@@ -100,14 +100,16 @@ def _usage(face, polygon, cameras, main, low, high, writable, world):
     if not _area(polygon):
         return None, on_selection, "degenerate_or_boundary_only_uv_overlap"
     selected = by_view[main]
-    if not _inside(selected, low, high):
+    if not _inside(selected, low, high, _PHOTO_GUARD):
         return None, on_selection, "footprint_crosses_selection_edge" if on_selection else "footprint_outside_selection"
+    if not _inside(selected, low, high, photo_guard):
+        return None, on_selection, "footprint_within_render_filter_margin"
     normal = exact.normal(triangle)
     for name, projected in by_view.items():
         camera = cameras[name]
         if not _area(projected) or exact.dot(normal, camera.back) <= 0:
             return None, on_selection, "footprint_not_front_facing_in_both_views"
-        if not _inside(projected, (0, 0), (camera.size, camera.size)):
+        if not _inside(projected, (0, 0), (camera.size, camera.size), photo_guard):
             return None, on_selection, "footprint_outside_registered_photo"
     interior = tuple(sum(row[i] for row in weights) / len(weights) for i in range(3))
     ray = _interpolate(triangle, interior)
@@ -116,7 +118,7 @@ def _usage(face, polygon, cameras, main, low, high, writable, world):
             "pixels": {name: list(map(float, camera.pixels(ray))) for name, camera in cameras.items()}}, on_selection, None
 
 
-def _selection(current, changed_mask, using_faces, writable_faces, cameras, main_view, low, high, checkpoint):
+def _selection(current, changed_mask, using_faces, writable_faces, cameras, main_view, low, high, checkpoint, photo_guard):
     if (changed_mask.ndim != 2 or changed_mask.dtype != np.bool_ or not changed_mask.size
             or max(changed_mask.shape) > 2048 or len(cameras) != 2 or main_view not in cameras):
         raise ValueError("texel_image_or_registered_views_unverified")
@@ -169,7 +171,8 @@ def _selection(current, changed_mask, using_faces, writable_faces, cameras, main
                 if not polygon:
                     continue
                 key = (y, x)
-                piece, overlaps, reason = _usage(face, polygon, projections, main_view, low, high, face in writable, world)
+                piece, overlaps, reason = _usage(face, polygon, projections, main_view, low, high, face in writable, world,
+                                                 photo_guard)
                 touched[key].append(face)
                 if overlaps:
                     associated.add(key)
@@ -182,15 +185,19 @@ def _selection(current, changed_mask, using_faces, writable_faces, cameras, main
     yield None, {"associated": len(associated), "associated_keys": associated, "rejected": rejected,
                  "owner_rows": dict(touched), "unassigned": int(changed_mask.sum()) - len(touched),
                  "using_faces": len(rows), "candidate_cell_face_tests": tests, "uv_guard_normalized": float(_UV_GUARD),
-                 "photo_border_guard_px": float(_PHOTO_GUARD), "complete": True}
+                 "photo_border_guard_px": float(photo_guard), "complete": True}
 
 
 def selection(current, changed_mask, using_faces, writable_faces, cameras, main_view, low, high,
-              checkpoint=lambda: None):
+              checkpoint=lambda: None, *, photo_guard=float(_PHOTO_GUARD)):
     """Collect exactly clipped uses of each differing texel within the selected photo."""
     try:
         qualified = defaultdict(list)
-        for key, detail in _selection(current, changed_mask, using_faces, writable_faces, cameras, main_view, low, high, checkpoint):
+        photo_guard = Q(float(photo_guard))
+        if not 0 < photo_guard <= 10:
+            raise ValueError("photo_render_filter_bound_unverified")
+        for key, detail in _selection(current, changed_mask, using_faces, writable_faces, cameras,
+                                      main_view, low, high, checkpoint, photo_guard):
             if key is None:
                 for rejected in detail["rejected"]:
                     qualified.pop(rejected, None)

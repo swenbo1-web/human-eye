@@ -33,10 +33,10 @@ def mesh(points, rows):
             "lower": np.nextafter(bank.min(axis=1), -np.inf), "upper": np.nextafter(bank.max(axis=1), np.inf)}
 
 
-def audit(current, cell=(2, 2), *, editable=(0,), rectangle=SMALL_RECT):
+def audit(current, cell=(2, 2), *, editable=(0,), rectangle=SMALL_RECT, **options):
     mask = np.zeros((8, 8), dtype=bool)
     mask[cell] = True
-    return selection(current, mask, range(len(current["faces"])), editable, CAMERAS, "front", *rectangle)
+    return selection(current, mask, range(len(current["faces"])), editable, CAMERAS, "front", *rectangle, **options)
 
 
 def finite_ownership():
@@ -52,6 +52,9 @@ def finite_ownership():
     cut = audit(state(), rectangle=([28., 61.], [39., 76.]))
     assert cut["associated"] == 1 and not cut["qualified"]
     assert cut["rejected"][(2, 2)]["reason"] == "footprint_crosses_selection_edge"
+    margin = audit(state(), rectangle=([24., 61.], [40., 76.]), photo_guard=2.)
+    assert margin["associated"] == 1 and not margin["qualified"]
+    assert margin["rejected"][(2, 2)]["reason"] == "footprint_within_render_filter_margin"
     empty = audit(state(), (7, 7), rectangle=WHOLE_MODELED_RECT)
     assert empty["complete"] and empty["unassigned"] == 1 and not empty["rejected"]
 

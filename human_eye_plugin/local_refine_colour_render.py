@@ -12,6 +12,17 @@ from . import local_refine_visual as visual
 VIEWS = {"front": "front", "target_angle": "oblique"}
 
 
+def photo_guard(scene):
+    if scene.render.engine != "CYCLES" or scene.cycles.pixel_filter_type != "BLACKMAN_HARRIS":
+        raise ValueError("local_refine_colour_render_sampling_support_unverified")
+    width = float(scene.cycles.filter_width)
+    if not 0. < width <= 8.:
+        raise ValueError("local_refine_colour_render_filter_width_unverified")
+    # Reserve the configured filter width plus the extent from a pixel centre
+    # to its edge. This encloses reconstruction at both sides of the box.
+    return width + .5
+
+
 def settings(config, photos):
     size = photos["front"]["camera"]["full_resolution"][0]
     if any(row["camera"]["full_resolution"] != [size, size] for row in photos.values()):
