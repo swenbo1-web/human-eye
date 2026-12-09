@@ -97,7 +97,7 @@
     "next_experiment_dispatch_allowed": false,
     "callback_action": "Independently evaluate ordinary fixed-cloth fit, true subframe curve, held-out contacts, movement, intact protected poses, real delivery/rollback and cleanup.",
     "research_paused": false,
-    "phase": "contract_frozen_097",
+    "phase": "implementation_running_097",
     "scope": "097",
     "cleanup_completed": false,
     "implementation_received": false,
@@ -106,7 +106,7 @@
   },
   "current_cycle": {
     "id": "M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097",
-    "status": "contract_frozen_before_dispatch",
+    "status": "dispatched_waiting_for_implementation_callback",
     "contract": "docs/M6_PLUGIN_GARMENT_REPAIR_FIXED_CLOTH_097_TASK.md",
     "contract_blob": "3ad8af394baee49c0d8f5ad3b87b30a63974682d",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -123,9 +123,18 @@
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 0,
-    "dispatch_accepted": false,
-    "awaiting_implementation_callback": false
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": true,
+    "contract_commit": "28c5bb3b438ed1f8c35504caedf6a0b00b5c4086",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": false
+    }
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -4473,13 +4482,13 @@
     "polling": false
   },
   "last_dispatch": {
-    "cycle_id": "M6-PLUGIN-POSE-LOCAL-GARMENT-REPAIR-096",
-    "contract_commit": "046bf8305dd37139839b7be8054148fd3849aae1",
+    "cycle_id": "M6-PLUGIN-GARMENT-REPAIR-FIXED-CLOTH-097",
+    "contract_commit": "28c5bb3b438ed1f8c35504caedf6a0b00b5c4086",
     "accepted": true,
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
     "polling": false,
-    "on_completion": "independent_review_and_verify_096_cleanup"
+    "on_completion": "independent_review_and_verify_097_cleanup"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
