@@ -24,8 +24,8 @@ def config(settings, workspace, output):
             or settings["rig"] is not None and not all(_name(settings[k]) for k in ("rig", "action"))
             or not number(settings["units_m"]) or not 0 < settings["units_m"] <= 100
             or not number(settings["fps"]) or not 0 < settings["fps"] <= 480
-            or type(schedule) is not list or not 2 <= len(schedule) <= 12
-            or any(not number(v) or abs(v) > 100_000 or v * 2 != int(v * 2) for v in schedule)
+            or type(schedule) is not list or not 1 <= len(schedule) <= 12
+            or any(not number(v) or abs(v) > 100_000 or v * 128 != int(v * 128) for v in schedule)
             or schedule != sorted(set(schedule))):
         raise ValueError("posed_contact_source_scope_or_schedule_unverified")
     photos = settings["photos"]
