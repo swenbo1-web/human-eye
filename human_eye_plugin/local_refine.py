@@ -168,7 +168,7 @@ class LocalRefinement:
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
                                                                 "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
                                                                 "surface_target", "same_side_review", "guided_reference",
-                                                                "point_reinspection", "skin_appearance"}):
+                                                                "point_reinspection", "skin_appearance", "posed_garment_contact"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -193,6 +193,15 @@ class LocalRefinement:
         self.guided_reference_catalogue = None
         self.point_reinspection = None
         self._reference_continuations = False
+        if "posed_garment_contact" in settings:
+            from .posed_garment_contact_config import config
+
+            if settings.keys() != expected | {"posed_garment_contact"} or registration:
+                raise ValueError("posed_contact_requires_dedicated_read_only_session")
+            self.spec["posed_garment_contact"] = config(settings["posed_garment_contact"], workspace, output)
+            self.posed_garment_contact = True
+            service.host.enable_local_refine(coarse_eye=True, posed_garment_contact=True)
+            return
         if "skin_appearance" in settings:
             from .local_refine_appearance_config import SHA, configuration
 
@@ -613,6 +622,10 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if getattr(self, "posed_garment_contact", False):
+            from .posed_garment_contact_config import tool_schema
+
+            return tool_schema(tool)
         if getattr(self, "skin_appearance", False):
             from .local_refine_appearance_config import tool_schema
 
@@ -1569,6 +1582,10 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
+        if getattr(self, "posed_garment_contact", False):
+            from .posed_garment_contact_service import image_content
+
+            return image_content(self, value, args)
         if getattr(self, "skin_appearance", False):
             from .local_refine_appearance_response import image_content
 
@@ -1968,6 +1985,10 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if getattr(self, "posed_garment_contact", False):
+            from .posed_garment_contact_service import execute
+
+            return execute(self, args, default_session)
         if getattr(self, "skin_appearance", False):
             from .local_refine_appearance_response import execute
 
