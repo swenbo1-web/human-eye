@@ -244,7 +244,7 @@ class BlenderMCPHost:
         if same_side or same_side_review:
             tail += ('local_refine_same_side',)
         if same_side:
-            tail += ('local_refine_same_side_native',)
+            tail += ('local_refine_same_side_native', 'local_refine_transition_dose')
         if same_side_review:
             tail += ('local_refine_same_side_review_native', 'local_refine_same_side_pose_native')
         if guided_reference:

@@ -117,8 +117,16 @@ def continuous_stroke(points, faces, axis, radial, eligible, seeds, fixed, *, ma
     upper_scale = 1. if point_ceilings is not None else float(scale_target)
     accepted_amount = min(float(scale_target), upper_scale, float(total_limit / field.sum()),
                           float(peak_limit / field.max()), float(slope_limit / max(gradient, 1e-12)))
-    outcome.update(connected_vertices=len(moving), native_edges=len(edges),
-                   requested_scale=float(scale_target), feasible_scale=accepted_amount, attempts=[])
+    outcome.update(connected_vertices=len(moving), native_edges=len(edges))
+    return fold_limited(points, faces, axis, field, scale_target, accepted_amount, outcome, guard, started)
+
+
+def fold_limited(points, faces, axis, field, scale_target, accepted_amount, outcome, guard, started):
+    outcome.update(requested_scale=float(scale_target), feasible_scale=accepted_amount, attempts=[])
+
+    def finish(field, reason):
+        return field, {**outcome, "reason": reason, "wall_ns": perf_counter_ns() - started}
+
     fold_limit = MAX_FOLD_INCREASE_DEG - ROUNDING_RESERVE_DEG
 
     def check_strength(shrink):

@@ -18,7 +18,7 @@ def _digest(value):
 
 def bounds(data, config):
     fields = {"held", "repeat_mm", "historical_blend_sha256"}
-    if (type(data) is not dict or not fields <= data.keys() or data.keys() - fields - {"material_continuity"}
+    if (type(data) is not dict or not fields <= data.keys() or data.keys() - fields - {"material_continuity", "transition_dose"}
             or ("material_continuity" in data and
                 data["material_continuity"] != "reindexed_intact_faces_or_interior_fans")):
         raise ValueError("same_side_native_reference_required")
@@ -32,6 +32,13 @@ def bounds(data, config):
             or type(err) not in (float, int) or not isfinite(err) or not .001 <= err <= .10
             or not _digest(sha)):
         raise ValueError("same_side_invalid_independent_pose_or_bound")
+    if "transition_dose" in data:
+        dose = data["transition_dose"]
+        if ("material_continuity" in data or config["method"] != "same_side_continuous"
+                or type(dose) is not dict or set(dose) != {"total_mm", "peak_mm"}
+                or any(type(dose[key]) not in (float, int) or not 0 < dose[key] <= config[key]
+                       for key in ("total_mm", "peak_mm"))):
+            raise ValueError("same_side_transition_dose_outside_existing_permit")
     return data
 
 

@@ -1,6 +1,8 @@
 """Find the actual native support and use one pinned same-side reference."""
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
+import json
+from types import SimpleNamespace
 import bpy
 import numpy as np
 
@@ -114,6 +116,27 @@ def _old_visibility(points, faces, region, front, angle, guard, *, repeat):
     return selected
 
 
+def _ordered_visibility(spec, obj, live, history, region, mm):
+    from . import local_refine_guided_reference_native as guided
+    from .local_refine_guided_reference import checked_bytes
+    from .local_refine_vertex_visibility_native import trial_visibility
+
+    config = spec["guided_reference"]
+    sources = json.loads(checked_bytes(config["manifest"], 128 * 1024))["cases"][config["case"]]["sources"]
+    _, _, _, slots, scene, graph = guided._source(spec, sources)
+    archive = guided.history_for(spec, sources, spec["expression_repair"])
+    _, faces, points, polygons, materials, loops = archive
+    if (not np.array_equal(faces, live.faces) or not np.array_equal(polygons, live.polygons)
+            or not np.array_equal(loops, live.loops) or not np.array_equal(materials, slots)
+            or not np.array_equal(points * mm, history["points_mm"])):
+        return None, {"complete_sources": False, "reason": "native_transition_same_material_archive_changed"}
+    ordered = SimpleNamespace(factor=mm, corners=np.arange(len(points)), material=slots,
+                              patch=lambda row: (points[faces[row]], {row}))
+    return trial_visibility(spec, sources["historical"], scene, graph, obj, live, archive, ordered, region,
+                            guided._cameras(sources["current"]), guided._cameras(sources["historical"]),
+                            sources["current"]["skin_material_slots"])
+
+
 def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed, cap, total):
     config = spec["expression_repair"]
     authority = config["same_side_history"]
@@ -123,6 +146,9 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
     receipt = {"reference_name": history["name"], "source_blend_sha256": authority["historical_blend_sha256"],
                "same_side": True, "independent_eye_protection": True}
     relation = spec.get("guided_relation")
+    transition = authority.get("transition_dose")
+    if transition is not None and (relation is None or not spec.get("guided_reference")):
+        return None, {**receipt, "status": "unknown", "reason": "native_transition_requires_selected_same_side_pair"}
     mapped = relation is not None and relation.get("material_continuity") == authority.get("material_continuity") \
              and authority.get("material_continuity") is not None
     if not mapped and (old.shape != live.points.shape or not np.array_equal(history["triangles"], live.faces)):
@@ -137,7 +163,12 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
     repeat = authority["repeat_mm"]
     guard = lambda: native.guard_deadline(spec)
     outer = edit | fit | (held & seen_now)
-    if mapped:
+    if transition is not None:
+        archived, vertex_proof = _ordered_visibility(spec, obj, live, history, outer, mm)
+        receipt["material_vertex_visibility"] = vertex_proof
+        if not vertex_proof["complete_sources"]:
+            return None, {**receipt, "status": "unknown", "reason": "native_transition_complete_surface_unverified"}
+    elif mapped:
         from . import local_refine_material_native as material
 
         old, archived, receipt["material_index_work"], vertex_proof = material.trial_support(
@@ -153,7 +184,8 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
     if mapped is None or not mapped["supported"]:
         return None, {**receipt, "reason": note.get("reason", "same_side_shape_of_current_boundary_conflicts")}
     held_area = int((edit & archived).sum())
-    ceiling = np.minimum(.98*cap, np.maximum(0., mapped["gap"] - mapped["half_interval"] - repeat))
+    conservative_gap = np.maximum(0., mapped["gap"] - mapped["half_interval"] - repeat)
+    ceiling = np.minimum(cap if transition is not None else .98*cap, conservative_gap)
     if relation is not None:
         if (relation["status"] != "supported" or relation["current_mesh_geometry"] != live.geometry()
                 or relation["target_triangle"] != spec["registration"]["source_triangle"]):
@@ -169,17 +201,24 @@ def proposed(spec, scope, obj, live, history, qualified, fit_ring, original_seed
         return None, {**receipt, "status": "unknown", "reason": "same_side_no_visible_confirmed_outward_basin"}
     wanted = float(original_seed.sum()) if original_seed is not None and original_seed.any() else .98*total
     ceiling = np.where(possible, ceiling, 0.)
-    seed = _allocate(ceiling * scope["weights"], ceiling, wanted)
     mesh = obj.data
     edges = native.coordinates(mesh.edges, "vertices", 2, np.int32)
     border = (native.coordinates(mesh.edges, "use_edge_sharp", 1, np.bool_)
               | native.coordinates(mesh.edges, "use_seam", 1, np.bool_))
     fixed = np.zeros(len(points), dtype=bool)
     fixed[edges[border].ravel()] = True
-    seed[fixed] = 0.
-    field, details = continuous_stroke(points, live.faces, scope["direction"], radial, possible, seed, fixed,
-        match="total", total_limit=.98*total, peak_limit=.98*cap, slope_limit=native.MAX_SLOPE,
-        guard=guard, point_ceilings=ceiling)
+    if transition is not None:
+        from .local_refine_transition_dose import transition_stroke
+
+        dose = {"total_mm": min(total, transition["total_mm"]), "peak_mm": min(cap, transition["peak_mm"])}
+        field, details = transition_stroke(points, live.faces, scope["direction"], radial, possible, fixed,
+                                           conservative_gap, ceiling, dose, native.MAX_SLOPE, guard)
+    else:
+        seed = _allocate(ceiling * scope["weights"], ceiling, wanted)
+        seed[fixed] = 0.
+        field, details = continuous_stroke(points, live.faces, scope["direction"], radial, possible, seed, fixed,
+            match="total", total_limit=.98*total, peak_limit=.98*cap, slope_limit=native.MAX_SLOPE,
+            guard=guard, point_ceilings=ceiling)
     receipt.update(continuous_stroke=details)
     if field is None:
         return None, {**receipt, "status": "unknown", "reason": details["reason"]}
