@@ -49,7 +49,9 @@ def config(settings, workspace, output):
               "registration": pin(settings["registration"], ".npz", workspace, output)}
     if "repair" in settings:
         repair = settings["repair"]
-        if type(repair) is not dict or set(repair) != {"edit_scope", "interval", "reserved_frames"}:
+        inputs = {"edit_scope", "interval", "reserved_frames"}
+        if (type(repair) is not dict or set(repair) not in (inputs, inputs | {"method"})
+                or repair.get("method", "baseline") not in ("baseline", "fixed_cloth_conditioned")):
             raise ValueError("posed_contact_repair_scope_required")
         interval, reserved = repair["interval"], repair["reserved_frames"]
         if (not settings["rig"] or type(interval) is not list or len(interval) != 2

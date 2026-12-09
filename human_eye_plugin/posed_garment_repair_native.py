@@ -8,6 +8,7 @@ import bpy
 import numpy as np
 
 from . import posed_garment_contact_native as read
+from . import posed_garment_repair_conditioned as conditioned
 from . import posed_garment_repair_time as temporal
 from .local_refine_native import guard_deadline, token
 from .posed_garment_repair_skin import world_maps
@@ -60,6 +61,10 @@ def _sample(spec, scene, subjects, rig, parts, frame, writable=None):
     report = read.inspect_pose(meshes, {role: parts[role]["rows"].tolist() for role in read.ROLES},
                               spec["posed_garment_contact"]["units_m"], lambda _stage: guard_deadline(spec))
     samples = {"frame": frame, "pose_sha256": stamp, "meshes": meshes, "inspection": report}
+    if writable is not None and spec["posed_garment_contact"]["repair"].get("method") == "fixed_cloth_conditioned":
+        evaluated = subjects["sleeve"].evaluated_get(bpy.context.evaluated_depsgraph_get())
+        materials = read.contact._rows(evaluated.data.polygons, "material_index", 1, np.int32)[:, 0]
+        meshes["sleeve"]["materials"] = materials[meshes["sleeve"]["polygons"]]
     if writable is not None and report["crossing_pairs"] and report["pair_coverage"]["complete"]:
         corners = {v for w in report["witnesses"] if w["relation"] == "transverse_crossing"
                    for v in w["sleeve"]["vertices"]}
@@ -78,9 +83,13 @@ def _timeline(spec, scene, subjects, rig, parts, writable, options):
             if frame not in reserved and frame not in rows:
                 rows[frame] = _sample(spec, scene, subjects, rig, parts, frame, writable)
 
-    sample(a + (b - a) * step / 32 for step in range(33))
-    for _ in range(temporal.TRANSITION_REFINEMENT_PASSES):
-        refined = temporal.transition_probes([rows[f] for f in sorted(rows)])
+    theory = options.get("method") == "fixed_cloth_conditioned"
+    divisions = conditioned.BASE_DIVISIONS if theory else 32
+    passes = conditioned.TRANSITION_PASSES if theory else temporal.TRANSITION_REFINEMENT_PASSES
+    probe = conditioned.transition_probes if theory else temporal.transition_probes
+    sample(a + (b - a) * step / divisions for step in range(divisions + 1))
+    for _ in range(passes):
+        refined = probe([rows[f] for f in sorted(rows)])
         if not refined:
             break
         sample(refined)
@@ -105,7 +114,7 @@ def _remove(subject, block):
     bpy.context.view_layer.update()
 
 
-def _add(subject, updates, knots):
+def _add(subject, updates, knots, *, exact_subframes=False):
     keys = subject.data.shape_keys
     read.require(keys and keys.use_relative and keys.key_blocks.get(LAYER) is None and subject.data.users == 1
                  and not subject.show_only_shape_key and subject.mode == "OBJECT", "repair_editable_shape_layer_unavailable")
@@ -116,6 +125,10 @@ def _add(subject, updates, knots):
         for vertex, delta in updates.items():
             block.data[vertex].co = tuple(a + b for a, b in zip(basis.data[vertex].co, delta))
         driver = block.driver_add("value")
+        if exact_subframes:
+            conditioned.author_curve(driver, knots)
+            subject.data.update()
+            return block
         driver.driver.type = "SCRIPTED"
         driver.driver.expression = "frame"
         for modifier in list(driver.modifiers):
@@ -134,14 +147,16 @@ def _add(subject, updates, knots):
     return block
 
 
-def _verify(spec, scene, subjects, rig, parts, block, samples, updates, knots):
+def _verify(spec, scene, subjects, rig, parts, block, samples, updates, knots, *, exact_subframes=False):
     rows, moved_max, total_max = [], 0., 0.
-    units = spec["posed_garment_contact"]["units_m"] * 1000.
+    config = spec["posed_garment_contact"]
+    units = config["units_m"] * 1000.
     writable = sorted(updates)
+    evaluate = conditioned.weight_at if exact_subframes else temporal.weight_at
     for original in samples:
         frame = original["frame"]
         new = _sample(spec, scene, subjects, rig, parts, frame)
-        expected = temporal.weight_at(knots, frame)
+        expected = evaluate(knots, frame)
         before, after = original["meshes"]["sleeve"], new["meshes"]["sleeve"]
         value = block.value
         delta = after["points"] - before["points"]
@@ -150,7 +165,11 @@ def _verify(spec, scene, subjects, rig, parts, block, samples, updates, knots):
         maximum, total = float(max(magnitudes)), float(sum(magnitudes))
         moved_max, total_max = max(moved_max, maximum), max(total_max, total)
         observed, was = new["inspection"], original["inspection"]
-        rows.append({"frame": frame, "weight_expected": expected, "weight_readback": value,
+        matrix = before["matrix"]
+        spin = {f"{label}_m": ((mesh["points"][writable] @ matrix[:3, :3].T + matrix[:3, 3])
+                                 * config["units_m"]).tolist()
+                for label, mesh in (("before", before), ("after", after))} if exact_subframes else {}
+        rows.append({"frame": frame, "weight_expected": expected, "weight_readback": value, **spin,
                      "native_changed_vertices": changed, "vertex_max_mm": maximum, "sum_mm": total,
                      "crossing_pairs_before": was["crossing_pairs"], "crossing_pairs_after": observed["crossing_pairs"],
                      "touch_pairs_before": was["boundary_touch_pairs"], "touch_pairs_after": observed["boundary_touch_pairs"],
@@ -171,10 +190,30 @@ def _verify(spec, scene, subjects, rig, parts, block, samples, updates, knots):
     return {"status": "observed", "vertex_max_mm": moved_max, "peak_sum_mm": total_max, "samples": rows}
 
 
+def _motion(samples, fps):
+    frames = np.array([row["frame"] for row in samples], dtype=np.float64)
+    dt = np.diff(frames) / fps
+    receipts = {}
+    for label in ("before", "after"):
+        points = np.array([row[f"{label}_m"] for row in samples], dtype=np.float64)
+        displacements = np.diff(points, axis=0)
+        speeds = displacements / dt[:, None, None]
+        accelerations = np.diff(speeds, axis=0) / ((dt[1:] + dt[:-1]) * .5)[:, None, None]
+        velocity_magnitudes = np.linalg.norm(speeds, axis=2)
+        peak_at = int(np.unravel_index(np.argmax(velocity_magnitudes), velocity_magnitudes.shape)[0])
+        receipts[label] = {"peak_speed_m_s": float(velocity_magnitudes.max()),
+                           "peak_speed_interval_frames": frames[peak_at:peak_at + 2].tolist(),
+                           "peak_step_mm": float(np.linalg.norm(displacements, axis=2).max()) * 1000.,
+                           "peak_velocity_delta_m_s": float(np.linalg.norm(np.diff(speeds, axis=0), axis=2).max()),
+                           "peak_acceleration_m_s2": float(np.linalg.norm(accelerations, axis=2).max())}
+    return receipts
+
+
 def dispatch_repair(spec, scene, subjects, rig, parts, current, observation, original):
     began = perf_counter_ns()
     config = spec["posed_garment_contact"]
     options = config["repair"]
+    exact_subframes = options.get("method") == "fixed_cloth_conditioned"
     session = spec["session_id"]
     subject = subjects["sleeve"]
     plans = bpy.app.driver_namespace.setdefault("human_eye_posed_garment_trial_v1", {})
@@ -232,20 +271,32 @@ def dispatch_repair(spec, scene, subjects, rig, parts, current, observation, ori
         read.require(support["status"] == "ready" and not any(temporal.weight_at(support["knots"], f)
                      for f in options["reserved_frames"]), support.get("reason", "repair_reserved_pose_not_fixed"))
         phase = "fit_native_displacement"
-        proposed = solve(rows, parts["sleeve"]["rows"], plan["scope"], config["units_m"], lambda _stage: guard_deadline(spec))
+        proposed = solve(rows, parts["sleeve"]["rows"], plan["scope"], config["units_m"],
+                         lambda _stage: guard_deadline(spec), fixed_cloth_anchors=exact_subframes)
         report["proposal"] = proposed
         read.require(proposed["status"] == "ready", proposed.get("reason", "repair_displacement_unavailable"))
+        phase = "condition_dose_on_actual_crossings"
+        knots = conditioned.profile(rows, proposed["frame_weight_bounds"], options["reserved_frames"]) if exact_subframes else support["knots"]
+        if exact_subframes:
+            report["conditioned_knots"] = knots
         phase = "verify_original_before_preview"
         _set_time(scene, sum(initial))
         read.require(read._scene_stamp(scene, subjects, rig, parts) == current, "repair_baseline_changed_before_preview")
         guard_deadline(spec)
         phase = "create_preview_layer"
-        block = _add(subject, proposed["displacements"], support["knots"])
+        block = _add(subject, proposed["displacements"], knots, exact_subframes=exact_subframes)
         report["layer_created_temporarily"] = True
+        if exact_subframes:
+            driver = next(row for row in subject.data.shape_keys.animation_data.drivers
+                          if row.data_path == block.path_from_id("value"))
+            report["native_driver"] = conditioned.verify_curve(driver, knots)
         phase = "verify_preview_samples"
-        validation = _verify(spec, scene, subjects, rig, parts, block, rows, proposed["displacements"], support["knots"])
+        validation = _verify(spec, scene, subjects, rig, parts, block, rows, proposed["displacements"], knots,
+                             exact_subframes=exact_subframes)
         report["preview_readback"] = validation
         read.require(validation["status"] == "observed", validation.get("reason", "repair_preview_unverified"))
+        if exact_subframes:
+            report["producer_motion"] = _motion(validation["samples"], config["fps"])
         guard_deadline(spec)
         _set_time(scene, sum(initial))
         active = token("garment-preview")
