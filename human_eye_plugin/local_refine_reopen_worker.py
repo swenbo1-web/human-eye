@@ -8,7 +8,7 @@ from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import sys
 from time import perf_counter_ns
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 
 import bpy
 import numpy as np
@@ -227,6 +227,18 @@ def run(job, output):
     target = scene.objects.get(req["object"])
     if target is None or target.type != "MESH":
         raise ValueError("delivery_worker_named_mesh_missing")
+    if "colour" in req:
+        from importlib import import_module
+
+        package = ModuleType("_local_refine_colour_delivery")
+        package.__path__ = [str(Path(__file__).resolve(strict=True).parent)]
+        sys.modules[package.__name__] = package
+        helper = import_module(package.__name__ + ".local_refine_appearance_edit")
+        facts = helper.inspect(req, target, source)
+        facts["wall_ns"] = perf_counter_ns() - started
+        with output.open("x", encoding="utf-8") as handle:
+            json.dump(facts, handle, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+        return
     if "shading" in req:
         facts = _read_shading(req, target, source)
         facts["wall_ns"] = perf_counter_ns() - started

@@ -207,7 +207,8 @@ class BlenderMCPHost:
     def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
                             coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False,
-                            surface_target=False, same_side=False, same_side_review=False, guided_reference=False):
+                            surface_target=False, same_side=False, same_side_review=False, guided_reference=False,
+                            skin_appearance=False):
         sources, chunks = [], []
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -233,6 +234,9 @@ class BlenderMCPHost:
             tail += ('local_refine_shading_config', 'local_refine_shading_native', 'local_refine_shading')
         if coarse_eye:
             tail += ('local_refine_coarse_eye_rank', 'local_refine_coarse_eye_native')
+        if skin_appearance:
+            tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
+                     'local_refine_appearance')
         if visible_seam:
             tail += ('local_refine_visible_seam_rank', 'local_refine_visible_seam_native')
         if eye_corner_localize:

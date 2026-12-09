@@ -168,7 +168,7 @@ class LocalRefinement:
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
                                                                 "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
                                                                 "surface_target", "same_side_review", "guided_reference",
-                                                                "point_reinspection"}):
+                                                                "point_reinspection", "skin_appearance"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -193,6 +193,28 @@ class LocalRefinement:
         self.guided_reference_catalogue = None
         self.point_reinspection = None
         self._reference_continuations = False
+        if "skin_appearance" in settings:
+            from .local_refine_appearance_config import SHA, configuration
+
+            if settings.keys() != expected | {"skin_appearance", "visual", "reopen"} or registration:
+                raise ValueError("local_refine_colour_requires_dedicated_owned_session")
+            appearance = configuration(settings["skin_appearance"], workspace, output)
+            self.visual = settings["visual"]
+            self.visual_root = output / ".local_refine_views"
+            self.reopen = settings["reopen"]
+            if (type(self.visual) is not dict or not self.visual.get("coarse_current_scene")
+                    or self.visual.get("neutral_studio") is True
+                    or len(json.dumps(self.visual, allow_nan=False).encode("utf8")) > 16384
+                    or type(self.reopen) is not dict or set(self.reopen) != {"blender_path", "blender_sha256"}
+                    or type(self.reopen["blender_path"]) is not str or not Path(self.reopen["blender_path"]).is_absolute()
+                    or type(self.reopen["blender_sha256"]) is not str or not SHA.fullmatch(self.reopen["blender_sha256"])):
+                raise ValueError("local_refine_colour_registered_visuals_and_readback_required")
+            self.spec.update(skin_appearance=appearance, visual=deepcopy(self.visual),
+                             registration={key: appearance[key] for key in ("object_name", "frame", "units_m")})
+            self.skin_appearance = True
+            self._appearance_published = None
+            service.host.enable_local_refine(coarse_eye=True, skin_appearance=True)
+            return
         if "guided_reference" in settings:
             from .local_refine_guided_reference import configuration
 
@@ -591,6 +613,10 @@ class LocalRefinement:
         schema = tool["inputSchema"]
         schema["required"].append("session_id")
         schema["properties"]["session_id"]["const"] = self.session_id
+        if getattr(self, "skin_appearance", False):
+            from .local_refine_appearance_config import tool_schema
+
+            return tool_schema(tool)
         if getattr(self, "eye_shading", False):
             from .local_refine_shading_config import tool_schema
 
@@ -1543,6 +1569,10 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
+        if getattr(self, "skin_appearance", False):
+            from .local_refine_appearance_response import image_content
+
+            return image_content(self, value, args)
         if args.get("op") == "reinspect_reference_point":
             block = value.pop("_point_reinspection_image", None)
             return value, [block] if block else []
@@ -1938,6 +1968,10 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if getattr(self, "skin_appearance", False):
+            from .local_refine_appearance_response import execute
+
+            return execute(self, args, default_session)
         if type(args) is dict and args.get("op") == "decide_preview":
             return self._execute_reviewed_decision(args, default_session)
         if type(args) is dict and args.get("op") == "reinspect_reference_point":

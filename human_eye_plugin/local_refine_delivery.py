@@ -78,6 +78,12 @@ def _file_pin(path, limit):
     return {"sha256": digest, "bytes": after.st_size, "mtime_ns": after.st_mtime_ns}
 
 
+def _colour_helper_identity(worker):
+    helpers = ("local_refine_appearance_edit.py", "local_refine_appearance_surface.py",
+               "local_refine_shading_native.py", "local_refine_native.py")
+    return {name: _file_pin(worker.with_name(name), _MAX_BLEND_BYTES)["sha256"] for name in helpers}
+
+
 def _seconds_left(deadline):
     return max(0.0, (deadline - perf_counter_ns()) / 1e9)
 
@@ -120,6 +126,8 @@ def _bind_saved(spec, root):
                  "delivery_last_stroke_receipt_invalid")
     if ("shading_delivery" in saved) != ("eye_shading" in spec):
         raise ValueError("delivery_shading_session_mismatch")
+    if ("colour_delivery" in saved) != ("skin_appearance" in spec):
+        raise ValueError("delivery_colour_session_mismatch")
     identity = [spec["session_id"], op, saved["preview_ref"], saved["review_ref"], "save_copy_and_reopen"]
     _require(sha256(_canonical(identity)).hexdigest() == receipt["identity"], "delivery_operation_session_mismatch")
     return path, saved, {"receipt_file": str(record), "receipt_sha256": sha256(data).hexdigest(),
@@ -149,6 +157,9 @@ def _inspect(path, saved, spec, executable, worker, folder):
     shading = saved.get("shading_delivery")
     if shading is not None:
         requested["shading"] = shading
+    colour = saved.get("colour_delivery")
+    if colour is not None:
+        requested["colour"] = colour
     if "measurement" in spec:
         requested.update(measurement=spec["measurement"], registration=spec["registration"])
     output = folder / "READBACK.json"
@@ -193,6 +204,10 @@ def _inspect(path, saved, spec, executable, worker, folder):
         expected_checks |= _LAST_STROKE_CHECKS
     if shading is not None:
         expected_checks = _SHADING_CHECKS
+    if colour is not None:
+        from .local_refine_appearance_config import CHECKS
+
+        expected_checks = CHECKS
     _require(out.get("pid") == child.pid and child.pid != saved["saved_host_pid"]
              and out.get("object") == saved["object"] and out.get("layer") == saved["layer"]
              and out.get("path") == str(path) and type(out.get("checks")) is dict
@@ -258,6 +273,8 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
                 "registration": {key: spec["registration"][key] for key in ("frame", "units_m", "object_name")}}
         if "shading_delivery" in saved:
             bind["shading_helper_sha256"] = _file_pin(_SHADING_HELPER, _MAX_RECORD_BYTES)["sha256"]
+        if "colour_delivery" in saved:
+            bind["colour_helper_sha256"] = _colour_helper_identity(worker)
         measurement_issue = None
         if "measurement" in spec:
             from . import local_refine_measure
@@ -290,6 +307,9 @@ def verify_delivery(spec: dict[str, Any], blender_path: str, blender_sha256: str
                 if "shading_helper_sha256" in bind:
                     _require(_file_pin(_SHADING_HELPER, _MAX_RECORD_BYTES)["sha256"] == bind["shading_helper_sha256"],
                              "delivery_shading_helper_source_changed")
+                if "colour_helper_sha256" in bind:
+                    _require(_colour_helper_identity(worker) == bind["colour_helper_sha256"],
+                             "delivery_colour_helper_source_changed")
                 if "measurement" in spec:
                     _require(_file_pin(module, _MAX_RECORD_BYTES)["sha256"] == measure_hash,
                              "delivery_measurement_source_changed")

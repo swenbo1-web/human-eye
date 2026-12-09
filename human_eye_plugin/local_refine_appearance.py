@@ -1,0 +1,344 @@
+"""Assess observed skin layers and apply one reversible, material-only restoration."""
+from hashlib import sha256
+from pathlib import Path
+from time import perf_counter_ns
+from uuid import uuid4
+
+import bpy
+import numpy as np
+
+from . import local_refine_appearance_edit as edit
+from . import local_refine_appearance_surface as source
+from . import local_refine_native as native
+from . import local_refine_visual as visual
+from .local_refine_appearance_surface import require
+
+
+def action(spec, op, **args):
+    return {"op": op, "session_id": spec["session_id"], **args}
+
+
+def kept(reason, **facts):
+    return {"status": "appearance_assessed", "classification": "unknown", "reason": reason,
+            "geometry_edit_authorized": False, "colour_edit_authorized": False, "writes": 0, **facts}
+
+
+def environment(spec, original):
+    data = spec["skin_appearance"]
+    scene = bpy.context.scene
+    require([scene.frame_current, scene.frame_subframe] == data["frame"]
+            and scene.unit_settings.scale_length == data["units_m"]
+            and native.file_hash(original) == spec["expected_input_sha256"], "registered_file_or_pose_changed")
+    subject = scene.objects.get(data["object_name"])
+    require(subject is not None and subject.type == "MESH" and subject.visible_get() and not subject.hide_render
+            and not subject.modifiers and subject.data.users == 1
+            and 0 <= data["material_slot"] < len(subject.material_slots), "registered_visible_skin_unavailable")
+    return subject, scene
+
+
+def snapshot(spec, obj):
+    current = source.surface(obj, spec["skin_appearance"]["uv_map"])
+    scene = bpy.context.scene
+    _, appearance, _ = visual.context(scene, obj, current["geometry_sha"])
+    blockers = native.capture_contact()
+    require(not blockers.get("issues") and not blockers.get("local_refine_capture_unknown"), "scene_surface_coverage_unverified")
+    others = [[str(name), source.shading._stamp(row["points"], row["triangles"], row["loops"])]
+              for name, row in sorted(blockers["meshes"].items())]
+    return current, native.fingerprint([current["protected"], current["shape_keys"], current["geometry_sha"],
+                                        appearance, source.light_state(scene), others, native.scene_manifest(scene)])
+
+
+def photos(spec):
+    items = {}
+    for name, row in spec["skin_appearance"]["photos"].items():
+        pin = row["file"]
+        image = visual.image_pin(source.source_file(pin))
+        require(image["sha256"] == pin["sha256"] and [image["width"], image["height"]] == row["camera"]["full_resolution"],
+                "photo_resolution_or_binding_changed")
+        picture_ref = native.fingerprint([spec["session_id"], spec["expected_input_sha256"], name, row])
+        items[name] = {**image, "camera": row["camera"], "role": name, "state": "current",
+                       "picture_ref": "appearance-photo:" + picture_ref}
+    return items
+
+
+def _box_samples(spec, scene, obj, current, by_view, main):
+    box = spec["box"]
+    low, high = np.array([box["x1"], box["y1"]]), np.array([box["x2"], box["y2"]])
+    require(np.all(high <= by_view[main].size) and np.all(high - low <= by_view[main].size * .55),
+            "selection_outside_photo_or_too_large")
+    graph, slot = bpy.context.evaluated_depsgraph_get(), spec["skin_appearance"]["material_slot"]
+    vectors = [(0.5, 0.5), (0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+    readings = []
+    other = "oblique" if main == "front" else "front"
+    for mix in vectors:
+        xy = low + (high - low) * mix
+        row = source.at_pixel(scene, graph, by_view[main], xy, obj, current, slot)
+        test = None
+        if row["status"] == "registered_skin":
+            xy_other = by_view[other].pixels(row["position_world"])
+            if np.all((xy_other >= 0) & (xy_other < by_view[other].size)):
+                test = source.at_pixel(scene, graph, by_view[other], xy_other, obj, current, slot)
+                if test["status"] == "registered_skin":
+                    same = (row["source_polygon"] == test["source_polygon"]
+                            and np.linalg.norm(np.subtract(row["position_world"], test["position_world"]))
+                            <= native.POSITION_TOLERANCE_M / spec["skin_appearance"]["units_m"])
+                    if not same:
+                        test["status"] = "first_material_point_differs"
+        readings.append({"picture_pixel": xy.tolist(), "source": row, "alternate": test})
+    return readings, low, high
+
+
+def _registered_archive(data, active):
+    ref = data["reference"]
+    archive = source.read_state(ref["native"], active)
+    require(all(np.array_equal(active[key], archive[key]) for key in ("faces", "uv", "world", "materials")),
+            "reference_not_same_ordered_material_surface")
+    return archive
+
+
+def _scoped_faces(config, current, cameras, main, low, high):
+    faces = np.asarray(config["writable_polygons"], dtype=int)
+    if not len(faces):
+        return []
+    require(faces.max() < len(current["faces"]), "permission_contains_unverified_faces")
+    corners = current["world_points"][current["faces"][faces]]
+    mask = current["materials"][faces] == config["material_slot"]
+    marked = cameras[main].pixels(corners)
+    mask &= ((marked > low + 1e-6) & (marked < high - 1e-6)).all(axis=(1, 2))
+    for view in cameras.values():
+        projected = view.pixels(corners)
+        mask &= ((projected > 0) & (projected < view.size)).all(axis=(1, 2))
+    return sorted(faces[mask].tolist())
+
+
+def _layer_readings(config, current, archive, scope, active_rgba, clean_rgba, samples, spec):
+    faces = sorted(set(scope) | {row["source"]["source_polygon"] for row in samples
+                                if row["source"]["status"] == "registered_skin"
+                                and row["alternate"] is not None
+                                and row["alternate"]["status"] == "registered_skin"})
+    changed, owners = source.texels_for_owners(spec, current, scope, active_rgba, clean_rgba)
+    assessed, _ = source.texels_for_owners(spec, current, faces, active_rgba, clean_rgba)
+    height, width = changed.shape
+    for row in samples:
+        a = row["source"]
+        if a["status"] == "registered_skin" and row["alternate"] and row["alternate"]["status"] == "registered_skin":
+            x, y = np.floor(np.array(a["uv"]) * [width, height]).astype(int)
+            if 0 <= x < width and 0 <= y < height:
+                a["texel_top_left"] = [int(x), int(height - 1 - y)]
+                a["current_srgb"] = active_rgba[y, x, :3].tolist()
+                a["reference_srgb"] = clean_rgba[y, x, :3].tolist()
+    vertex_rows = np.unique(current["faces"][faces])
+    loop_rows = np.unique(current["loops"][faces])
+    displacement_mm = np.linalg.norm(current["points"][vertex_rows] - archive["points"][vertex_rows], axis=1)
+    displacement_mm *= config["units_m"] * 1000
+    left, right = current["normals"][loop_rows].astype(float), archive["normals"][loop_rows].astype(float)
+    angle_deg = np.degrees(np.arctan2(np.linalg.norm(np.cross(left, right), axis=1),
+                                      np.einsum("ij,ij->i", left, right)))
+    full_diff = np.any(active_rgba != clean_rgba, axis=2)
+    geometry_changed = not np.array_equal(current["points"], archive["points"])
+    lights_changed = not np.array_equal(current["lighting"], archive["lighting"])
+    normal_changed = angle_deg.max(initial=0.) > .1
+    layers = {
+        "base_colour": {"status": "changed" if assessed.any() else "no_measured_difference",
+                       "atlas_differing_texels": int(full_diff.sum()), "available_face_texels_differing": int(assessed.sum()),
+                       "proposed_texels": int(changed.sum()), "remaining_unassigned_texels": int(full_diff.sum() - changed.sum()),
+                       "basis": "active named UV, direct sRGB base-colour Map, nearest CLIP footprint"},
+        "geometry": {"status": "changed" if geometry_changed else "same_ordered_positions",
+                     "measured_selected_vertices": len(vertex_rows), "max_local_mm": float(displacement_mm.max(initial=0.))},
+        "corner_normals": {"status": "also_changed_geometry_contributes" if normal_changed and geometry_changed
+                           else "changed" if normal_changed else "no_measured_difference",
+                           "measured_selected_corners": len(loop_rows), "max_degree": float(angle_deg.max(initial=0.))},
+        "lighting": {"status": "registered_light_inputs_changed" if lights_changed else "same_sampled_light_inputs",
+                     "basis": "registered lamp placement, visibility, energy, colour and world colour"},
+    }
+    changes = [name for name, changed_layer in (("base_colour", assessed.any()), ("geometry", geometry_changed),
+                                                ("corner_normals", normal_changed and not geometry_changed),
+                                                ("lighting", lights_changed)) if changed_layer]
+    return (changes[0] if len(changes) == 1 else "multiple_layers" if changes else "no_measured_difference",
+            layers, changed, owners)
+
+
+def assess(spec, store, original):
+    if store.get("active"):
+        return kept("review_or_revert_current_draft", active_preview_ref=store["active"]["ref"])
+    store["assessment"] = None
+    config = spec["skin_appearance"]
+    obj, scene = environment(spec, original)
+    current, state = snapshot(spec, obj)
+    require(source.exact_source(current, source.read_state(config["current_native"], current)),
+            "live_surface_no_longer_matches_registered_photo")
+    material = obj.material_slots[config["material_slot"]].material
+    _, texture, _ = source.route(material, config["uv_map"])
+    old_sha = source.packed_sha(texture.image)
+    require(old_sha == config["current_texture_sha256"], "active_texture_no_longer_matches_registered_photo")
+    items = photos(spec)
+    ref = config["reference"]
+    if "picture_ref" not in spec:
+        return {"status": "appearance_gallery", "read_only": True, "writes": 0,
+                "photos": {role: {k: row[k] for k in ("picture_ref", "sha256", "width", "height")}
+                           for role, row in items.items()},
+                "reference": None if ref is None else {"id": ref["id"], "source_blend_sha256": ref["owner_blend_sha256"],
+                                                       "registered_for_restoration": ref["trusted_for_restoration"]},
+                "editable_region_registered": bool(config["writable_polygons"]),
+                "_appearance_images": list(items.values()), "image_binding": state}
+    main = next((key for key, row in items.items() if row["picture_ref"] == spec["picture_ref"]), None)
+    require(main is not None, "unknown_or_stale_picture_reference")
+    by_view = source.cameras(config)
+    samples, low, high = _box_samples(spec, scene, obj, current, by_view, main)
+    cover = sum(row["source"]["status"] == "registered_skin" and row["alternate"] is not None
+                and row["alternate"]["status"] == "registered_skin" for row in samples)
+    common = {"selection": {"picture_ref": spec["picture_ref"], "photo_sha256": items[main]["sha256"],
+                            "box": spec["box"], "native_probe_samples": samples},
+              "coverage": {"paired": cover, "attempted": len(samples)},
+              "identity": {"object": obj.name, "material_slot": config["material_slot"], "uv_map": config["uv_map"],
+                           "current_texture_sha256": old_sha, "frame": config["frame"]},
+              "interpretation": "Observed changes relative to this reference. A spot or makeup can be intentional."}
+    if not (samples[0]["source"]["status"] == "registered_skin" and samples[0]["alternate"]
+            and samples[0]["alternate"]["status"] == "registered_skin"):
+        return kept("selected_point_first_same_skin_not_proven_in_both_views", **common)
+    if ref is None or spec.get("reference_id") != ref["id"]:
+        return kept("trusted_reference_not_selected_or_available", **common)
+    try:
+        archive = _registered_archive(config, current)
+    except ValueError as exc:
+        return kept(str(exc), **common)
+    before, clean = source.pixels(texture.image), source.archived_pixels(ref["texture"])
+    require(before.shape == clean.shape and (before[:, :, 3] == 255).all() and (clean[:, :, 3] == 255).all(),
+            "texture_alignment_or_opaque_decoding_unverified")
+    scope = _scoped_faces(config, current, by_view, main, low, high)
+    classification, layers, changed, owners = _layer_readings(config, current, archive, scope, before, clean, samples, spec)
+    result = {**kept("no_qualified_colour_edit", **common), "classification": classification, "layers": layers,
+              "reference": {"id": ref["id"], "texture_sha256": ref["texture"]["sha256"],
+                            "source_blend_sha256": ref["owner_blend_sha256"], "same_ordered_surface": True}}
+    if classification != "base_colour" or not owners or not ref["trusted_for_restoration"] or store["attempted"]:
+        return result
+    # The whole original polygon, including the interior between the pixel probes,
+    # must be first-layer in both views. The selected image bounds the polygon.
+    proof = source.visibility(spec, obj, current, by_view, owners)
+    result["whole_owner_visibility"] = proof
+    if any(row["status"] != "clear" for row in proof.values()):
+        return {**result, "reason": "selected_texel_owner_visibility_unknown"}
+    after = before.copy()
+    after[changed] = clean[changed]
+    key = native.token("appearance-assessment")
+    result.update(reason="same_source_colour_restoration_available", colour_edit_authorized=True,
+                  assessment_ref=key, next_requests={"try_colour": action(spec, "preview_skin_colour",
+                                                                           assessment_ref=key, reference_id=ref["id"])})
+    store["assessment"] = {"ref": key, "obj_uid": str(obj.session_uid), "state": state, "before": before, "after": after,
+                           "faces": owners, "original_tex": texture.image.name, "reference": ref["id"],
+                           "texel_count": int(changed.sum()), "geometry": current["protected"], "keys": current["shape_keys"],
+                           "materials": current["materials"].copy()}
+    return result
+
+
+def check_fresh(spec, obj, expected):
+    current, state = snapshot(spec, obj)
+    require(state == expected, "live_state_changed_reobserve_or_revert")
+    photos(spec)
+    ref = spec["skin_appearance"]["reference"]
+    for pin in (ref["texture"], ref["native"]):
+        source.source_file(pin)
+    return current
+
+
+def render(spec, obj, folder):
+    native.guard_deadline(spec)
+    current = source.surface(obj, spec["skin_appearance"]["uv_map"])
+    _, appearance, _ = visual.context(bpy.context.scene, obj, current["geometry_sha"])
+    folder.mkdir(exist_ok=False)
+    config = visual.validate({**spec["visual"], "coarse_current_scene": True})
+    return visual._owned_snapshot(config, bpy.context.scene, obj, current["geometry_sha"], appearance, folder,
+                                  ("front", "target_angle", "portrait"), spec["deadline_ns"])
+
+
+def preview(spec, store, obj, root):
+    token = store["assessment"]
+    require(token and token["ref"] == spec["assessment_ref"] and spec["reference_id"] == token["reference"]
+            and not store["active"] and not store["attempted"] and str(obj.session_uid) == token["obj_uid"],
+            "assessment_expired_or_not_authorized")
+    check_fresh(spec, obj, token["state"])
+    folder = visual._visual_root(root)
+    before, before_worker = render(spec, obj, folder / "before")
+    check_fresh(spec, obj, token["state"])
+    store["attempted"] = True
+    bound = edit.install(spec["skin_appearance"], obj, token, folder)
+    try:
+        current, identity = snapshot(spec, obj)
+        edit.check_installed(obj, token, bound, current)
+        native.guard_deadline(spec)
+    except BaseException:
+        edit.remove(obj, bound)
+        require(snapshot(spec, obj)[1] == token["state"], "preview_failed_and_rollback_unverified")
+        raise
+    ref = native.token("colour-preview")
+    store["active"] = {"ref": ref, "bound": bound, "source": token, "identity": identity, "root": folder,
+                       "before": before, "after": None, "review": None}
+    return {"status": "previewed", "preview_ref": ref, "changed_texels": token["texel_count"], "skin_polygons": token["faces"],
+            "geometry_and_corner_normals_preserved": True, "before_render_process": before_worker,
+            "next_requests": {"look": action(spec, "view_preview", preview_ref=ref, view_set="decision"),
+                              "revert": action(spec, "revert", preview_ref=ref)}}
+
+
+def view(spec, obj, draft):
+    worker = None
+    if draft["after"] is None:
+        draft["after"], worker = render(spec, obj, draft["root"] / uuid4().hex)
+    rows = []
+    for view_name in ("front", "target_angle", "portrait"):
+        require(draft["before"][view_name]["camera"] == draft["after"][view_name]["camera"],
+                "preview_camera_identity_changed")
+        for role, frames in (("before", draft["before"]), ("preview", draft["after"])):
+            rows.append({**frames[view_name], "role": f"{view_name}_{role}", "state": role})
+    return {"status": "preview_view", "view_set": "decision", "preview_ref": draft["ref"],
+            "preview_render_state_sha256": draft["identity"], "image_binding": draft["identity"],
+            "changed_texels": draft["source"]["texel_count"], "_appearance_images": rows, "render_process": worker,
+            "next_requests": {"review": action(spec, "review", preview_ref=draft["ref"]),
+                              "revert": action(spec, "revert", preview_ref=draft["ref"])}}
+
+
+def dispatch(spec):
+    native.guard_deadline(spec)
+    original, root = native.isolated_file(spec)
+    now = perf_counter_ns()
+    storage = bpy.app.driver_namespace.setdefault("human_eye_skin_appearance_v1", {})
+    store = storage.setdefault(spec["session_id"], {"commits": {}, "active": None, "assessment": None, "attempted": False})
+    op = spec["op"]
+    if op == "commit":
+        path, receipt, result = native.prior_commit(store, spec, root)
+        if result is not None:
+            return result
+    if op == "assess_skin_appearance":
+        try:
+            result = assess(spec, store, original)
+        except (ValueError, OSError) as exc:
+            result = kept(str(exc))
+        return {**result, "native_wall_ns": perf_counter_ns() - now}
+    obj, _ = environment(spec, original)
+    if op == "preview_skin_colour":
+        return preview(spec, store, obj, root)
+    draft = store["active"]
+    require(draft and draft["ref"] == spec.get("preview_ref")
+            and str(obj.session_uid) == draft["source"]["obj_uid"], "preview_expired")
+    if op == "revert":
+        edit.remove(obj, draft["bound"])
+        exact = snapshot(spec, obj)[1] == draft["source"]["state"]
+        store.update(active=None, assessment=None)
+        return {"status": "reverted", "preview_ref": draft["ref"], "exact_baseline_restored": exact,
+                "requires_reobserve": not exact, "existing_external_edits_preserved": True}
+    current = check_fresh(spec, obj, draft["identity"])
+    edit.check_installed(obj, draft["source"], draft["bound"], current)
+    if op == "view_preview":
+        return view(spec, obj, draft)
+    published = spec.get("appearance_published")
+    require(published == [draft["ref"], draft["identity"]], "same_draft_original_photos_not_delivered")
+    if op == "review":
+        draft["review"] = native.token("colour-review")
+        return {"status": "reviewed", "preview_ref": draft["ref"], "review_ref": draft["review"],
+                "changed_texels": draft["source"]["texel_count"], "geometry_and_corner_normals_preserved": True,
+                "next_requests": {
+                    "save": action(spec, "commit", preview_ref=draft["ref"], review_ref=draft["review"],
+                                   operation_id="colour-" + sha256(draft["ref"].encode()).hexdigest()[:24],
+                                   delivery="save_copy_and_reopen"),
+                    "revert": action(spec, "revert", preview_ref=draft["ref"])}}
+    require(draft["review"] is not None and spec["review_ref"] == draft["review"], "exact_review_receipt_required")
+    return edit.commit(spec, store, obj, draft, current, root, original, path, receipt)
