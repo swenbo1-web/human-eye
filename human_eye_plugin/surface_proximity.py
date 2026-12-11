@@ -6,7 +6,7 @@ checked arithmetic. This module has no solid qualification or action callers.
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import cmp_to_key
+from functools import cmp_to_key, partial
 import heapq
 import math
 from numbers import Integral
@@ -124,6 +124,10 @@ def _bounds_fit_fast(side):
     return True
 
 
+def _roots_fit_fast(roots):
+    return all(abs(coord) < _FAST_COORD_LIMIT for root in roots for bound in root[:2] for coord in bound)
+
+
 def _orient(a, b, c, axes):
     x, y = axes
     return _bounded(_bounded(_bounded(b[x] - a[x]) * _bounded(c[y] - a[y]))
@@ -166,6 +170,38 @@ def _plane_slice(triangle, distances):
     return list(dict.fromkeys(points))
 
 
+def _slice_axis_endpoints(triangle, heights, axis):
+    """Keep an exact axis coordinate and the edge interpolant for each endpoint."""
+    endpoints = []
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        p, q = triangle[i], triangle[j]
+        h, other = heights[i], heights[j]
+        if h == 0:
+            endpoints.append((p[axis], 1, p, p, 0))
+        elif h < 0 < other or other < 0 < h:
+            weight, opposite = abs(h), abs(other)
+            endpoints.append((opposite*p[axis] + weight*q[axis], opposite+weight, p, q, weight))
+    # Nonparallel planes cut a nondegenerate triangle in one point or one segment.
+    first, last = endpoints[0], endpoints[-1]
+    if first[0] * last[1] <= last[0] * first[1]:
+        return first, last
+    return last, first
+
+
+def _first_bounded_contact(a, b, da, db, axis):
+    lo_a, hi_a = _slice_axis_endpoints(a, db, axis)
+    lo_b, hi_b = _slice_axis_endpoints(b, da, axis)
+    if hi_a[0] * lo_b[1] < lo_b[0] * hi_a[1] or hi_b[0] * lo_a[1] < lo_a[0] * hi_b[1]:
+        return []
+    # A coordinate on the dominant line axis uniquely identifies the 3-D point.
+    # Equal lower bounds retain the first triangle as in max(pa[0], pb[0]).
+    _, denominator, p, q, weight = lo_a if lo_a[0] * lo_b[1] >= lo_b[0] * lo_a[1] else lo_b
+    if weight == 0:
+        return [p]
+    opposite = denominator - weight
+    return [tuple(Fraction(opposite*x + weight*y, denominator) for x, y in zip(p, q))]
+
+
 def _plane_distances(points, origin, normal, budget, *, fast_ints=False):
     budget.tick('plane_projection_tests', len(points))
     if fast_ints:
@@ -182,7 +218,8 @@ def _plane_distances(points, origin, normal, budget, *, fast_ints=False):
     return tuple(_dot(normal, _sub(point, origin)) for point in points)
 
 
-def _intersection_with_planes(a, b, normal_a, normal_b, budget, *, plane_distances=None, fast_ints=False):
+def _intersection_with_planes(a, b, normal_a, normal_b, budget, *, plane_distances=None, fast_ints=False,
+                              first_only=False):
     # Same bidirectional slices and common-line interval as the existing kernel.
     da, db = (None, None) if plane_distances is None else plane_distances
     if da is None:
@@ -196,10 +233,14 @@ def _intersection_with_planes(a, b, normal_a, normal_b, budget, *, plane_distanc
     axis = _fast_cross(normal_a, normal_b) if fast_ints else _cross(normal_a, normal_b)
     if not any(axis):
         return (_clip_coplanar(a, b, normal_a, budget) if not any(da) else []), da, db
+    k = max(range(3), key=lambda index: abs(axis[index]))
+    if fast_ints and first_only:
+        # The existing 500-bit coordinate bound gives <2**2008 interpolant
+        # numerators and <2**3516 comparison products, within MAX_BITS.
+        return _first_bounded_contact(a, b, da, db, k), da, db
     pa, pb = _plane_slice(a, db), _plane_slice(b, da)
     if not pa or not pb:
         return [], da, db
-    k = max(range(3), key=lambda index: abs(axis[index]))
     pa.sort(key=lambda point: point[k])
     pb.sort(key=lambda point: point[k])
     left = max(pa[0], pb[0], key=lambda point: point[k])
@@ -227,7 +268,7 @@ _WORK_STAGES = {
         'witness_projection', 'witness_projection_tests',
         'witness_projection_direction_builds', 'witness_projection_tri_dots',
         'witness_projection_node_visits', 'witness_projection_completed_exact',
-        'bvh_compile', 'face_validate', 'mesh_cache_affine_fallback',
+        'bvh_compile', 'face_validate', 'mesh_cache_affine_fallback', 'pending_drain',
     )
 }
 
@@ -523,6 +564,7 @@ def _prepare_triangles_from_relative(relative, exponent, budget, *, holder=None)
 
 
 def _integer_frame(records, budget, *, holder=None):
+    """Exact binary64-to-integer common-exponent frame (fast bounded-spread path + arbitrary-exponent fallback)."""
     verts_info = []
     for mesh, _, _ in records:
         verts = mesh.vertices
@@ -533,26 +575,217 @@ def _integer_frame(records, budget, *, holder=None):
     origin = (_bounded(Fraction.from_float(fx)),
               _bounded(Fraction.from_float(fy)),
               _bounded(Fraction.from_float(fz)))
-    o0 = _float_dyadic(fx)
-    o1 = _float_dyadic(fy)
-    o2 = _float_dyadic(fz)
-    relative, exponent = [], 0
+
+    frexp = math.frexp
+    ldexp = math.ldexp
+    isfinite = math.isfinite
     tick = budget.tick
+    checkpoint = budget.checkpoint
+
+    min_e = None
+    max_e = None
+    if fx != 0.0:
+        m, e = frexp(fx); om0 = int(ldexp(m, 53)); oe0 = e - 53
+        min_e = max_e = oe0
+    else:
+        om0 = oe0 = 0
+    if fy != 0.0:
+        m, e = frexp(fy); om1 = int(ldexp(m, 53)); oe1 = e - 53
+        if min_e is None: min_e = max_e = oe1
+        else:
+            if oe1 < min_e: min_e = oe1
+            if oe1 > max_e: max_e = oe1
+    else:
+        om1 = oe1 = 0
+    if fz != 0.0:
+        m, e = frexp(fz); om2 = int(ldexp(m, 53)); oe2 = e - 53
+        if min_e is None: min_e = max_e = oe2
+        else:
+            if oe2 < min_e: min_e = oe2
+            if oe2 > max_e: max_e = oe2
+    else:
+        om2 = oe2 = 0
+
+    raw_sides = []
     for (_, faces, indices), (verts, is_np) in zip(records, verts_info):
+        raw_coords = []
+        app = raw_coords.append
+        if is_np:
+            item = verts.item
+            for index in indices:
+                tick('referenced_vertices')
+                vx = float(item((index, 0)))
+                vy = float(item((index, 1)))
+                vz = float(item((index, 2)))
+                if not (isfinite(vx) and isfinite(vy) and isfinite(vz)):
+                    raise _DomainError('surface_nonfinite_vertex')
+                if vx != 0.0:
+                    m, e = frexp(vx); mx = int(ldexp(m, 53)); ex = e - 53
+                    if min_e is None: min_e = max_e = ex
+                    else:
+                        if ex < min_e: min_e = ex
+                        if ex > max_e: max_e = ex
+                else:
+                    mx = ex = 0
+                if vy != 0.0:
+                    m, e = frexp(vy); my = int(ldexp(m, 53)); ey = e - 53
+                    if min_e is None: min_e = max_e = ey
+                    else:
+                        if ey < min_e: min_e = ey
+                        if ey > max_e: max_e = ey
+                else:
+                    my = ey = 0
+                if vz != 0.0:
+                    m, e = frexp(vz); mz = int(ldexp(m, 53)); ez = e - 53
+                    if min_e is None: min_e = max_e = ez
+                    else:
+                        if ez < min_e: min_e = ez
+                        if ez > max_e: max_e = ez
+                else:
+                    mz = ez = 0
+                app((index, mx, ex, my, ey, mz, ez))
+        else:
+            for index in indices:
+                tick('referenced_vertices')
+                values = verts[index]
+                if len(values) != 3:
+                    raise _DomainError('surface_nonfinite_vertex')
+                vx, vy, vz = values[0], values[1], values[2]
+                if type(vx) is not float: vx = float(vx)
+                if type(vy) is not float: vy = float(vy)
+                if type(vz) is not float: vz = float(vz)
+                if not (isfinite(vx) and isfinite(vy) and isfinite(vz)):
+                    raise _DomainError('surface_nonfinite_vertex')
+                if vx != 0.0:
+                    m, e = frexp(vx); mx = int(ldexp(m, 53)); ex = e - 53
+                    if min_e is None: min_e = max_e = ex
+                    else:
+                        if ex < min_e: min_e = ex
+                        if ex > max_e: max_e = ex
+                else:
+                    mx = ex = 0
+                if vy != 0.0:
+                    m, e = frexp(vy); my = int(ldexp(m, 53)); ey = e - 53
+                    if min_e is None: min_e = max_e = ey
+                    else:
+                        if ey < min_e: min_e = ey
+                        if ey > max_e: max_e = ey
+                else:
+                    my = ey = 0
+                if vz != 0.0:
+                    m, e = frexp(vz); mz = int(ldexp(m, 53)); ez = e - 53
+                    if min_e is None: min_e = max_e = ez
+                    else:
+                        if ez < min_e: min_e = ez
+                        if ez > max_e: max_e = ez
+                else:
+                    mz = ez = 0
+                app((index, mx, ex, my, ey, mz, ez))
+        raw_sides.append((faces, indices, raw_coords))
+
+    if min_e is None:
+        min_e = max_e = 0
+
+    if max_e - min_e <= 900 and -min_e <= 900:
+        E_upper = 0 if min_e >= 0 else -min_e
+        ox_u = om0 << (E_upper + oe0) if om0 else 0
+        oy_u = om1 << (E_upper + oe1) if om1 else 0
+        oz_u = om2 << (E_upper + oe2) if om2 else 0
+        or_all = 0
+        shifted_sides = []
+        for faces, indices, raw_coords in raw_sides:
+            sc = []
+            sapp = sc.append
+            n_raw = len(raw_coords)
+            for start in range(0, n_raw, 256):
+                checkpoint('surface_proximity_common_frame_stage')
+                for index, mx, ex, my, ey, mz, ez in raw_coords[start:start + 256]:
+                    dx_u = (mx << (E_upper + ex) if mx else 0) - ox_u
+                    dy_u = (my << (E_upper + ey) if my else 0) - oy_u
+                    dz_u = (mz << (E_upper + ez) if mz else 0) - oz_u
+                    or_all |= dx_u | dy_u | dz_u
+                    sapp((index, dx_u, dy_u, dz_u))
+            shifted_sides.append((faces, indices, sc))
+
+        common_tz = E_upper if or_all == 0 else min(E_upper, (or_all & -or_all).bit_length() - 1)
+        exponent = E_upper - common_tz
+        factor = _bounded(1 << exponent)
+        limit = _FAST_COORD_LIMIT
+        prepared = []
+        retained = [] if holder is not None else None
+        for faces, indices, sc in shifted_sides:
+            max_idx = indices[-1] if indices else -1
+            use_list = (holder is None and 0 <= max_idx < 65536 and max_idx < 4 * len(indices))
+            integers = [None] * (max_idx + 1) if use_list else {}
+            fast_side = True
+            if common_tz:
+                for index, dx_u, dy_u, dz_u in sc:
+                    checkpoint('surface_proximity_referenced_vertices')
+                    ix = dx_u >> common_tz
+                    iy = dy_u >> common_tz
+                    iz = dz_u >> common_tz
+                    if ix <= -limit or ix >= limit or iy <= -limit or iy >= limit or iz <= -limit or iz >= limit:
+                        fast_side = False
+                        _bounded(ix); _bounded(iy); _bounded(iz)
+                    integers[index] = (ix, iy, iz)
+            else:
+                for index, ix, iy, iz in sc:
+                    checkpoint('surface_proximity_referenced_vertices')
+                    if ix <= -limit or ix >= limit or iy <= -limit or iy >= limit or iz <= -limit or iz >= limit:
+                        fast_side = False
+                        _bounded(ix); _bounded(iy); _bounded(iz)
+                    integers[index] = (ix, iy, iz)
+            if fast_side:
+                triangles = _build_fast_triangles(faces, integers, budget=budget)
+            else:
+                triangles = []
+                for face in faces:
+                    checkpoint('surface_proximity_triangle_prepare')
+                    tick('prepared_triangles')
+                    points = tuple(integers[index] for index in face)
+                    normal = _normal(points)
+                    if not any(normal):
+                        start, end = min(points), max(points)
+                        points = (start,) if start == end else (start, end)
+                    squared = _dot(normal, normal)
+                    edges = []
+                    for i in range(3 if squared else len(points) - 1):
+                        start, end = points[i], points[(i + 1) % len(points)]
+                        delta = _sub(end, start)
+                        edges.append((start, end, delta, _dot(delta, delta)))
+                    bounds = tuple((min(point[k] for point in points),
+                                    max(point[k] for point in points)) for k in range(3))
+                    triangles.append((points, normal, squared, edges, bounds))
+            prepared.append(triangles)
+            if retained is not None:
+                retained.append(integers)
+        if holder is not None:
+            holder['coordinates'] = tuple(retained)
+        return origin, factor, prepared
+
+    def _norm_dy(m_raw, e_raw):
+        if m_raw == 0:
+            return 0, 0
+        tz = (m_raw & -m_raw).bit_length() - 1
+        return m_raw >> tz, e_raw + tz
+
+    o0 = _norm_dy(om0, oe0)
+    o1 = _norm_dy(om1, oe1)
+    o2 = _norm_dy(om2, oe2)
+    relative, exponent = [], 0
+    for faces, _, raw_coords in raw_sides:
         coordinates = {}
-        for index in indices:
-            tick('referenced_vertices')
-            vx, vy, vz = _read_vertex_xyz(verts, index, is_np)
-            dx = _sub_dyadic(_float_dyadic(vx), o0)
-            dy = _sub_dyadic(_float_dyadic(vy), o1)
-            dz = _sub_dyadic(_float_dyadic(vz), o2)
-            if dx[0] and -dx[1] > exponent:
-                exponent = -dx[1]
-            if dy[0] and -dy[1] > exponent:
-                exponent = -dy[1]
-            if dz[0] and -dz[1] > exponent:
-                exponent = -dz[1]
-            coordinates[index] = (dx, dy, dz)
+        n_raw = len(raw_coords)
+        for start in range(0, n_raw, 256):
+            checkpoint('surface_proximity_extreme_frame_norm')
+            for index, mx, ex, my, ey, mz, ez in raw_coords[start:start + 256]:
+                dx = _sub_dyadic(_norm_dy(mx, ex), o0)
+                dy = _sub_dyadic(_norm_dy(my, ey), o1)
+                dz = _sub_dyadic(_norm_dy(mz, ez), o2)
+                if dx[0] and -dx[1] > exponent: exponent = -dx[1]
+                if dy[0] and -dy[1] > exponent: exponent = -dy[1]
+                if dz[0] and -dz[1] > exponent: exponent = -dz[1]
+                coordinates[index] = (dx, dy, dz)
         relative.append((faces, coordinates))
     factor, prepared = _prepare_triangles_from_relative(relative, exponent, budget, holder=holder)
     return origin, factor, prepared
@@ -755,12 +988,22 @@ def _segment_face_contact(segment, triangle):
     return ('segment_face', start, delta, numerator, denominator)
 
 
-def _aabb_exceeds_best(left, right, best, *, strict=True):
+def _aabb_exceeds_best(left, right, best, *, strict=True, remaining=None, fast_ints=False):
     # The integer squared lower bound exceeds n/d iff it exceeds floor(n/d)
     # (or (n-1)//d for >= when tie-breaking disallows equal candidates).
-    remaining = (best[0] // best[1]) if strict else ((best[0] - 1) // best[1])
+    if remaining is None:
+        remaining = (best[0] // best[1]) if strict else ((best[0] - 1) // best[1])
     if remaining < 0:
         return True
+    if fast_ints:
+        g0 = left[0][0] - right[0][1]
+        if right[0][0] - left[0][1] > g0: g0 = right[0][0] - left[0][1]
+        g1 = left[1][0] - right[1][1]
+        if right[1][0] - left[1][1] > g1: g1 = right[1][0] - left[1][1]
+        g2 = left[2][0] - right[2][1]
+        if right[2][0] - left[2][1] > g2: g2 = right[2][0] - left[2][1]
+        sq = (g0 * g0 if g0 > 0 else 0) + (g1 * g1 if g1 > 0 else 0) + (g2 * g2 if g2 > 0 else 0)
+        return sq > remaining
     for (left_min, left_max), (right_min, right_max) in zip(left, right):
         gap = left_min - right_max
         if right_min - left_max > gap:
@@ -778,11 +1021,31 @@ def _aabb_exceeds_best(left, right, best, *, strict=True):
     return False
 
 
-def _plane_exceeds_best(distances, normal_squared, best, *, strict=True):
-    if not normal_squared or not distances or not (
-            all(value > 0 for value in distances) or all(value < 0 for value in distances)):
+def _plane_exceeds_best(distances, normal_squared, best, *, strict=True, fast_ints=False):
+    if not normal_squared or not distances:
         return False
-    gap = min(abs(value) for value in distances)
+    if len(distances) == 3:
+        d0, d1, d2 = distances
+        if d0 > 0 and d1 > 0 and d2 > 0:
+            gap = d0 if d0 <= d1 else d1
+            if d2 < gap:
+                gap = d2
+        elif d0 < 0 and d1 < 0 and d2 < 0:
+            gap = -d0
+            if -d1 < gap:
+                gap = -d1
+            if -d2 < gap:
+                gap = -d2
+        else:
+            return False
+    else:
+        if not (all(value > 0 for value in distances) or all(value < 0 for value in distances)):
+            return False
+        gap = min(abs(value) for value in distances)
+    if fast_ints:
+        lhs = gap * gap * best[1]
+        rhs = best[0] * normal_squared
+        return lhs > rhs if strict else lhs >= rhs
     # g²*d > n*n² iff integer g² > floor(n*n²/d); >= iff > (n*n² - 1)//d.
     product = _scratch(best[0] * normal_squared)
     if not strict:
@@ -800,11 +1063,11 @@ def _triangle_plane_bounds(left, right, best, budget, *, strict=True, fast_ints=
         return False, None
     da = _plane_distances(right[0], left[0][0], left[1], budget, fast_ints=fast_ints)
     budget.tick('plane_bound_tests')
-    if _plane_exceeds_best(da, left[2], best, strict=strict):
+    if _plane_exceeds_best(da, left[2], best, strict=strict, fast_ints=fast_ints):
         return True, (da, None)
     db = _plane_distances(left[0], right[0][0], right[1], budget, fast_ints=fast_ints)
     budget.tick('plane_bound_tests')
-    return _plane_exceeds_best(db, right[2], best, strict=strict), (da, db)
+    return _plane_exceeds_best(db, right[2], best, strict=strict, fast_ints=fast_ints), (da, db)
 
 
 def _nearest_pair(left, right, best, budget, plane_distances=None,
@@ -816,7 +1079,7 @@ def _nearest_pair(left, right, best, budget, plane_distances=None,
     if left[2] and right[2]:
         contact, da, db = _intersection_with_planes(
             left[0], right[0], left[1], right[1], budget,
-            plane_distances=plane_distances, fast_ints=fast_ints)
+            plane_distances=plane_distances, fast_ints=fast_ints, first_only=True)
         if contact:
             return 0, 1, ('contact', contact[0])
     elif left[2] or right[2]:
@@ -884,7 +1147,7 @@ def _nearest_linear(prepared, budget, witness_pair=None):
             budget.counts['triangle_pairs'] += 1
             if best is not None:
                 budget.tick('aabb_bound_tests')
-                if _aabb_exceeds_best(left[4], right[4], best):
+                if _aabb_exceeds_best(left[4], right[4], best, fast_ints=fast_ints):
                     budget.counts['aabb_pruned_pairs'] += 1
                     continue
             candidate = _nearest_pair(left, right, best, budget,
@@ -899,18 +1162,89 @@ def _nearest_linear(prepared, budget, witness_pair=None):
     return best
 
 
-def _distance_roots(prepared, budget, holder=None):
-    from .surface_geometry import _bvh
+class _ScanBuildLedger:
+    def __init__(self, budget):
+        self.budget = budget
+        self.events = []
+
+    def consume(self, amount, stage):
+        self.budget.consume(amount, stage)
+        self.events.append((amount, stage))
+
+    def checkpoint(self, stage):
+        self.budget.checkpoint(stage)
+        self.events.append((None, stage))
+
+
+class _ScanTreeCache:
+    """Reuse a small SAH tree only for the same ordered bounds up to translation."""
+
+    def __init__(self):
+        self.entries = {}
+        self.retained_faces = 0
+
+    def root(self, bounds, budget):
+        from .surface_geometry import _bvh_from_flat_bounds
+        if not 8 <= len(bounds) <= 256:
+            return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
+        x, y, z = bounds[0][:3]
+        key = tuple((row[0]-x, row[1]-y, row[2]-z, row[3]-x, row[4]-y, row[5]-z) for row in bounds)
+        cached = self.entries.get(key)
+        if cached is not None:
+            (ox, oy, oz), root, events = cached
+            for amount, stage in events:
+                if amount is None:
+                    budget.checkpoint(stage)
+                else:
+                    budget.consume(amount, stage)
+            if (x, y, z) == (ox, oy, oz):
+                return root
+            return _translate_bvh(root, 0, x-ox, y-oy, z-oz)
+        if self.retained_faces + len(bounds) > 2048:
+            return _bvh_from_flat_bounds(bounds, budget, leaf_size=2)
+        ledger = _ScanBuildLedger(budget)
+        root = _bvh_from_flat_bounds(bounds, ledger, leaf_size=2)
+        self.entries[key] = ((x, y, z), root, ledger.events)
+        self.retained_faces += len(bounds)
+        return root
+
+
+def _distance_roots(prepared, budget, holder=None, *, scan_tree_cache=None):
+    from .surface_geometry import _bvh_from_flat_bounds
     roots = []
     retained_bounds = [] if holder is not None else None
+    cp = budget.checkpoint
     for triangles in prepared:
-        budget.tick('tree_build_units', len(triangles))
-        bounds = [(tuple(row[0] for row in triangle[4]), tuple(row[1] for row in triangle[4]))
-                  for triangle in triangles]
-        budget.tick('tree_builds')
-        roots.append(_bvh(bounds, budget, leaf_size=2))
-        if retained_bounds is not None:
+        n_tris = len(triangles)
+        budget.tick('tree_build_units', n_tris)
+        flat_bounds = [None] * n_tris
+        if retained_bounds is None:
+            for start in range(0, n_tris, 256):
+                cp('surface_proximity_flat_bounds')
+                end = min(start + 256, n_tris)
+                for row_idx in range(start, end):
+                    b = triangles[row_idx][4]
+                    ax, bx = b[0]
+                    ay, by = b[1]
+                    az, bz = b[2]
+                    flat_bounds[row_idx] = (ax, ay, az, bx, by, bz, ax + bx, ay + by, az + bz)
+        else:
+            bounds = [None] * n_tris
+            for start in range(0, n_tris, 256):
+                cp('surface_proximity_flat_bounds')
+                end = min(start + 256, n_tris)
+                for row_idx in range(start, end):
+                    b = triangles[row_idx][4]
+                    ax, bx = b[0]
+                    ay, by = b[1]
+                    az, bz = b[2]
+                    bounds[row_idx] = ((ax, ay, az), (bx, by, bz))
+                    flat_bounds[row_idx] = (ax, ay, az, bx, by, bz, ax + bx, ay + by, az + bz)
             retained_bounds.append(bounds)
+        budget.tick('tree_builds')
+        root = (_bvh_from_flat_bounds(flat_bounds, budget, leaf_size=2) if scan_tree_cache is None
+                else scan_tree_cache.root(flat_bounds, budget))
+        roots.append(root)
     if holder is not None:
         holder['trees'] = dict(pair=holder['pair'], triangles=tuple(prepared),
                                bounds=tuple(retained_bounds), roots=tuple(roots),
@@ -999,6 +1333,22 @@ _FAST_WP_NODE_BOX_MIN_CREDIT = 64
 _DEFAULT_PROJECTION_MODE = 'settled_credit_031_ref'
 _VALID_PROJECTION_MODES = frozenset({'settled_credit_031_ref', 'off', 'off_paid_dequeue_ref'})
 _NODE_PRUNE_OBSERVER = None
+_CREDIT_ATTEMPT_OBSERVER = None
+
+
+def _emit_credit_event(phase, kind, credit, counts, **extra):
+    obs = _CREDIT_ATTEMPT_OBSERVER
+    if obs is not None:
+        obs({
+            'phase': phase,
+            'kind': kind,
+            'balance': credit.balance,
+            'available_credit': credit.available_credit,
+            'spent': credit.spent,
+            'attempts': credit.attempts,
+            'work_units': counts['work_units'],
+            **extra,
+        })
 
 
 class _FastWitnessProjection:
@@ -1160,59 +1510,43 @@ class _FastWitnessProjection:
     def _slab_exceeds_cutoff(gap, cutoff):
         return gap > cutoff
 
+    def _emit_prune(self, left, right, strict, best_pair, source, gap, cutoff):
+        obs = _NODE_PRUNE_OBSERVER
+        if obs is not None:
+            obs({
+                'left': left,
+                'right': right,
+                'strict': strict,
+                'axis': self.axis,
+                'norm_sq': self.norm_sq,
+                'best': self.best,
+                'best_pair': best_pair,
+                'epoch': self.epoch,
+                'source': source,
+                'gap': gap,
+                'cutoff': cutoff,
+            })
+
     def prunes_nodes(self, left, right, strict, budget, *, use_vertex_slab=True, credit=None, best_pair=None):
-        def _emit_prune(source, gap, cutoff):
-            obs = _NODE_PRUNE_OBSERVER
-            if obs is not None:
-                obs({
-                    'left': left,
-                    'right': right,
-                    'strict': strict,
-                    'axis': self.axis,
-                    'norm_sq': self.norm_sq,
-                    'best': self.best,
-                    'best_pair': best_pair,
-                    'epoch': self.epoch,
-                    'source': source,
-                    'gap': gap,
-                    'cutoff': cutoff,
-                })
-
-        def _test_box():
-            budget.tick('witness_projection_tests', 1)
-            ax, ay, az = self.axis
-            cutoff = self.cutoff_strict if strict else self.cutoff_tie
-            lmin = (ax * left[0] if ax >= 0 else ax * left[3]) + (ay * left[1] if ay >= 0 else ay * left[4]) + (az * left[2] if az >= 0 else az * left[5])
-            lmax = (ax * left[3] if ax >= 0 else ax * left[0]) + (ay * left[4] if ay >= 0 else ay * left[1]) + (az * left[5] if az >= 0 else az * left[2])
-            rmin = (ax * right[0] if ax >= 0 else ax * right[3]) + (ay * right[1] if ay >= 0 else ay * right[4]) + (az * right[2] if az >= 0 else az * right[5])
-            rmax = (ax * right[3] if ax >= 0 else ax * right[0]) + (ay * right[4] if ay >= 0 else ay * right[1]) + (az * right[5] if az >= 0 else az * right[2])
-            gap = lmin - rmax if lmin > rmax else (rmin - lmax if rmin > lmax else 0)
-            return gap > cutoff, cutoff, gap
-
-        slab_gap = 0
-
-        def _test_slabs(cutoff):
-            nonlocal slab_gap
-            counts = budget.counts
-            counts['witness_projection_vertex_slabs'] = counts.get('witness_projection_vertex_slabs', 0) + 1
-            la = self._node_interval(left, self.node_a, self.tri_a, self.prep_a, budget)
-            if la is None:
-                return False
-            rb = self._node_interval(right, self.node_b, self.tri_b, self.prep_b, budget)
-            if rb is None:
-                return False
-            gap = la[0] - rb[1] if la[0] > rb[1] else (rb[0] - la[1] if rb[0] > la[1] else 0)
-            slab_gap = gap
-            return self._slab_exceeds_cutoff(gap, cutoff)
+        counts = budget.counts
+        ax, ay, az = self.axis
+        cutoff = self.cutoff_strict if strict else self.cutoff_tie
+        node_a = self.node_a
+        node_b = self.node_b
+        la = rb = None
 
         if credit is not None:
-            counts = budget.counts
-            cap = min(credit.balance, MAX_WORK_UNITS - counts['work_units'])
+            cap = credit.balance
+            rem_wu = MAX_WORK_UNITS - counts['work_units']
+            if rem_wu < cap:
+                cap = rem_wu
             can_slab = False
             slab_upper = 0
             if use_vertex_slab:
-                ul = self._cold_interval_upper(left, self.node_a)
-                ur = self._cold_interval_upper(right, self.node_b)
+                la = node_a.get(id(left))
+                rb = node_b.get(id(right))
+                ul = 0 if la is not None else ((1 + 3 * left[6]) if left[7] is not None else (5 * left[6] - 1))
+                ur = 0 if rb is not None else ((1 + 3 * right[6]) if right[7] is not None else (5 * right[6] - 1))
                 slab_upper = ul + ur
                 counts['witness_projection_upper_calls'] = counts.get('witness_projection_upper_calls', 0) + 1
                 if 1 + slab_upper <= cap:
@@ -1220,70 +1554,220 @@ class _FastWitnessProjection:
                 else:
                     counts['witness_projection_slab_deferred'] = counts.get('witness_projection_slab_deferred', 0) + 1
                     credit.record_deferral(1 + slab_upper)
-            run_box = can_slab or (cap >= _FAST_WP_NODE_BOX_MIN_CREDIT)
-            if not run_box:
+            if not can_slab and cap < _FAST_WP_NODE_BOX_MIN_CREDIT:
                 if not use_vertex_slab:
                     credit.record_deferral(_FAST_WP_NODE_BOX_MIN_CREDIT)
                 return False
-            ok, box_out = credit.try_run(1, _test_box)
-            if not ok:
+
+            if 1 > credit.balance:
+                counts['witness_projection_credit_credit_deferrals'] += 1
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('defer', 'node_box', credit, counts, reason='credit', upper=1)
                 return False
-            box_pruned, cutoff, box_gap = box_out
-            if box_pruned:
+            if 1 > MAX_WORK_UNITS - counts['work_units']:
+                counts['witness_projection_credit_budget_deferrals'] += 1
+                counts['witness_projection_budget_deferrals'] = counts.get('witness_projection_budget_deferrals', 0) + 1
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('defer', 'node_box', credit, counts, reason='budget', upper=1)
+                return False
+            credit.attempts += 1
+            counts['witness_projection_credit_attempts'] = credit.attempts
+            counts['witness_projection_credit_upper_units'] += 1
+            counts['witness_projection_credit_last_upper'] = 1
+            credit.pending_upper = 1
+            credit.pending_work_start = counts['work_units']
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('admit', 'node_box', credit, counts, upper=1)
+            try:
+                budget.tick('witness_projection_tests', 1)
+                lmin = (ax * left[0] if ax >= 0 else ax * left[3]) + (ay * left[1] if ay >= 0 else ay * left[4]) + (az * left[2] if az >= 0 else az * left[5])
+                lmax = (ax * left[3] if ax >= 0 else ax * left[0]) + (ay * left[4] if ay >= 0 else ay * left[1]) + (az * left[5] if az >= 0 else az * left[2])
+                rmin = (ax * right[0] if ax >= 0 else ax * right[3]) + (ay * right[1] if ay >= 0 else ay * right[4]) + (az * right[2] if az >= 0 else az * right[5])
+                rmax = (ax * right[3] if ax >= 0 else ax * right[0]) + (ay * right[4] if ay >= 0 else ay * right[1]) + (az * right[5] if az >= 0 else az * right[2])
+                box_gap = lmin - rmax if lmin > rmax else (rmin - lmax if rmin > lmax else 0)
+            finally:
+                actual = counts['work_units'] - credit.pending_work_start
+                credit.balance -= actual
+                credit.spent += actual
+                credit.pending_upper = credit.pending_work_start = None
+                counts['witness_projection_credit_spent_units'] = credit.spent
+                counts['witness_projection_credit_last_actual'] = actual
+                counts['witness_projection_credit_balance'] = credit.balance
+                if actual < 0 or actual > 1 or credit.balance < 0:
+                    raise ArithmeticError('witness_projection_credit_invariant')
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('settle', 'node_box', credit, counts, upper=1, actual=actual)
+            if box_gap > cutoff:
                 counts['witness_projection_box_pruned_pairs'] = counts.get('witness_projection_box_pruned_pairs', 0) + 1
-                _emit_prune('box', box_gap, cutoff)
+                if _NODE_PRUNE_OBSERVER is not None:
+                    self._emit_prune(left, right, strict, best_pair, 'box', box_gap, cutoff)
                 return True
             if not can_slab:
                 return False
+
             counts['witness_projection_slab_admitted'] = counts.get('witness_projection_slab_admitted', 0) + 1
             counts['witness_projection_slab_reserved_units'] = counts.get('witness_projection_slab_reserved_units', 0) + slab_upper
             w0 = counts['work_units']
-            ok, res = credit.try_run(slab_upper, lambda: _test_slabs(cutoff))
+            if slab_upper > credit.balance:
+                counts['witness_projection_credit_credit_deferrals'] += 1
+                counts['witness_projection_slab_actual_units'] = counts.get('witness_projection_slab_actual_units', 0) + (counts['work_units'] - w0)
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('defer', 'node_slab', credit, counts, reason='credit', upper=slab_upper)
+                return False
+            if slab_upper > MAX_WORK_UNITS - w0:
+                counts['witness_projection_credit_budget_deferrals'] += 1
+                counts['witness_projection_budget_deferrals'] = counts.get('witness_projection_budget_deferrals', 0) + 1
+                counts['witness_projection_slab_actual_units'] = counts.get('witness_projection_slab_actual_units', 0) + (counts['work_units'] - w0)
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('defer', 'node_slab', credit, counts, reason='budget', upper=slab_upper)
+                return False
+            credit.attempts += 1
+            counts['witness_projection_credit_attempts'] = credit.attempts
+            counts['witness_projection_credit_upper_units'] += slab_upper
+            counts['witness_projection_credit_last_upper'] = slab_upper
+            credit.pending_upper = slab_upper
+            credit.pending_work_start = w0
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('admit', 'node_slab', credit, counts, upper=slab_upper)
+            res = False
+            slab_gap = 0
+            try:
+                counts['witness_projection_vertex_slabs'] = counts.get('witness_projection_vertex_slabs', 0) + 1
+                if la is None:
+                    la = self._node_interval(left, node_a, self.tri_a, self.prep_a, budget)
+                if la is not None:
+                    if rb is None:
+                        rb = self._node_interval(right, node_b, self.tri_b, self.prep_b, budget)
+                    if rb is not None:
+                        slab_gap = la[0] - rb[1] if la[0] > rb[1] else (rb[0] - la[1] if rb[0] > la[1] else 0)
+                        res = self._slab_exceeds_cutoff(slab_gap, cutoff)
+            finally:
+                actual = counts['work_units'] - credit.pending_work_start
+                credit.balance -= actual
+                credit.spent += actual
+                credit.pending_upper = credit.pending_work_start = None
+                counts['witness_projection_credit_spent_units'] = credit.spent
+                counts['witness_projection_credit_last_actual'] = actual
+                counts['witness_projection_credit_balance'] = credit.balance
+                if actual < 0 or actual > slab_upper or credit.balance < 0:
+                    raise ArithmeticError('witness_projection_credit_invariant')
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('settle', 'node_slab', credit, counts, upper=slab_upper, actual=actual)
             counts['witness_projection_slab_actual_units'] = counts.get('witness_projection_slab_actual_units', 0) + (counts['work_units'] - w0)
-            if ok and res:
+            if res:
                 counts['witness_projection_vertex_slab_pruned_pairs'] = counts.get('witness_projection_vertex_slab_pruned_pairs', 0) + 1
-                _emit_prune('vertex_slab', slab_gap, cutoff)
+                if _NODE_PRUNE_OBSERVER is not None:
+                    self._emit_prune(left, right, strict, best_pair, 'vertex_slab', slab_gap, cutoff)
                 return True
             return False
 
-        if MAX_WORK_UNITS - budget.counts['work_units'] < 1:
-            budget.counts['witness_projection_budget_deferrals'] = budget.counts.get('witness_projection_budget_deferrals', 0) + 1
+        if MAX_WORK_UNITS - counts['work_units'] < 1:
+            counts['witness_projection_budget_deferrals'] = counts.get('witness_projection_budget_deferrals', 0) + 1
             return False
-        box_pruned, cutoff, box_gap = _test_box()
-        if box_pruned:
-            budget.counts['witness_projection_box_pruned_pairs'] = budget.counts.get('witness_projection_box_pruned_pairs', 0) + 1
-            _emit_prune('box', box_gap, cutoff)
+        budget.tick('witness_projection_tests', 1)
+        lmin = (ax * left[0] if ax >= 0 else ax * left[3]) + (ay * left[1] if ay >= 0 else ay * left[4]) + (az * left[2] if az >= 0 else az * left[5])
+        lmax = (ax * left[3] if ax >= 0 else ax * left[0]) + (ay * left[4] if ay >= 0 else ay * left[1]) + (az * left[5] if az >= 0 else az * left[2])
+        rmin = (ax * right[0] if ax >= 0 else ax * right[3]) + (ay * right[1] if ay >= 0 else ay * right[4]) + (az * right[2] if az >= 0 else az * right[5])
+        rmax = (ax * right[3] if ax >= 0 else ax * right[0]) + (ay * right[4] if ay >= 0 else ay * right[1]) + (az * right[5] if az >= 0 else az * right[2])
+        box_gap = lmin - rmax if lmin > rmax else (rmin - lmax if rmin > lmax else 0)
+        if box_gap > cutoff:
+            counts['witness_projection_box_pruned_pairs'] = counts.get('witness_projection_box_pruned_pairs', 0) + 1
+            if _NODE_PRUNE_OBSERVER is not None:
+                self._emit_prune(left, right, strict, best_pair, 'box', box_gap, cutoff)
             return True
         if not use_vertex_slab:
             return False
-        if _test_slabs(cutoff):
-            budget.counts['witness_projection_vertex_slab_pruned_pairs'] = budget.counts.get('witness_projection_vertex_slab_pruned_pairs', 0) + 1
-            _emit_prune('vertex_slab', slab_gap, cutoff)
+        counts['witness_projection_vertex_slabs'] = counts.get('witness_projection_vertex_slabs', 0) + 1
+        la = node_a.get(id(left))
+        if la is None:
+            la = self._node_interval(left, node_a, self.tri_a, self.prep_a, budget)
+            if la is None:
+                return False
+        rb = node_b.get(id(right))
+        if rb is None:
+            rb = self._node_interval(right, node_b, self.tri_b, self.prep_b, budget)
+            if rb is None:
+                return False
+        slab_gap = la[0] - rb[1] if la[0] > rb[1] else (rb[0] - la[1] if rb[0] > la[1] else 0)
+        if self._slab_exceeds_cutoff(slab_gap, cutoff):
+            counts['witness_projection_vertex_slab_pruned_pairs'] = counts.get('witness_projection_vertex_slab_pruned_pairs', 0) + 1
+            if _NODE_PRUNE_OBSERVER is not None:
+                self._emit_prune(left, right, strict, best_pair, 'vertex_slab', slab_gap, cutoff)
             return True
         return False
 
     def prunes_triangles(self, i, j, strict, budget, *, credit=None):
-        def _test_tris():
-            budget.tick('witness_projection_tests', 1)
-            ia = self._tri_interval(i, self.tri_a, self.prep_a, budget)
-            if ia is None:
-                return False
-            jb = self._tri_interval(j, self.tri_b, self.prep_b, budget)
-            if jb is None:
-                return False
-            gap = ia[0] - jb[1] if ia[0] > jb[1] else (jb[0] - ia[1] if jb[0] > ia[1] else 0)
-            return gap > (self.cutoff_strict if strict else self.cutoff_tie)
-
+        tri_a = self.tri_a
+        tri_b = self.tri_b
+        cutoff = self.cutoff_strict if strict else self.cutoff_tie
         if credit is not None:
-            ta = 0 if self.tri_a[i] is not None else len(self.prep_a[i][0])
-            tb = 0 if self.tri_b[j] is not None else len(self.prep_b[j][0])
+            counts = budget.counts
+            ia = tri_a[i]
+            jb = tri_b[j]
+            ta = 0 if ia is not None else len(self.prep_a[i][0])
+            tb = 0 if jb is not None else len(self.prep_b[j][0])
             upper = 1 + ta + tb
-            ok, res = credit.try_run(upper, _test_tris)
-            return bool(ok and res)
+            if upper > credit.balance:
+                counts['witness_projection_credit_credit_deferrals'] += 1
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('defer', 'tri_proj', credit, counts, reason='credit', upper=upper)
+                return False
+            w0 = counts['work_units']
+            if upper > MAX_WORK_UNITS - w0:
+                counts['witness_projection_credit_budget_deferrals'] += 1
+                counts['witness_projection_budget_deferrals'] = counts.get('witness_projection_budget_deferrals', 0) + 1
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('defer', 'tri_proj', credit, counts, reason='budget', upper=upper)
+                return False
+            credit.attempts += 1
+            counts['witness_projection_credit_attempts'] = credit.attempts
+            counts['witness_projection_credit_upper_units'] += upper
+            counts['witness_projection_credit_last_upper'] = upper
+            credit.pending_upper = upper
+            credit.pending_work_start = w0
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('admit', 'tri_proj', credit, counts, upper=upper)
+            res = False
+            try:
+                budget.tick('witness_projection_tests', 1)
+                if ia is None:
+                    ia = self._tri_interval(i, tri_a, self.prep_a, budget)
+                if ia is not None:
+                    if jb is None:
+                        jb = self._tri_interval(j, tri_b, self.prep_b, budget)
+                    if jb is not None:
+                        gap = ia[0] - jb[1] if ia[0] > jb[1] else (jb[0] - ia[1] if jb[0] > ia[1] else 0)
+                        res = gap > cutoff
+            finally:
+                actual = counts['work_units'] - credit.pending_work_start
+                credit.balance -= actual
+                credit.spent += actual
+                credit.pending_upper = credit.pending_work_start = None
+                counts['witness_projection_credit_spent_units'] = credit.spent
+                counts['witness_projection_credit_last_actual'] = actual
+                counts['witness_projection_credit_balance'] = credit.balance
+                if actual < 0 or actual > upper or credit.balance < 0:
+                    raise ArithmeticError('witness_projection_credit_invariant')
+                if _CREDIT_ATTEMPT_OBSERVER is not None:
+                    _emit_credit_event('settle', 'tri_proj', credit, counts, upper=upper, actual=actual)
+            return res
+
         if MAX_WORK_UNITS - budget.counts['work_units'] < 1:
             budget.counts['witness_projection_budget_deferrals'] = budget.counts.get('witness_projection_budget_deferrals', 0) + 1
             return False
-        return _test_tris()
+        budget.tick('witness_projection_tests', 1)
+        ia = tri_a[i]
+        if ia is None:
+            ia = self._tri_interval(i, tri_a, self.prep_a, budget)
+            if ia is None:
+                return False
+        jb = tri_b[j]
+        if jb is None:
+            jb = self._tri_interval(j, tri_b, self.prep_b, budget)
+            if jb is None:
+                return False
+        gap = ia[0] - jb[1] if ia[0] > jb[1] else (jb[0] - ia[1] if jb[0] > ia[1] else 0)
+        return gap > cutoff
 
 
 WITNESS_PROJECTION_AFTER_COMPLETED = 64
@@ -1549,9 +2033,13 @@ class _ProjectionCredit:
         counts = self.budget.counts
         if upper > self.balance:
             counts['witness_projection_credit_credit_deferrals'] += 1
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('defer', 'record', self, counts, reason='credit', upper=upper)
         else:
             counts['witness_projection_credit_budget_deferrals'] += 1
             counts['witness_projection_budget_deferrals'] = counts.get('witness_projection_budget_deferrals', 0) + 1
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('defer', 'record', self, counts, reason='budget', upper=upper)
 
     def earn_narrow(self, saved):
         self.balance += saved
@@ -1572,10 +2060,14 @@ class _ProjectionCredit:
         counts = budget.counts
         if upper > self.balance:
             counts['witness_projection_credit_credit_deferrals'] += 1
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('defer', 'try_run', self, counts, reason='credit', upper=upper)
             return False, None
         if upper > MAX_WORK_UNITS - counts['work_units']:
             counts['witness_projection_credit_budget_deferrals'] += 1
             counts['witness_projection_budget_deferrals'] = counts.get('witness_projection_budget_deferrals', 0) + 1
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('defer', 'try_run', self, counts, reason='budget', upper=upper)
             return False, None
         self.attempts += 1
         counts['witness_projection_credit_attempts'] = self.attempts
@@ -1583,6 +2075,8 @@ class _ProjectionCredit:
         counts['witness_projection_credit_last_upper'] = upper
         self.pending_upper = upper
         self.pending_work_start = counts['work_units']
+        if _CREDIT_ATTEMPT_OBSERVER is not None:
+            _emit_credit_event('admit', 'try_run', self, counts, upper=upper)
         try:
             out = fn()
         finally:
@@ -1595,6 +2089,8 @@ class _ProjectionCredit:
             counts['witness_projection_credit_balance'] = self.balance
             if actual < 0 or actual > upper or self.balance < 0:
                 raise ArithmeticError('witness_projection_credit_invariant')
+            if _CREDIT_ATTEMPT_OBSERVER is not None:
+                _emit_credit_event('settle', 'try_run', self, counts, upper=upper, actual=actual)
         return True, out
 
     def attempt(self, projection, best, i, j, a, b):
@@ -1625,8 +2121,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
         'mandatory_031_dequeue_aabb' if proj_enabled
         else ('paid_dequeue_reference' if mode == 'off_paid_dequeue_ref' else 'none')
     )
-    limit = _FAST_COORD_LIMIT
-    fast_ints = all(-limit < r < limit for s in (0, 1) for b in (roots[s][0], roots[s][1]) for r in b)
+    fast_ints = _roots_fit_fast(roots)
     na, nb = len(prepared[0]), len(prepared[1])
     bary_a = [None] * na if fast_ints else None
     bary_b = [None] * nb if fast_ints else None
@@ -1695,7 +2190,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
                     strict = pair < best_pair
                     if not singleton:
                         budget.tick('aabb_bound_tests')
-                        if _aabb_exceeds_best(a[4], b[4], best, strict=strict):
+                        if _aabb_exceeds_best(a[4], b[4], best, strict=strict, fast_ints=fast_ints):
                             budget.counts['aabb_pruned_pairs'] += 1
                             continue
                     pruned, planes = _triangle_plane_bounds(
@@ -1811,8 +2306,11 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
                 # Global break is mathematically valid only when shift == 0 and key is exact unshifted AABB sq dist.
                 if key > best_floor:
                     pruned = left[6] * right[6]
-                    for item in pending:
-                        pruned += item[3][6] * item[4][6]
+                    n_pend = len(pending)
+                    for start in range(0, n_pend, 256):
+                        budget.checkpoint('surface_proximity_pending_drain')
+                        for item in pending[start:start + 256]:
+                            pruned += item[3][6] * item[4][6]
                     budget.counts['subtree_pruned_pairs'] += pruned
                     break
                 strict = (left[10], right[10]) < best_pair
@@ -1861,11 +2359,11 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None, *, projection_mode
 
 
 def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, witness_pair=None,
-             projection_mode=None):
+             projection_mode=None, scan_tree_cache=None):
     if len(prepared[0])*len(prepared[1]) <= LINEAR_PAIR_LIMIT:
         return _nearest_linear(prepared, budget, witness_pair)
     if prepared_trees is None:
-        roots = _distance_roots(prepared,budget,holder=prepared_holder)
+        roots = _distance_roots(prepared,budget,holder=prepared_holder,scan_tree_cache=scan_tree_cache)
     else:
         roots = prepared_trees['roots']
         budget.counts['shared_trees'] = True
@@ -1994,6 +2492,13 @@ def _compare_distance_keys(left, right, checkpoint):
     return (lhs > rhs) - (lhs < rhs)
 
 
+def _valid_surface_rank_key(key):
+    return (type(key) in (list, tuple) and len(key) == 3
+            and all(type(value) is int for value in key)
+            and key[0] >= 0 and key[1] > 0
+            and key[0].bit_length() <= MAX_BITS and key[1].bit_length() <= MAX_BITS)
+
+
 def _rank_surface_results(results_by_id, checkpoint):
     """Rank provided kernel results only; no scene coverage or host assertion."""
     known, unresolved = {}, {}
@@ -2003,10 +2508,7 @@ def _rank_surface_results(results_by_id, checkpoint):
             unresolved[identity] = result.get('reason') or 'surface_measurement_unavailable'
             continue
         key = result.get('_exact_distance_sq')
-        if (type(key) not in (list, tuple) or len(key) != 3
-                or any(type(value) is not int for value in key)
-                or key[0] < 0 or key[1] <= 0
-                or key[0].bit_length() > MAX_BITS or key[1].bit_length() > MAX_BITS):
+        if not _valid_surface_rank_key(key):
             unresolved[identity] = 'surface_exact_rank_key_unavailable'
             continue
         known[identity] = key
@@ -2100,6 +2602,9 @@ class _CacheBuildBudget:
     def consume(self, amount, stage):
         self.units += amount
         self.budget.consume(amount, stage)
+
+    def checkpoint(self, stage):
+        self.budget.checkpoint(stage)
 
 
 def _mesh_cache_is_immutable(verts, faces, budget=None):
@@ -2408,7 +2913,7 @@ def _pair_from_mesh_cache(left, right, budget, mesh_cache, witness_pair=None, ne
     # Stage 3: Lazy local BVH construction ONLY for non-linear pairs.
     roots = None
     if need_trees and nl * nr > LINEAR_PAIR_LIMIT:
-        from .surface_geometry import _bvh
+        from .surface_geometry import _bvh_from_flat_bounds
         out_roots = []
         for ent, n_faces, dS, sx, sy, sz in (
             (el, nl, dL, 0, 0, 0),
@@ -2418,10 +2923,16 @@ def _pair_from_mesh_cache(left, right, budget, mesh_cache, witness_pair=None, ne
             budget.tick('tree_builds', 1)
             tree_entry = ent.get('tree')
             if tree_entry is None:
-                local_bounds = [((t[4][0][0], t[4][1][0], t[4][2][0]),
-                                 (t[4][0][1], t[4][1][1], t[4][2][1])) for t in ent['local_tris']]
+                local_tris = ent['local_tris']
+                local_flat = [None] * len(local_tris)
+                for row_idx, t in enumerate(local_tris):
+                    b = t[4]
+                    ax, bx = b[0]
+                    ay, by = b[1]
+                    az, bz = b[2]
+                    local_flat[row_idx] = (ax, ay, az, bx, by, bz, ax + bx, ay + by, az + bz)
                 b_proxy = _CacheBuildBudget(budget)
-                local_root = _bvh(local_bounds, b_proxy, leaf_size=2)
+                local_root = _bvh_from_flat_bounds(local_flat, b_proxy, leaf_size=2)
                 tree_entry = {'local_root': local_root, 'bvh_units': b_proxy.units}
                 ent['tree'] = tree_entry
                 budget.counts['mesh_cache_tree_builds'] = budget.counts.get('mesh_cache_tree_builds', 0) + 1
@@ -2439,6 +2950,17 @@ def _pair_from_mesh_cache(left, right, budget, mesh_cache, witness_pair=None, ne
                 or getattr(side_m, 'faces', None) is not side_ent['faces_ref']):
             mesh_cache.pop(id(side_m), None)
     return records, topology, fl['origin_frac'], factor, prepared, roots
+
+
+def _bounded_032_features(roots):
+    # Both trees use one integer frame. For |coordinate| < 2**500,
+    # differences are < 2**501, face/edge normals < 2**1003, and the
+    # squared plane height < 2**3012. Feature predicates and unreduced
+    # distance ratios fit MAX_BITS. Contact and publication remain checked.
+    if not _roots_fit_fast(roots):
+        return None
+    return (partial(_point_faces, fast_ints=True), partial(_point_edges, fast_ints=True),
+            partial(_edge_edges, fast_ints=True))
 
 
 def _use_032_surface(left, right):
@@ -2469,7 +2991,8 @@ def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, reta
             left, right, checkpoint, diagnostics=diagnostics,
             retain_exact_rank=retain_exact_rank, retain_witness_triangles=retain_witness_triangles,
             _prepared_pair=_prepared_pair, _boundary_contact=_boundary_contact,
-            _prepared_trees=_prepared_trees, _prepared_holder=_prepared_holder)
+            _prepared_trees=_prepared_trees, _prepared_holder=_prepared_holder,
+            _select_features=_bounded_032_features)
         measured['work']['solver_path'] = '032'
         return measured
     checkpoint('surface_proximity_admission')
@@ -2522,10 +3045,12 @@ def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, reta
                         and len(_prepared_trees.get('triangles', ())) == 2
                         and all(a is b for a,b in zip(_prepared_trees['triangles'],prepared))):
                     trees = _prepared_trees
+                scan_tree_cache = (_mesh_cache.get(_ScanTreeCache) if type(_mesh_cache) is dict
+                                   and _prepared_holder is None else None)
                 numerator, denominator, descriptor = _nearest(prepared, budget, prepared_trees=trees,
                                                              prepared_holder=_prepared_holder,
                                                              witness_pair=witness_pair,
-                                                             projection_mode=mode)
+                                                             projection_mode=mode, scan_tree_cache=scan_tree_cache)
         else:
             budget.counts['zero_witness_reused'] = True
             numerator, denominator, descriptor = 0, 1, ('contact', contact)
@@ -2629,7 +3154,8 @@ def measure_spatial_relation(left, right, checkpoint, *, diagnostics=None, retai
     if _use_032_surface(left, right):
         from ._surface_proximity_032 import measure_spatial_relation as original
         measured = original(left, right, checkpoint, diagnostics=diagnostics,
-                            retain_exact_rank=retain_exact_rank, prepared_holder=prepared_holder)
+                            retain_exact_rank=retain_exact_rank, prepared_holder=prepared_holder,
+                            _select_features=_bounded_032_features)
         measured['surface']['work']['solver_path'] = '032'
         return measured
     metrics = diagnostics if diagnostics is not None else {}

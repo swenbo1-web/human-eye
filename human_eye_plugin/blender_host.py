@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import marshal
 import os
 import struct
 import threading
@@ -976,10 +977,19 @@ class BlenderSceneHost:
         return result
 
     def capture_delta(self, capture, known=None):
+        return self._capture_delta(capture, known, copy.deepcopy)
+
+    def _nearest_delta_json(self, capture, known, request_id):
+        # The view is consumed synchronously on the Blender thread. Only text escapes.
+        packet = self._capture_delta(capture, known, lambda value: value)
+        return json.dumps(dict(protocol_version='1.0', id=request_id, result=packet),
+                          ensure_ascii=True, allow_nan=False, separators=(',', ':'))
+
+    def _capture_delta(self, capture, known, copy_value):
         scene=capture.get('capture',capture);token=scene.get('capture_state')
         if token is None or self._residency is None or token!=self._residency.token(token.get('selection_key','')):
-            return copy.deepcopy(capture)
-        return self._residency_module.encode_capture(capture,known,self._residency.wire)
+            return copy_value(capture)
+        return self._residency_module._encode_capture(capture,known,self._residency.wire,copy_value)
 
     def _objects(self, graph, *, _surface_scan=False):
         objects = list(self.scene.objects)
@@ -1909,7 +1919,9 @@ class BlenderSceneHost:
             cached=self._residency.nearest.get(nearest_key) if resident else None
             if cached is not None:
                 checkpoint()
-                result=copy.deepcopy(cached[0]);checkpoint()
+                # This snapshot was created by this host in this process.
+                result = marshal.loads(cached[0])
+                checkpoint()
                 display_bytes = self._refresh_cached_display(result['capture'], objects)
                 if cached[1] + display_bytes > max_response_bytes:
                     raise BlenderHostError('acquisition_document_budget_exceeded')
@@ -2010,7 +2022,10 @@ class BlenderSceneHost:
                 if (self._guard_description(obj) != old[0] or _matrix(evaluated.matrix_world) != old[1]
                         or len(evaluated.data.vertices) != old[2] or len(evaluated.data.polygons) != old[3]):
                     raise BlenderHostError('acquisition_source_changed')
-            scene=self._capture_state(scene,nearest_key)
+            # Geometry in the resident scene is shared. Attach the token to a
+            # new outer dict and detach all mutable data at the packet boundary.
+            scene = (dict(scene, capture_state=self._residency.token(nearest_key)) if resident
+                     else self._capture_state(scene, nearest_key))
             packet = {'protocol': 'single-read-surface-candidates-v1', 'capture': scene,
                 'focal_id': focal_id, 'coverage': coverage,
                 'scope': 'independent_static_triangle_meshes_current_evaluated_surfaces',
@@ -2035,8 +2050,14 @@ class BlenderSceneHost:
                 raise BlenderHostError('acquisition_document_budget_exceeded')
             checkpoint()
             if resident:
+                # Preserve Python container types and shared references. Cache
+                # only bytes produced locally from this host-owned packet.
+                snapshot = marshal.dumps(packet)
+                result = marshal.loads(snapshot)
+                checkpoint()
                 if len(self._residency.nearest)>=8:self._residency.nearest.clear()
-                self._residency.nearest[nearest_key]=(copy.deepcopy(packet),packet_bytes)
+                self._residency.nearest[nearest_key] = (snapshot, packet_bytes)
+                return result
             return packet
 
     def capture_surface_scan(self, threshold_m, deadline_ns, max_response_bytes):

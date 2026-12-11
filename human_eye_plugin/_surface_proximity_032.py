@@ -6,7 +6,7 @@ checked arithmetic. This module has no solid qualification or action callers.
 from collections import Counter
 from decimal import Decimal, localcontext
 from fractions import Fraction
-from functools import cmp_to_key
+from functools import cmp_to_key, partial
 import heapq
 import math
 from numbers import Integral
@@ -129,7 +129,23 @@ def _plane_distances(points, origin, normal, budget):
     return tuple(_dot(normal, _sub(point, origin)) for point in points)
 
 
-def _intersection(a, b, normal_a, normal_b, budget, *, plane_distances=None):
+def _crossing_axis_interval(triangle, distances, axis):
+    """Ordered rational endpoints for a strict crossing with three nonzero signs."""
+    if (distances[0] > 0) == (distances[1] > 0):
+        single, first, second = 2, 0, 1
+    elif (distances[0] > 0) == (distances[2] > 0):
+        single, first, second = 1, 0, 2
+    else:
+        single, first, second = 0, 1, 2
+    origin = triangle[single][axis]
+    weight = abs(distances[single])
+    w1, w2 = abs(distances[first]), abs(distances[second])
+    a = (w1 * origin + weight * triangle[first][axis], w1 + weight)
+    b = (w2 * origin + weight * triangle[second][axis], w2 + weight)
+    return (a, b) if a[0] * b[1] <= b[0] * a[1] else (b, a)
+
+
+def _intersection(a, b, normal_a, normal_b, budget, *, plane_distances=None, bounded_slices=False):
     # Same bidirectional slices and common-line interval as the existing kernel.
     da, db = (None, None) if plane_distances is None else plane_distances
     if da is None:
@@ -142,10 +158,17 @@ def _intersection(a, b, normal_a, normal_b, budget, *, plane_distances=None):
     axis = _cross(normal_a, normal_b)
     if not any(axis):
         return _clip_coplanar(a, b, normal_a, budget) if all(value == 0 for value in da) else []
+    k = max(range(3), key=lambda index: abs(axis[index]))
+    if bounded_slices and 0 not in da and 0 not in db:
+        # The root coordinate bound keeps both positive-denominator cross
+        # products below 2**3514. Equality must retain the canonical 3-D witness.
+        alo, ahi = _crossing_axis_interval(a, db, k)
+        blo, bhi = _crossing_axis_interval(b, da, k)
+        if ahi[0] * blo[1] < blo[0] * ahi[1] or bhi[0] * alo[1] < alo[0] * bhi[1]:
+            return []
     pa, pb = _plane_slice(a, db), _plane_slice(b, da)
     if not pa or not pb:
         return []
-    k = max(range(3), key=lambda index: abs(axis[index]))
     pa.sort(key=lambda point: point[k])
     pb.sort(key=lambda point: point[k])
     left = max(pa[0], pb[0], key=lambda point: point[k])
@@ -387,12 +410,12 @@ def _triangle_plane_bounds(left, right, best, budget):
     return _plane_exceeds_best(db, right[2], best), (da, db)
 
 
-def _nearest_pair(left, right, best, budget, plane_distances=None):
+def _nearest_pair(left, right, best, budget, plane_distances=None, *, feature_tests=None, bounded_slices=False):
     budget.narrow_pair()
     budget.tick('intersection_tests')
     if left[2] and right[2]:
         contact = _intersection(left[0], right[0], left[1], right[1], budget,
-                                plane_distances=plane_distances)
+                                plane_distances=plane_distances, bounded_slices=bounded_slices)
         if contact:
             return 0, 1, ('contact', contact[0])
     elif left[2] or right[2]:
@@ -405,19 +428,20 @@ def _nearest_pair(left, right, best, budget, plane_distances=None):
         distance = _closer(_dot(delta, delta), 1, best)
         if distance:
             best = (*distance, ('points', left[0][0], right[0][0]))
+    point_face, point_edge, edge_edge = feature_tests or (_point_faces, _point_edges, _edge_edges)
     for point in left[0]:
         if right[2]:
-            best = _point_faces(point, right, False, best, budget)
+            best = point_face(point, right, False, best, budget)
         for edge in right[3]:
-            best = _point_edges(point, edge, False, best, budget)
+            best = point_edge(point, edge, False, best, budget)
     for point in right[0]:
         if left[2]:
-            best = _point_faces(point, left, True, best, budget)
+            best = point_face(point, left, True, best, budget)
         for edge in left[3]:
-            best = _point_edges(point, edge, True, best, budget)
+            best = point_edge(point, edge, True, best, budget)
     for edge_a in left[3]:
         for edge_b in right[3]:
-            best = _edge_edges(edge_a, edge_b, best, budget)
+            best = edge_edge(edge_a, edge_b, best, budget)
     return best
 
 
@@ -766,7 +790,18 @@ class _ProjectionCredit:
         return projection, pruned
 
 
-def _nearest_tree(prepared, roots, budget, witness_pair=None):
+def _nearest_tree(prepared, roots, budget, witness_pair=None, *, feature_tests=None):
+    box_bound = _aabb_exceeds_best
+    plane_bound = _triangle_plane_bounds
+    bounded_slices = False
+    if feature_tests is not None:
+        from . import surface_proximity as kernels
+        # The root bounds cover all referenced coordinates in this common
+        # integer frame. Keep a checked path even for custom leaf callables.
+        if kernels._roots_fit_fast(roots):
+            bounded_slices = True
+            box_bound = partial(kernels._aabb_exceeds_best, fast_ints=True)
+            plane_bound = partial(kernels._triangle_plane_bounds, fast_ints=True)
     largest_span = max(max(a, b)-min(c, d) for a,b,c,d in
         zip(roots[0][1], roots[1][1], roots[0][0], roots[1][0]))
     # One common priority scale protects extreme inputs. Safe pruning below
@@ -810,10 +845,10 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None):
                     planes = None
                     if best is not None:
                         budget.tick('aabb_bound_tests')
-                        if _aabb_exceeds_best(a[4], b[4], best):
+                        if box_bound(a[4], b[4], best):
                             budget.counts['aabb_pruned_pairs'] += 1
                             continue
-                        pruned,planes = _triangle_plane_bounds(a,b,best,budget)
+                        pruned,planes = plane_bound(a,b,best,budget)
                         if pruned:
                             budget.counts['plane_pruned_pairs'] += 1
                             continue
@@ -824,7 +859,7 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None):
                             continue
                     pair = (i,j)
                     candidate = _nearest_pair(a,b,None if best_pair is None or pair < best_pair else best,
-                                              budget,planes)
+                                              budget,planes,feature_tests=feature_tests,bounded_slices=bounded_slices)
                     completed_exact += 1
                     budget.counts['witness_projection_completed_exact'] = completed_exact
                     if best is None:
@@ -850,7 +885,8 @@ def _nearest_tree(prepared, roots, budget, witness_pair=None):
     return best
 
 
-def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, witness_pair=None):
+def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, witness_pair=None,
+             select_features=None):
     if len(prepared[0])*len(prepared[1]) <= LINEAR_PAIR_LIMIT:
         return _nearest_linear(prepared, budget, witness_pair)
     if prepared_trees is None:
@@ -860,7 +896,8 @@ def _nearest(prepared, budget, *, prepared_trees=None, prepared_holder=None, wit
         budget.counts['shared_trees'] = True
         if prepared_holder is not None:
             prepared_holder['trees'] = prepared_trees
-    return _nearest_tree(prepared, roots, budget, witness_pair)
+    features = select_features(roots) if select_features is not None else None
+    return _nearest_tree(prepared, roots, budget, witness_pair, feature_tests=features)
 
 
 def _witness(descriptor):
@@ -1081,7 +1118,7 @@ def _boundary_witness(contact, pair, budget):
 def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, retain_exact_rank=False,
                               retain_witness_triangles=False, _prepared_pair=None, _boundary_contact=None,
                               _prepared_trees=None,
-                              _prepared_holder=None):
+                              _prepared_holder=None, _select_features=None):
     """Measure only the requested triangle surfaces, retaining known quantities."""
     checkpoint('surface_proximity_admission')
     budget = _Work(checkpoint, diagnostics)
@@ -1119,7 +1156,7 @@ def measure_surface_proximity(left, right, checkpoint, *, diagnostics=None, reta
                 trees = _prepared_trees
             numerator, denominator, descriptor = _nearest(prepared, budget, prepared_trees=trees,
                                                          prepared_holder=_prepared_holder,
-                                                         witness_pair=witness_pair)
+                                                         witness_pair=witness_pair, select_features=_select_features)
         else:
             budget.counts['zero_witness_reused'] = True
             numerator, denominator, descriptor = 0, 1, ('contact', contact)
@@ -1218,7 +1255,7 @@ def _referenced_support_evidence(surface, holder, budget):
 
 
 def measure_spatial_relation(left, right, checkpoint, *, diagnostics=None, retain_exact_rank=False,
-                             prepared_holder=None):
+                             prepared_holder=None, _select_features=None):
     """Prove sufficient support separation, or run the original classifier once."""
     metrics = diagnostics if diagnostics is not None else {}
     metrics.update(surface_pair_count=1, closed_solid_pair_count=0,
@@ -1227,7 +1264,7 @@ def measure_spatial_relation(left, right, checkpoint, *, diagnostics=None, retai
     metrics['surface_work'] = surface_work
     holder = prepared_holder if prepared_holder is not None else {}
     surface = measure_surface_proximity(left, right, checkpoint, diagnostics=surface_work,
-        retain_exact_rank=retain_exact_rank, _prepared_holder=holder)
+        retain_exact_rank=retain_exact_rank, _prepared_holder=holder, _select_features=_select_features)
     budget = holder['work']
     before_support = budget.counts['work_units']
     spatial = dict(measurement_valid=False, relation=None, method=SPATIAL_METHOD,

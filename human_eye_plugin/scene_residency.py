@@ -111,27 +111,31 @@ class SceneResidency:
 
 
 def encode_capture(capture,known,bindings):
-    """Only missing resource revisions cross the wire; metadata is always fresh."""
+    """Return an independent delta with current metadata and missing resources."""
+    return _encode_capture(capture, known, bindings, deepcopy)
+
+
+def _encode_capture(capture, known, bindings, copy_value):
     scene=capture.get('capture',capture);state=scene.get('capture_state')
-    if type(state) is not dict:return deepcopy(capture)
+    if type(state) is not dict:return copy_value(capture)
     compatible=(type(known) is dict and known.get('instance_id')==state['instance_id']
                 and known.get('epoch')==state['epoch'] and type(known.get('resources')) is dict)
     have=known['resources'] if compatible else {}
     resources=[];meshes=[];sent=set()
     for mesh in scene['meshes']:
         binding=bindings.get(mesh['object_id'])
-        if binding is None:return deepcopy(capture)
+        if binding is None:return copy_value(capture)
         resource,matrix,scale=binding
         rid=resource['resource_id'];revision=resource['revision']
-        metadata={k:deepcopy(v) for k,v in mesh.items() if k not in ('vertices','faces','edges')}
-        metadata['_scene_resource']=dict(id=rid,revision=revision,matrix=deepcopy(matrix),scale=scale)
+        metadata={k:copy_value(v) for k,v in mesh.items() if k not in ('vertices','faces','edges')}
+        metadata['_scene_resource']=dict(id=rid,revision=revision,matrix=copy_value(matrix),scale=scale)
         meshes.append(metadata)
         if have.get(rid)!=revision and rid not in sent:
-            resources.append(dict(id=rid,revision=revision,vertices_local=deepcopy(resource['vertices_local']),
-                                  faces=deepcopy(resource['faces']),edges=deepcopy(resource['edges'])))
+            resources.append(dict(id=rid,revision=revision,vertices_local=copy_value(resource['vertices_local']),
+                                  faces=copy_value(resource['faces']),edges=copy_value(resource['edges'])))
             sent.add(rid)
-    plain={k:deepcopy(v) for k,v in scene.items() if k!='meshes'};plain['meshes']=meshes
-    payload={k:deepcopy(v) for k,v in capture.items() if k!='capture'} if 'capture' in capture else None
+    plain={k:copy_value(v) for k,v in scene.items() if k!='meshes'};plain['meshes']=meshes
+    payload={k:copy_value(v) for k,v in capture.items() if k!='capture'} if 'capture' in capture else None
     if payload is not None:payload['capture']=plain
     else:payload=plain
     return dict(schema=PROTOCOL,capture=payload,resources=resources,
@@ -164,18 +168,24 @@ class SceneDeltaDecoder:
                     resources={key:value['revision'] for key,value in self._resources.items()})
 
     def apply(self,packet):
+        return self._decode(packet, owned_payload=False)
+
+    def _decode(self, packet, *, owned_payload):
         self._surface_scan_binding=None
-        try:return self._apply(packet)
+        try:return self._apply(packet, owned_payload=owned_payload)
         except (KeyError,TypeError,IndexError,OverflowError) as exc:
             raise ValueError('malformed_scene_delta_packet') from exc
 
-    def _apply(self,packet):
+    def _apply(self,packet, *, owned_payload=False):
         if type(packet) is not dict:raise ValueError('scene_delta_packet_object')
         if packet.get('schema')!=PROTOCOL:
             self._state=None;self._resources={};self._world={}
             self._resource_admissions={}
             return deepcopy(packet)
-        payload=deepcopy(packet['capture']);scene=payload.get('capture',payload);state=scene.get('capture_state')
+        # A fresh, privately parsed nearest response can transfer its metadata.
+        # Resource admissions and the committed decoder state still own their copies.
+        payload = packet['capture'] if owned_payload else deepcopy(packet['capture'])
+        scene=payload.get('capture',payload);state=scene.get('capture_state')
         scan = payload.get('protocol') == 'single-read-surface-scan-v1'
         if (type(state) is not dict or type(state.get('instance_id')) is not str
                 or any(type(state.get(k)) is not int or state[k]<0 for k in ('epoch','revision'))
