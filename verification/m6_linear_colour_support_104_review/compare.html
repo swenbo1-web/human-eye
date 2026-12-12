@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src file:">
+<title>M6 · 104 眼下底色修复对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f1;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#213330;--dark:#144e46;--mute:#536560}
+main{max-width:1328px;margin:auto;padding:26px clamp(14px,4vw,56px)}
+header,nav,figcaption,.switch{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+small{color:var(--dark);letter-spacing:.17em;font-weight:700;font-size:12px}
+h1{margin:3px 0;font-size:clamp(25px,3vw,34px);line-height:1.3}
+p{margin:4px 0;color:var(--mute)}
+a{color:var(--dark);text-underline-offset:.22em}
+#file{padding:8px 14px;border:1px solid #8aa59a;border-radius:8px;font-size:15px;text-decoration:none}
+#file:hover{background:#e7eeea}
+nav{margin:18px 0 14px}
+.switch{background:#e6eae4;gap:3px;padding:3px;border-radius:10px}
+button{background:transparent;color:inherit;border:0;font:inherit;font-size:15px;border-radius:7px;cursor:pointer;padding:6px 16px}
+button:hover{background:#d7e2da}
+button[aria-pressed=true]{color:white;background:var(--dark)}
+:focus-visible{outline:3px solid #cc7b00;outline-offset:3px}
+section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+figure{margin:0}
+figcaption{margin-bottom:6px}
+figcaption a,footer,#hint{font-size:14px}
+.window{aspect-ratio:1.62;overflow:hidden;position:relative;background:#dce0d9;border-radius:10px;cursor:grab;touch-action:none}
+.window:active{cursor:grabbing}
+.window img{position:absolute;display:block;max-width:none;pointer-events:none;user-select:none}
+.full .window{aspect-ratio:1;cursor:zoom-in;touch-action:pan-y}
+#hint{display:flex;align-items:center;justify-content:space-between;margin:7px 0 10px}
+#center{color:var(--dark);font-size:14px;padding:4px 6px;white-space:nowrap;text-decoration:underline;text-underline-offset:.22em}
+dl{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid #cbd3cb;padding:14px 0;gap:12px;margin:0 0 14px}
+dt{font-size:14px;color:var(--mute)}
+dd{font-variant-numeric:tabular-nums;font-size:22px;color:var(--dark);margin:2px 0 0;font-weight:600}
+footer{padding-bottom:12px}
+#credit{margin-top:10px}
+@media(max-width:760px){
+ main{padding-top:16px}
+ nav{justify-content:flex-start;gap:8px;margin:12px 0}
+ button{padding:6px 12px;font-size:14px}
+ #file{font-size:14px;padding:4px 8px}
+ section{grid-template-columns:minmax(0,1fr);gap:10px}
+ .window{aspect-ratio:2.1}
+ figcaption{font-size:15px;margin-bottom:4px}
+ dl{grid-template-columns:repeat(2,1fr);padding:10px 0}
+ dt{font-size:13px}dd{font-size:19px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small>M6　/　104　　同机位对照</small>
+<h1>眼下底色修复</h1>
+<p>在两份扫描的右侧眼下加入测试色斑，使用同部位的原底色和线性插值修复。</p></div>
+<a id="file">打开可编辑的 Blender 稿 ↗</a>
+</header>
+<nav aria-label="对照设置">
+<div class="switch" role="group" aria-label="扫描样本"><button data-case="artec">Artec</button><button data-case="lee">Lee</button></div>
+<div class="switch" role="group" aria-label="机位"><button data-view="front">正面</button><button data-view="oblique">斜侧</button></div>
+<div class="switch" role="group" aria-label="同步缩放"><button data-zoom="0">全图</button><button data-zoom="1">1×</button><button data-zoom="3">3×</button><button data-zoom="6">6×</button></div>
+</nav>
+<section aria-label="同镜头、同照明的两张照片">
+<figure><figcaption><strong>修复前 · 题面原件</strong><a target="_blank" rel="noopener">原图 ↗</a></figcaption><div class="window"><img alt="本次输入的原图"></div></figure>
+<figure><figcaption><strong>修复后 · 已验证</strong><a target="_blank" rel="noopener">修复图 ↗</a></figcaption><div class="window"><img alt="用户交付稿的同机位修复图"></div></figure>
+</section>
+<p id="hint"><span>拖动任一张图可同步平移。全图下点击可放大。</span><button id="center">回到眼下</button></p>
+<dl aria-live="polite">
+<div><dt>已恢复的纹素</dt><dd id="texels"></dd></div>
+<div><dt>更接近参照的像素</dt><dd id="better"></dd></div>
+<div><dt>变差的像素</dt><dd>0</dd></div>
+<div><dt>与参照仍有差异的像素</dt><dd id="remaining"></dd></div>
+</dl>
+<footer>
+<p id="scope"></p>
+<p id="light"></p>
+<p>放大只改变显示倍率。页面直接读取本机原文件，如需继续编辑，请另存副本。</p>
+<p id="credit">
+<span id="artec">原扫描 <a href="https://www.artec3d.com/3d-models/face">Face · Artec Group inc. / Artec 3D</a>，已对齐并重接 UV。</span>
+<span id="lee">原扫描 <a href="https://github.com/mrdoob/three.js/tree/r169/examples/models/gltf/LeePerrySmith">Infinite, 3D Head Scan · Lee Perry-Smith / Infinite-Realities</a>，沿用原网格及登记底色。</span>
+<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
+</p>
+</footer>
+</main>
+<script>
+const data={
+  "artec": {
+    "file": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5110a957/delivery/lift-colour-f237630ca2b2b0f12efdec34.blend",
+    "texels": 197,
+    "untouched": 0,
+    "outside": 23,
+    "peak": 8,
+    "front": {
+      "point": [
+        1000,
+        568
+      ],
+      "improved": 256,
+      "residual": 0,
+      "original": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5110a957/delivery/open_local_refine_colour_images/2eef21ae3a3906f7b2d71f96830137837510f4f7d51a80aa65333f12f72d5695/front.png",
+      "repaired": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5110a957/delivery/open_local_refine_colour_images/04485717d314e4e072804ce3134971b54dfa7f8b38f9eba9bbcc6857425c075a/front-preview.png"
+    },
+    "oblique": {
+      "point": [
+        974,
+        568
+      ],
+      "improved": 275,
+      "residual": 0,
+      "original": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5110a957/delivery/open_local_refine_colour_images/2eef21ae3a3906f7b2d71f96830137837510f4f7d51a80aa65333f12f72d5695/oblique.png",
+      "repaired": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5110a957/delivery/open_local_refine_colour_images/04485717d314e4e072804ce3134971b54dfa7f8b38f9eba9bbcc6857425c075a/target-angle-preview.png"
+    }
+  },
+  "lee": {
+    "file": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5f24c257/delivery/lift-colour-65178a25f3601adee7f50c83.blend",
+    "texels": 197,
+    "untouched": 0,
+    "outside": 421,
+    "peak": 13,
+    "front": {
+      "point": [
+        1011,
+        600
+      ],
+      "improved": 3472,
+      "residual": 0,
+      "original": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5f24c257/delivery/open_local_refine_colour_images/dad22232398d07ed38b5a7364479e8a3340f0cb83f01193d950711dea267b889/front.png",
+      "repaired": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5f24c257/delivery/open_local_refine_colour_images/6c4f4a82dd99a38d4def2d2e3748244cc8ed114da64fcbdc462acb76b094fa01/front-preview.png"
+    },
+    "oblique": {
+      "point": [
+        959,
+        600
+      ],
+      "improved": 3829,
+      "residual": 0,
+      "original": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5f24c257/delivery/open_local_refine_colour_images/dad22232398d07ed38b5a7364479e8a3340f0cb83f01193d950711dea267b889/oblique.png",
+      "repaired": "file:///D:/HumanEye/runs/M6-PLUGIN-LINEAR-COLOUR-SUPPORT-104/consumer/m001/5f24c257/delivery/open_local_refine_colour_images/6c4f4a82dd99a38d4def2d2e3748244cc8ed114da64fcbdc462acb76b094fa01/target-angle-preview.png"
+    }
+  }
+};
+const $=selector=>document.querySelector(selector);
+const panes=Array.from(document.querySelectorAll(".window"));
+const switches=document.querySelectorAll("nav button");
+let sample="artec", view="front", zoom=0, focus=null;
+function layout(){
+  $("section").classList.toggle("full",!zoom);
+  const [x,y]=focus || data[sample][view].point;
+  for(const pane of panes){
+    const r=pane.getBoundingClientRect(), size=zoom ? 1440*zoom : r.width;
+    const offset=(distance,position)=>zoom ? Math.max(distance-size,Math.min(0,Math.round(distance/2-(position+.5)*zoom))) : 0;
+    Object.assign(pane.firstElementChild.style,{width:size+"px",left:offset(r.width,x)+"px",top:offset(r.height,y)+"px",imageRendering:zoom>1?"pixelated":"auto"});
+  }
+}
+function show(){
+  const entry=data[sample], shot=entry[view], label=sample==="artec"?"Artec":"Lee";
+  $("#center").textContent=zoom?"回到眼下":"放大眼下";
+  $("#file").href=entry.file;
+  $("#file").textContent="打开 "+label+" 可编辑稿 · .blend ↗";
+  panes.forEach((pane,i)=>{
+    const link=pane.closest("figure").querySelector("a"), src=i?shot.repaired:shot.original;
+    if(link.href!==src) link.href=pane.firstElementChild.src=src;
+  });
+  $("#texels").textContent=entry.texels+" / "+(entry.texels+entry.untouched);
+  $("#better").textContent=shot.improved;
+  $("#remaining").textContent=shot.residual;
+  $("#scope").textContent=label+" 两个机位的修复图均与登记参照逐像素吻合。几何、UV 和面角法线保持不变。像素数按当前机位的整张 1440 × 1440 图统计。";
+  $("#light").textContent="原灯光下，正面选框外有 "+entry.outside+" 个像素受光线反弹影响，最大通道差为 "+entry.peak+"/255，均更接近参照。关闭反弹或单看底色时，框外均为 0 个像素变化。";
+  $("#artec").hidden=sample!=="artec";
+  $("#lee").hidden=sample!=="lee";
+  for(const b of switches) b.setAttribute("aria-pressed",String(b.dataset.case===sample||b.dataset.view===view||Number(b.dataset.zoom)===zoom));
+  layout();
+}
+for(const b of switches) b.onclick=()=>{
+  if(b.dataset.case || b.dataset.view){
+    sample=b.dataset.case || sample;
+    view=b.dataset.view || view;
+    focus=null;
+  }else{
+    zoom=Number(b.dataset.zoom);
+    if(!zoom)focus=null;
+  }
+  show();
+};
+$("#center").onclick=()=>{focus=null;if(!zoom)zoom=3;show()};
+for(const pane of panes){
+  let start;
+  pane.onpointerdown=e=>{
+    if(!e.isPrimary || e.button!==0)return;
+    if(zoom){
+      const r=pane.firstElementChild.getBoundingClientRect();
+      start={x:e.clientX-r.left,y:e.clientY-r.top};
+      pane.setPointerCapture(e.pointerId);
+    }
+  };
+  pane.onpointermove=e=>{
+    if(!start || !pane.hasPointerCapture(e.pointerId) || !zoom)return;
+    const r=pane.getBoundingClientRect();
+    focus=[(start.x+r.left+r.width/2-e.clientX)/zoom-.5,(start.y+r.top+r.height/2-e.clientY)/zoom-.5];
+    layout();
+  };
+  pane.onlostpointercapture=()=>{start=null};
+  pane.onclick=e=>{
+    if(zoom)return;
+    const r=pane.getBoundingClientRect();
+    focus=[(e.clientX-r.left)*1440/r.width-.5,(e.clientY-r.top)*1440/r.height-.5];
+    zoom=3;
+    show();
+  };
+}
+window.addEventListener("resize",layout);
+show();
+</script>
+</body>
+</html>
