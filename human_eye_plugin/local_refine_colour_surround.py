@@ -125,7 +125,10 @@ def repeat(spec, token, items, cached):
     measured, rows = cached
     for row in rows:
         guard_deadline(spec)
-        actual = visual.image_pin(Path(row["path"]))
+        try:
+            actual = visual.image_pin(Path(row["path"]))
+        except (OSError, ValueError):
+            return _unknown("colour_surround_cached_photo_unavailable", items, measured["render_process"], 0)
         if any(actual[key] != row[key] for key in ("sha256", "bytes", "width", "height")):
             return _unknown("colour_surround_cached_photo_changed", items, measured["render_process"], 0)
     return {**measured, "cache_hit": True, "renders_completed": 0}, rows

@@ -269,8 +269,11 @@ def assess(spec, store, original, root):
     decisions = store.setdefault("surround_decisions", {})
     prior = decisions.get(scope)
     if not predict and prior:
-        if prior["reason"]:
-            return {**result, "reason": prior["reason"]}
+        # An old client may tighten the photo constraint after an ordinary
+        # forecast without asking to render it again. Apply the known result.
+        stop = prior.get("unknown") or prior["reason"] or (prior["strict_reason"] if strict else None)
+        if stop:
+            return {**result, "reason": stop}
         token["expected_candidate_rgb_sha256"] = prior["candidate"]
     if len(decisions) >= 128 and scope not in decisions:
         return {**result, "reason": "colour_surround_decision_scope_limit"}
@@ -287,10 +290,14 @@ def assess(spec, store, original, root):
             store["surround_cache"] = (scope, (measured, rows))
         _forecast_state(result, measured, items, state, rows)
         if measured["status"] != "measured":
-            if strict and not (prior and prior["measured"]):
-                decisions[scope] = {"reason": measured["reason"], "measured": False}
+            # A failed recheck cannot make a new trial available by omitting
+            # the option. A fresh measurement must still match the last proof.
+            decisions[scope] = {**(prior or {"measured": False}), "unknown": measured["reason"] or "surround_evidence_unavailable"}
+            if cached and scope == cached[0]:
+                store.pop("surround_cache", None)
             return {**result, "reason": measured["reason"]}
-        reason = surround.strict_result(measured, main) if strict else None
+        strict_reason = surround.strict_result(measured, main)
+        reason = strict_reason if strict else None
         if any(view["regions"]["whole"]["previously_equal_now_different"] for view in measured["views"].values()):
             reason = reason or "surround_previously_reference_equal_pixels_worsened"
         candidate = {view: reply["rgb_sha256"]["candidate"] for view, reply in measured["views"].items()}
@@ -298,7 +305,7 @@ def assess(spec, store, original, root):
             reason = "surround_forecast_not_reproducible_for_same_scope"
         elif prior and prior["measured"] and prior["reason"]:
             reason = prior["reason"]
-        decisions[scope] = {"reason": reason, "candidate": candidate, "measured": True}
+        decisions[scope] = {"reason": reason, "strict_reason": strict_reason, "candidate": candidate, "measured": True}
         if reason:
             return {**result, "reason": reason}
         token["expected_candidate_rgb_sha256"] = candidate
