@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "Can a single retry withholding one active channel avoid a real two-view regression while preserving photo and texture protection?",
+    "next_research_question": "Do two resolved views and the first measured colour perturbation predict supported texture changes on an unseen area without confusing lower total error with an acceptable edit?",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,70 +84,81 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_PHOTO_COLOUR_RESPONSE_107_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_PHOTO_COLOUR_DIRECTION_108_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-RESPONSE-107",
+    "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-DIRECTION-108",
     "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Verify active-channel evidence, unchanged public support, independent holdout, originals, real cold deliverables and exact safe refusals, then verify cleanup.",
+    "callback_action": "Verify frozen inputs and independent test timing, observation matrix, calibration, estimates against truth, effects in native renders, read-only isolation and cleanup.",
     "research_paused": false,
-    "phase": "implementation_running_107",
-    "scope": "107",
+    "phase": "contract_frozen_108",
+    "scope": "108",
     "cleanup_completed": false,
     "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_coherent_photo_colour_106"
+    "prior_closeout_key": "prior_plugin_photo_colour_response_107"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-PHOTO-COLOUR-RESPONSE-107",
-    "status": "dispatched_waiting_for_implementation_callback",
-    "contract": "docs/M6_PLUGIN_PHOTO_COLOUR_RESPONSE_107_TASK.md",
-    "contract_blob": "73b34425624d1b059f6a5fe371cfc6861e9c331a",
+    "id": "M6-PLUGIN-PHOTO-COLOUR-DIRECTION-108",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_PHOTO_COLOUR_DIRECTION_108_TASK.md",
+    "contract_blob": "c9f680c8a3aa0b5d9595cf270257b0d06973b391",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_start_head": "dcba9c1f087585df5c54806f0739b0f0f3052d0e",
-    "baseline_product": "99a6eac3de58e32eda8897adfa9a5ee0b6ef3341",
+    "implementation_start_head": "c4ce663e15f621b1dbb8477d7f9dfcf7ff2a3619",
+    "baseline_product": "377e361f6f53bdee4d2bacd7945c8c2c16d6537c",
     "planning_preflight": {
-      "LEE_CHANNEL": {
-        "path": "verification/m6_photo_colour_response_107/LEE_CHANNEL.json",
-        "sha256": "2af99588f263fd4faed7d70fb05a9980b9192734cb192c796d19dd833b4ca872"
+      "GAIN": {
+        "path": "verification/m6_photo_colour_direction_108/GAIN.json",
+        "sha256": "510e6050a6e342aeeee683ec1a8e666867ee46bf5cb2073aa89cdbae334bbeaf"
       },
-      "HOLDOUT_CHANNEL": {
-        "path": "verification/m6_photo_colour_response_107/HOLDOUT_CHANNEL.json",
-        "sha256": "b50d17abf2064771fcd450c8c6ebca6e43569ba299ceb63ea33af8c510781f90"
+      "HOLDOUT_GAIN": {
+        "path": "verification/m6_photo_colour_direction_108/HOLDOUT_GAIN.json",
+        "sha256": "c9a42da6ebcd6fe2c14049f21cf987436e386493e20e97e8fbb6767c5fa7128a"
       },
-      "NEW_CHANNEL": {
-        "path": "verification/m6_photo_colour_response_107/NEW_CHANNEL.json",
-        "sha256": "357077586894dc0ef51091daeb6b37135038863f48b97feff288086db02609e4"
+      "HOLDOUT_PHOTO": {
+        "path": "verification/m6_photo_colour_direction_108/HOLDOUT_PHOTO.json",
+        "sha256": "ab0106a604198409056d8d3746e12e8996f3ef757cde623c0677ea6f4ebdf9de"
       },
-      "POLICY": {
-        "path": "verification/m6_photo_colour_response_107/POLICY.json",
-        "sha256": "de82bd9febf51780e724268c1d4496980f41bc0e0f5f5d0b0026bde5c3e83f63"
+      "LEE_GAIN": {
+        "path": "verification/m6_photo_colour_direction_108/LEE_GAIN.json",
+        "sha256": "74301cdc65f43e5aac87016172a276d0a12243ce284e13d19351564d8ba04ced"
+      },
+      "LEE_MIX": {
+        "path": "verification/m6_photo_colour_direction_108/LEE_MIX.json",
+        "sha256": "9773f2aa712e54ff2c8cee42a4884c9bc27afb07ec24541f36425ac9912d5869"
+      },
+      "LEE_PHOTO": {
+        "path": "verification/m6_photo_colour_direction_108/LEE_PHOTO.json",
+        "sha256": "966c3f2d882cd69fc4394f4f674de7bcf3690fa3619a2bb18e68aaf086ea5bde"
+      },
+      "LEE_PRIVATE": {
+        "path": "verification/m6_photo_colour_direction_108/LEE_PRIVATE.json",
+        "sha256": "330e53cdd0b80bcdb5e23d275e8f1011ce9a6ccec463da2d48f9a78433be01eb"
+      },
+      "PHOTO": {
+        "path": "verification/m6_photo_colour_direction_108/PHOTO.json",
+        "sha256": "6b5937d3e805b9208d87a16cf2a00873a3106e70e52d64fd6e34c7c768c022fc"
+      },
+      "SUPPORT": {
+        "path": "verification/m6_photo_colour_direction_108/SUPPORT.json",
+        "sha256": "0e78c9fdc2d64be00bef68ab4f67b6a2c6bd30cba0bf2fec68f8639a93f8d497"
       }
     },
-    "scope": "Test one dose retry keeping a uniquely worsening active channel unchanged. Four known paired regressions, a locked unseen case, native inspection and editable delivery. Engineering only.",
+    "scope": "Read-only two-view colour estimation calibrated by the measured first render. Verify per-pixel material support, a fresh high-sampling case, actual full-frame regressions and 107 compatibility. Engineering only.",
     "independent_research_branch": "codex/m6-variational-manifold-001",
     "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 1,
-    "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
-    "contract_commit": "d865ed0784bc6a0b3eb3afbd03a09f91bd627a90",
-    "dispatch_receipt": {
-      "tool": "send_message_to_thread",
-      "hostId": "local",
-      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-      "isError": false,
-      "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    }
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3739,7 +3750,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "106 independently reviewed and cleanup verified. The original implementation chat accepted 107 once. Review the paired channel selection, unseen case, cold reads and cleanup upon callback. Engineering only, no deployment.",
+  "last_observed_status": "107 independently verified and cleanup closed. Lee estimation probe lowered texture error to 200 but worsened 11 and 10 original-light pixels. 108 frozen for read-only evaluation.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -7191,6 +7202,144 @@
       "implementation_received": true,
       "remote_push": false,
       "prior_closeout_key": "prior_plugin_photo_colour_reference_105"
+    }
+  },
+  "prior_plugin_photo_colour_response_107": {
+    "id": "M6-PLUGIN-PHOTO-COLOUR-RESPONSE-107",
+    "status": "independently_reviewed_and_cleaned",
+    "contract": "docs/M6_PLUGIN_PHOTO_COLOUR_RESPONSE_107_TASK.md",
+    "contract_blob": "73b34425624d1b059f6a5fe371cfc6861e9c331a",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "dcba9c1f087585df5c54806f0739b0f0f3052d0e",
+    "baseline_product": "99a6eac3de58e32eda8897adfa9a5ee0b6ef3341",
+    "planning_preflight": {
+      "LEE_CHANNEL": {
+        "path": "verification/m6_photo_colour_response_107/LEE_CHANNEL.json",
+        "sha256": "2af99588f263fd4faed7d70fb05a9980b9192734cb192c796d19dd833b4ca872"
+      },
+      "HOLDOUT_CHANNEL": {
+        "path": "verification/m6_photo_colour_response_107/HOLDOUT_CHANNEL.json",
+        "sha256": "b50d17abf2064771fcd450c8c6ebca6e43569ba299ceb63ea33af8c510781f90"
+      },
+      "NEW_CHANNEL": {
+        "path": "verification/m6_photo_colour_response_107/NEW_CHANNEL.json",
+        "sha256": "357077586894dc0ef51091daeb6b37135038863f48b97feff288086db02609e4"
+      },
+      "POLICY": {
+        "path": "verification/m6_photo_colour_response_107/POLICY.json",
+        "sha256": "de82bd9febf51780e724268c1d4496980f41bc0e0f5f5d0b0026bde5c3e83f63"
+      }
+    },
+    "scope": "Test one dose retry keeping a uniquely worsening active channel unchanged. Four known paired regressions, a locked unseen case, native inspection and editable delivery. Engineering only.",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": false,
+    "contract_commit": "d865ed0784bc6a0b3eb3afbd03a09f91bd627a90",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": true
+    },
+    "implementation_commit": "c4ce663e15f621b1dbb8477d7f9dfcf7ff2a3619",
+    "candidate_product": "377e361f6f53bdee4d2bacd7945c8c2c16d6537c",
+    "review": "verification/m6_photo_colour_response_107_review/README.md",
+    "review_commit": "070209855e78d4be7d00c8589e994da3ef8e6518",
+    "review_native": "verification/m6_photo_colour_response_107_review/COLD.json",
+    "review_native_sha256": "2a1ba767cc3a1449cc6afe3bbe0e533bbfa7f45e44aa4fdc8d53fd735f79cabc",
+    "review_custody": "verification/m6_photo_colour_response_107_review/CUSTODY.json",
+    "review_custody_sha256": "33314f56c39394a9344f770fdd013b1341c5df0beec20dbc782a05f3cd078984",
+    "review_engineering": "verification/m6_photo_colour_response_107_review/ENGINEERING.json",
+    "review_engineering_sha256": "34f6d5b9e1e56b723090aa834ffd48f832353fbd15e24f32d9b206cac068c64d",
+    "review_effects": "verification/m6_photo_colour_response_107_review/EFFECTS.json",
+    "review_effects_sha256": "bf840ee1c0776982f605a0c4ca592a1a14eab974be45e565c9efecdf931cbc60",
+    "review_locks": "verification/m6_photo_colour_response_107_review/LOCKS.json",
+    "review_locks_sha256": "17e7518b85ab2697b88b8fd6eb7b042686d10ce8e6c4c54b560734147d8a7cfc",
+    "review_signals": "verification/m6_photo_colour_response_107_review/SIGNALS.json",
+    "review_signals_sha256": "131b1f5fefdd9c2faeb2cbf1b4aca26d7faf8776f49da790f02bca98f5876a96",
+    "review_foreground": "verification/m6_photo_colour_response_107_review/FOREGROUND.json",
+    "review_foreground_sha256": "712e4f5660c183ea89ebf199bad3ff844ae92418d5b8682a0d1acc7f463a004e",
+    "review_app": "verification/m6_photo_colour_response_107_review/APP.json",
+    "review_app_sha256": "25cbd07230164453574763a95b22493f6d25c90d164afa43caf41d0228dc2f61",
+    "raw_inventory_sha256": "6966cbb3759a19816098a85b0f4a95900019024b55d864405cc976881bc43764",
+    "files": 1930,
+    "retained_bytes": 5107919887,
+    "cleanup_completed": true,
+    "cleanup_files": 642,
+    "cleanup_logical_bytes": 980794955,
+    "ordinary_slots": 10,
+    "actual_ordinary_calls": 60,
+    "app_no_model_calls": 7,
+    "independent_native_reopens": 3,
+    "changed_texels": 166,
+    "fully_restored": 0,
+    "unchanged_damaged": 2,
+    "decoded_retained_png": 500,
+    "verified_cold_open_records": 42,
+    "natural_tasks_planned": 0,
+    "natural_tasks_run": 0,
+    "actual_natural_calls": 0,
+    "engineering_delivered": {
+      "previous_known": 1,
+      "current_known": 2,
+      "fresh_previous": 1,
+      "fresh_current": 1,
+      "new_rule_fresh_trigger": 0
+    },
+    "atlas_absolute_error": [
+      17898,
+      15906
+    ],
+    "gradient_absolute_error": [
+      8086,
+      7334
+    ],
+    "final_worse_front_oblique": {
+      "artec": [
+        0,
+        0
+      ],
+      "lee": [
+        3,
+        11
+      ],
+      "holdout": [
+        0,
+        1
+      ],
+      "new": [
+        0,
+        0
+      ],
+      "fresh": [
+        0,
+        0
+      ]
+    },
+    "viewer": "verification/m6_photo_colour_response_107_review/compare.html",
+    "score_lock_sha256": "3228bb9dfcf410f6e6e363307ed638adbcf5cdde1de3c0b457dd36a20bff3399",
+    "score_dependencies_reviewed": 103,
+    "decision": "Retain one new engineering file on the known Artec gradient. Both new-location arms use the same first step. The early diagnostic is a 106 development case, not the fresh pair. Both Lee proposals remain rejected. No deployment or model turns.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-RESPONSE-107",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "Verify active-channel evidence, unchanged public support, independent holdout, originals, real cold deliverables and exact safe refusals, then verify cleanup.",
+      "research_paused": false,
+      "phase": "independently_reviewed_and_cleaned",
+      "scope": "107",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_coherent_photo_colour_106"
     }
   }
 }
