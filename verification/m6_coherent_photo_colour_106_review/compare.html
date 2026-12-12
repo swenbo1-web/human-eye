@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src file:">
+<title>M6 · 106 Artec 眼下偏色对照</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6f6f1;font:16px/1.55 system-ui,"Microsoft YaHei",sans-serif;color:#213330;--dark:#144e46;--mute:#536560}
+main{max-width:1328px;margin:auto;padding:26px clamp(14px,4vw,56px)}
+header,nav,figcaption,.switch{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+small{color:var(--dark);letter-spacing:.17em;font-weight:700;font-size:12px}
+h1{margin:3px 0;font-size:clamp(25px,3vw,34px);line-height:1.3}
+p{margin:4px 0;color:var(--mute)}
+a{color:var(--dark);text-underline-offset:.22em}
+#file{padding:8px 14px;border:1px solid #8aa59a;border-radius:8px;font-size:15px;text-decoration:none}
+#file:hover{background:#e7eeea}
+nav{margin:18px 0 14px}
+.switch{background:#e6eae4;gap:3px;padding:3px;border-radius:10px}
+button{background:transparent;color:inherit;border:0;font:inherit;font-size:15px;border-radius:7px;cursor:pointer;padding:6px 16px}
+button:hover{background:#d7e2da}
+button[aria-pressed=true]{color:white;background:var(--dark)}
+:focus-visible{outline:3px solid #cc7b00;outline-offset:3px}
+section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+figure{margin:0}
+figcaption{margin-bottom:6px}
+figcaption a,footer,#hint{font-size:14px}
+.window{aspect-ratio:1.42;overflow:hidden;position:relative;background:#dce0d9;border-radius:10px;cursor:grab;touch-action:none}
+.window:active{cursor:grabbing}
+.window img{position:absolute;display:block;max-width:none;pointer-events:none;user-select:none}
+.full .window{aspect-ratio:1;cursor:zoom-in;touch-action:pan-y}
+#hint{display:flex;align-items:center;justify-content:space-between;margin:7px 0 10px}
+#center{color:var(--dark);font-size:14px;padding:4px 6px;white-space:nowrap;text-decoration:underline;text-underline-offset:.22em}
+dl{display:grid;grid-template-columns:repeat(4,1fr);border-block:1px solid #cbd3cb;padding:14px 0;gap:12px;margin:0 0 14px}
+dt{font-size:14px;color:var(--mute)}
+dd{font-variant-numeric:tabular-nums;font-size:22px;color:var(--dark);margin:2px 0 0;font-weight:600}
+footer{padding-bottom:12px}
+#credit{margin-top:10px}
+#trial strong{color:var(--dark)}
+#diff{font-variant-numeric:tabular-nums;margin-bottom:14px}
+@media(max-width:820px){
+ main{padding-top:16px}
+ nav{justify-content:flex-start;gap:8px;margin:12px 0}
+ button{padding:6px 12px;font-size:14px}
+ #file{font-size:14px;padding:4px 8px}
+ section{grid-template-columns:minmax(0,1fr);gap:10px}
+ .switch button{padding:6px 10px}
+ .window{aspect-ratio:2.1}
+ figcaption{font-size:15px;margin-bottom:4px}
+ dl{grid-template-columns:repeat(2,1fr);padding:10px 0}
+ dt{font-size:13px}dd{font-size:19px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div><small>M6　/　106　　ARTEC FACE</small>
+<h1>眼下偏色减轻，纹理仍有差异</h1>
+<p>插件根据同一张脸的正面和斜侧旧照估计颜色。中间是实际保存的试稿。</p></div>
+<a id="file">打开可编辑试稿 · .blend ↗</a>
+</header>
+<nav aria-label="对照设置">
+<div class="switch" role="group" aria-label="机位"><button data-view="front">正面</button><button data-view="oblique">斜侧</button></div>
+<div class="switch" role="group" aria-label="同步缩放"><button data-zoom="0">全图</button><button data-zoom="1">1×</button><button data-zoom="3">3×</button><button data-zoom="6">6×</button><button data-zoom="10">10×</button></div>
+</nav>
+<section aria-label="同机位、同光照下的修前、试稿和旧照">
+<figure><figcaption><strong>修前</strong><a target="_blank" rel="noopener">原图 ↗</a></figcaption><div class="window"><img alt="加入测试色斑的修前原图"></div></figure>
+<figure id="trial"><figcaption><strong>106 试稿</strong><a target="_blank" rel="noopener">原图 ↗</a></figcaption><div class="window"><img alt="已保存并独立重开的实际试稿"></div></figure>
+<figure><figcaption><strong>登记旧照</strong><a target="_blank" rel="noopener">原图 ↗</a></figcaption><div class="window"><img alt="用于估计底色的同机位旧照"></div></figure>
+</section>
+<p id="hint"><span>拖动任一张图可同步平移。全图下点击可放大。</span><button id="center">回到眼下</button></p>
+<p id="diff" aria-live="polite"></p>
+<dl>
+<div><dt>已调整的受损纹素</dt><dd id="texels">197 / 197</dd></div>
+<div><dt>完全恢复的纹素</dt><dd id="exact">0</dd></div>
+<div><dt>整张贴图颜色误差下降</dt><dd id="reduction">15.48%</dd></div>
+<div><dt>未调整的受损纹素</dt><dd id="unchanged">0</dd></div>
+</dl>
+<footer>
+<p>整张贴图的 RGB 绝对误差总和从 16,548 降至 13,987。相邻纹素的色差误差总和从 5,712 降至 4,828，68 对更接近原纹理，其余保持。</p>
+<p>本次在扫描上加入测试色斑，估色时仅提供两张旧照，评分时才对照原底图。几何、UV 和法线保持不变。</p>
+<p>图片均为 1440 × 1440。可在 Blender 材质节点 Human Eye - Local Colour 中把 Fac 设为 0 查看修前，设为 1 查看试稿。</p>
+<p id="credit">原扫描 <a href="https://www.artec3d.com/3d-models/face">Face · Artec Group inc. / Artec 3D</a>，已对齐并重接 UV。<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></p>
+</footer>
+</main>
+<script>
+const root="file:///D:/HumanEye/runs/M6-PLUGIN-COHERENT-PHOTO-COLOUR-106/engineering/b_artec_002/texture/delivery/";
+const published=root+"open_local_refine_colour_images/";
+const gallery=published+"0140e428b3a8fe6897171eb0bba1cdf0f001bf19190c82a492c9a0b2cb7b439a/";
+const trial=published+"f80a787e846819a1a965a03e356328707a0b8786eccd5d947aa537bea4149ee9/";
+const data={
+  front:{point:[1000,568], label:"正面", improved:232, residual:255,
+    images:[gallery+"front.png",trial+"front-preview.png",gallery+"history-front.png"]},
+  oblique:{point:[974,568], label:"斜侧", improved:250, residual:273,
+    images:[gallery+"oblique.png",trial+"target-angle-preview.png",gallery+"history-oblique.png"]}
+};
+const $=selector=>document.querySelector(selector);
+const panes=Array.from(document.querySelectorAll(".window"));
+const switches=document.querySelectorAll("nav button");
+let view="front", zoom=6, focus=null;
+function layout(){
+  $("section").classList.toggle("full",!zoom);
+  const [x,y]=focus || data[view].point;
+  for(const pane of panes){
+    const r=pane.getBoundingClientRect(), size=zoom ? 1440*zoom : r.width;
+    const offset=(distance,position)=>zoom ? Math.max(distance-size,Math.min(0,Math.round(distance/2-(position+.5)*zoom))) : 0;
+    Object.assign(pane.firstElementChild.style,{width:size+"px",left:offset(r.width,x)+"px",top:offset(r.height,y)+"px",imageRendering:zoom>1?"pixelated":"auto"});
+  }
+}
+$("#file").href=root+"lift-colour-869a282e467716781714105e.blend";
+function show(){
+  const shot=data[view];
+  $("#center").textContent=zoom?"回到眼下":"放大眼下";
+  panes.forEach((pane,i)=>{
+    const link=pane.closest("figure").querySelector("a"), src=shot.images[i];
+    if(link.href!==src) link.href=pane.firstElementChild.src=src;
+    pane.firstElementChild.alt=shot.label+" · "+pane.closest("figure").querySelector("strong").textContent;
+  });
+  $("#diff").textContent=shot.label+"整图有 "+shot.improved+" 个像素更接近旧照，没有颜色通道变差。试稿仍有 "+shot.residual+" 个像素与旧照不同。";
+  for(const b of switches) b.setAttribute("aria-pressed",String(b.dataset.view===view||Number(b.dataset.zoom)===zoom));
+  layout();
+}
+for(const b of switches) b.onclick=()=>{
+  if(b.dataset.view){
+    view=b.dataset.view;
+    focus=null;
+  }else{
+    zoom=Number(b.dataset.zoom);
+    if(!zoom)focus=null;
+  }
+  show();
+};
+$("#center").onclick=()=>{focus=null;if(!zoom)zoom=6;show()};
+for(const pane of panes){
+  let start;
+  pane.onpointerdown=e=>{
+    if(!e.isPrimary || e.button!==0)return;
+    if(zoom){
+      const r=pane.firstElementChild.getBoundingClientRect();
+      start={x:e.clientX-r.left,y:e.clientY-r.top};
+      pane.setPointerCapture(e.pointerId);
+    }
+  };
+  pane.onpointermove=e=>{
+    if(!start || !pane.hasPointerCapture(e.pointerId) || !zoom)return;
+    const r=pane.getBoundingClientRect();
+    focus=[(start.x+r.left+r.width/2-e.clientX)/zoom-.5,(start.y+r.top+r.height/2-e.clientY)/zoom-.5];
+    layout();
+  };
+  pane.onlostpointercapture=()=>{start=null};
+  pane.onclick=e=>{
+    if(zoom)return;
+    const r=pane.getBoundingClientRect();
+    focus=[(e.clientX-r.left)*1440/r.width-.5,(e.clientY-r.top)*1440/r.height-.5];
+    zoom=3;
+    show();
+  };
+}
+window.addEventListener("resize",layout);
+show();
+</script>
+</body>
+</html>
