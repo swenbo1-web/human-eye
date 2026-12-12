@@ -146,12 +146,17 @@ def predict(spec, obj, scene, current, token, items, folder):
         digest = visual._file_pin(eligible)["sha256"]
         registration = spec["skin_appearance"]
         settings = rendering.settings(spec["visual"], items)
+        # The detached renderer's fixed -t setting overrides the GUI thread count.
+        # All three renders must match this exact worker identity and the first
+        # must also reproduce the registered photo pixel for pixel.
+        worker_identity = rendering.render_identity(scene)
+        worker_identity[0]["threads"] = visual.RENDER_WORKER_THREADS
         settings["registered_colour_surround"] = {"candidate": {"path": str(eligible), "sha256": digest},
             "reference": registration["reference"]["texture"], "material_slot": registration["material_slot"],
             "uv_map": registration["uv_map"], "old_sha256": registration["current_texture_sha256"],
             "before_rgb8_sha256": _digest(token["before"]), "after_rgb8_sha256": _digest(token["after"]),
             "faces": token["faces"], "texel_count": token["texel_count"],
-            "render_identity": rendering.render_identity(scene)}
+            "render_identity": worker_identity}
         _, appearance, _ = visual.context(scene, obj, current["geometry_sha"])
         frames, worker = visual._owned_snapshot(settings, scene, obj, current["geometry_sha"], appearance,
                                                  folder, tuple(rendering.VIEWS), spec["deadline_ns"])

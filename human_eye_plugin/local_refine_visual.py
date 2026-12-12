@@ -31,6 +31,7 @@ VIEW_SETS = {"detail": DETAIL, "portrait": PORTRAIT, "complete": DETAIL + PORTRA
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 NO_GEOMETRY = {"CAMERA", "LIGHT", "EMPTY", "ARMATURE", "LATTICE", "LIGHT_PROBE", "SPEAKER"}
 PNG = b"\x89PNG\r\n\x1a\n"
+RENDER_WORKER_THREADS = 2
 
 
 def validate(config):
@@ -555,7 +556,8 @@ def _independent_render(config, full, pinned, object_name, geometry_sha, appeara
     worker_began = perf_counter_ns()
     child = rc = None
     timed_out = False
-    argv = [bpy.app.binary_path, "--background", "--factory-startup", "--disable-autoexec", "-t", "2", str(full),
+    argv = [bpy.app.binary_path, "--background", "--factory-startup", "--disable-autoexec",
+            "-t", str(RENDER_WORKER_THREADS), str(full),
             "--python-exit-code", "21", "--python", str(helper), "--", str(req)]
     try:
         with tempfile.TemporaryDirectory(prefix="render_profile_", dir=folder) as owned:
