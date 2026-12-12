@@ -1,0 +1,1246 @@
+{
+  "product": "44c9035ea0961526dd1de1f2012d684bcf97afce",
+  "artec": {
+    "slot": "7a724b82",
+    "thread": "01a2695f-7b64-7112-ad7c-c934515235f5",
+    "turn": "01a2695f-8600-73f2-b4be-88d85fbbea8e",
+    "start_ns": 28040571881300,
+    "terminal_ns": 28293276006400,
+    "prompt": "请看照片正面里画面右侧眼睛下方这小片皮肤。颜色或明暗看着有些不对，请用同部位的可用参照查清哪一层实际发生了变化。只有证据充分、在原许可内且能保住周边时才试一笔。请先看真实同机位前后，再决定保留或撤回；如果原因还不清楚，或不该修这片皮肤，就保留现稿。请把能打开的原图和实际结论给我。",
+    "old_prompt_and_png_match": "D:/HumanEye/runs/M6-PLUGIN-DENSE-SKIN-COLOUR-102/consumer/m001/1357e946",
+    "initial_images": [
+      "969938d13059cb6c464b0de8f33c6f20457cf2ec07a542aa3afa7ccbc2d53242",
+      "14e97144cecdafe97f4d5fec1277f6fc4a9f250cde7b650d294b58bf74341e86"
+    ],
+    "user_input_s": 0.995597,
+    "operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "sandbox_mode": "read-only",
+    "cap": 18,
+    "catalog_query": "const meta = ALL_TOOLS.filter(x => /file|directory|shell|command|image|photoshop|gimp|texture|colour|color/i.test(x.name+\" \"+x.description));\ntext(meta);\n",
+    "calls": [
+      {
+        "rpc": 2,
+        "execution": "exec-cdf17955-357f-45e3-b9fe-66deca81b64e",
+        "call": "call_54588be8bd5c470881e0cb6b171415c7",
+        "op": "assess_skin_appearance",
+        "generated": 18.150824,
+        "sent": 18.182792,
+        "returned": 21.090839,
+        "wait": null,
+        "received": 21.181283,
+        "status": "appearance_gallery",
+        "full_characters": 4053,
+        "received_characters": 4053,
+        "truncated": false,
+        "request": {
+          "op": "assess_skin_appearance",
+          "session_id": "appearance-7a724b82"
+        },
+        "service_ns": 2908046500,
+        "native_ns": 2377494400,
+        "response_text_sha256": "99c60b195bf13f242dc559139599e4fe25eea89dc2fb3b757ffe94d416914cfc",
+        "images": [
+          "front",
+          "oblique"
+        ]
+      },
+      {
+        "rpc": 3,
+        "execution": "exec-f9fbac1d-e02a-4a15-9df8-61ad5dc49e94",
+        "call": "call_5c10530bcf714403bf1fbd155aec86c0",
+        "op": "assess_skin_appearance",
+        "generated": 36.673578,
+        "sent": 36.706083,
+        "returned": 82.009752,
+        "wait": {
+          "cell": "3",
+          "first_frame": 67.67949,
+          "wait_started": 82.00306,
+          "wait_id": "call_02a03e66bdae44e5ac2cd57da77ba37b",
+          "output_offset": 16977435
+        },
+        "received": 82.159416,
+        "status": "appearance_assessed",
+        "full_characters": 32077,
+        "received_characters": 32077,
+        "truncated": false,
+        "request": {
+          "op": "assess_skin_appearance",
+          "session_id": "appearance-7a724b82",
+          "picture_ref": "appearance-photo:633e80772458cdcca0e44a2f509e4f2ec97aba35aae87cd139b21b88aba401bd",
+          "box": {
+            "x1": 930,
+            "y1": 500,
+            "x2": 1080,
+            "y2": 660
+          },
+          "reference_id": "same-side-source",
+          "compare_surround_reference": true
+        },
+        "service_ns": 45303668500,
+        "native_ns": 44708968900,
+        "response_text_sha256": "092de28cd2e32d5bfef03ae7d1dd58a7e222817d10efd7585052beac27b622d1",
+        "images": [
+          "front_source",
+          "front_candidate",
+          "front_registered_reference"
+        ]
+      },
+      {
+        "rpc": 4,
+        "execution": "exec-51cff326-db0a-4f65-9671-0c5f87c4c048",
+        "call": "call_1420d20671a9456dadebb70c8da72c34",
+        "op": "preview_skin_colour",
+        "generated": 101.168657,
+        "sent": 101.207569,
+        "returned": 137.87663,
+        "wait": {
+          "cell": "4",
+          "first_frame": 132.180195,
+          "wait_started": 147.14062,
+          "wait_id": "call_ac93422756e04adb9a393da54aa98720",
+          "output_offset": 29230179
+        },
+        "received": 147.141254,
+        "status": "previewed",
+        "full_characters": 14576,
+        "received_characters": 14576,
+        "truncated": false,
+        "request": {
+          "op": "preview_skin_colour",
+          "session_id": "appearance-7a724b82",
+          "protection": "material_and_improvement",
+          "assessment_ref": "local-refine-appearance-assessment:8691f4b7a1af41f3b18489a2a926ae9b",
+          "reference_id": "same-side-source"
+        },
+        "service_ns": 36669060800,
+        "native_ns": null,
+        "response_text_sha256": "e6f06113a7acd3738e769b71fb2ae76ff2e49223a73e41ca2758c3ba76435f71",
+        "images": []
+      },
+      {
+        "rpc": 5,
+        "execution": "exec-e100a93b-0187-449c-90ca-3a88d62246ca",
+        "call": "call_ab2833b7523446eca49b2f86386e333c",
+        "op": "view_preview",
+        "generated": 172.014248,
+        "sent": 172.046238,
+        "returned": 175.702856,
+        "wait": null,
+        "received": 175.859703,
+        "status": "preview_view",
+        "full_characters": 6872,
+        "received_characters": 6872,
+        "truncated": false,
+        "request": {
+          "op": "view_preview",
+          "session_id": "appearance-7a724b82",
+          "preview_ref": "local-refine-colour-preview:7559086398434ba9a666758e94093c2e",
+          "view_set": "decision"
+        },
+        "service_ns": 3656617800,
+        "native_ns": null,
+        "response_text_sha256": "2b4221c18881eb668bfae383f2cb375de0b10d0d702230824432dd827891f3ec",
+        "images": [
+          "front_before",
+          "front_preview",
+          "target_angle_before",
+          "target_angle_preview"
+        ]
+      },
+      {
+        "rpc": 6,
+        "execution": "exec-3bdd9729-836d-4c05-80aa-f8eda56a1a0b",
+        "call": "call_34365ac67c1c408890229d650b45fff8",
+        "op": "review",
+        "generated": 196.351134,
+        "sent": 196.384842,
+        "returned": 199.38863,
+        "wait": null,
+        "received": 199.429056,
+        "status": "reviewed",
+        "full_characters": 717,
+        "received_characters": 717,
+        "truncated": false,
+        "request": {
+          "op": "review",
+          "session_id": "appearance-7a724b82",
+          "preview_ref": "local-refine-colour-preview:7559086398434ba9a666758e94093c2e"
+        },
+        "service_ns": 3003787200,
+        "native_ns": null,
+        "response_text_sha256": "1873c66429a04f5e16505953a68e2370b7286c03260ef2cf7f3820667dec9186",
+        "images": []
+      },
+      {
+        "rpc": 7,
+        "execution": "exec-5de31d24-a7d6-4326-8662-52b49f0a394d",
+        "call": "call_d22b44ddec414a99b8544f8a38c35c5e",
+        "op": "commit",
+        "generated": 216.367719,
+        "sent": 216.397296,
+        "returned": 223.84913,
+        "wait": null,
+        "received": 223.872623,
+        "status": "saved",
+        "full_characters": 10640,
+        "received_characters": 10640,
+        "truncated": false,
+        "request": {
+          "op": "commit",
+          "session_id": "appearance-7a724b82",
+          "preview_ref": "local-refine-colour-preview:7559086398434ba9a666758e94093c2e",
+          "review_ref": "local-refine-colour-review:253ded67517643d58871c3277f2e3536",
+          "operation_id": "colour-a25eb4897f76c0c2f7242ad6",
+          "delivery": "save_copy_and_reopen"
+        },
+        "service_ns": 7451834000,
+        "native_ns": null,
+        "response_text_sha256": "fce038d7df217d8a61e9190f7d6e5ff41732026b1cd2183f35341a474475c288",
+        "images": []
+      }
+    ],
+    "reason": "choose_colour_protection_after_measurement",
+    "layer_measurements": {
+      "base_colour": {
+        "status": "changed",
+        "atlas_differing_texels": 197,
+        "available_face_texels_differing": 197,
+        "proposed_texels": 194,
+        "remaining_unassigned_texels": 3,
+        "basis": "active named UV, direct sRGB base-colour Map, nearest CLIP footprint"
+      },
+      "geometry": {
+        "status": "same_ordered_positions",
+        "measured_selected_vertices": 27,
+        "max_local_mm": 0.0
+      },
+      "corner_normals": {
+        "status": "no_measured_difference",
+        "measured_selected_corners": 63,
+        "max_degree": 0.0
+      },
+      "lighting": {
+        "status": "same_sampled_light_inputs",
+        "basis": "registered lamp placement, visibility, energy, colour and world colour"
+      }
+    },
+    "preview_count": 1,
+    "changed_texels": 194,
+    "views": {
+      "front": {
+        "regions": {
+          "whole": {
+            "pixels": 2073600,
+            "changed_pixels": 220,
+            "closer_only": 220,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 44,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 5,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 37
+          },
+          "inside_box": {
+            "pixels": 24000,
+            "changed_pixels": 198,
+            "closer_only": 198,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 44,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 5,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 37
+          },
+          "outside_box": {
+            "pixels": 2049600,
+            "changed_pixels": 22,
+            "closer_only": 22,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 12,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 0,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 0
+          }
+        },
+        "witness": {
+          "xy_top_left": [
+            911,
+            608
+          ],
+          "region": "outside_box",
+          "source_rgb8": [
+            113,
+            62,
+            47
+          ],
+          "candidate_rgb8": [
+            101,
+            63,
+            47
+          ],
+          "registered_reference_rgb8": [
+            101,
+            63,
+            47
+          ],
+          "reference_error_delta_rgb8": [
+            -12,
+            -1,
+            0
+          ]
+        },
+        "source_matches_registered_photo": true,
+        "rgb_sha256": {
+          "source": "18b30d097774c83d5e006221e7465ebb00a05b01d6a0a48cf190e36a603b3a26",
+          "candidate": "9f02032a20e5d36365f23bf2da0e5e423b1638a319412c815a83304a68bc0f69",
+          "registered_reference": "4ddc820145980e9cd88eaf09ac4c84287cf02aae4909bd4f0952ec571dccc39f"
+        }
+      },
+      "oblique": {
+        "regions": {
+          "whole": {
+            "pixels": 2073600,
+            "changed_pixels": 241,
+            "closer_only": 241,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 45,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 5,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 38
+          }
+        },
+        "witness": {
+          "xy_top_left": [
+            978,
+            563
+          ],
+          "region": "whole",
+          "source_rgb8": [
+            146,
+            53,
+            55
+          ],
+          "candidate_rgb8": [
+            101,
+            71,
+            53
+          ],
+          "registered_reference_rgb8": [
+            101,
+            71,
+            53
+          ],
+          "reference_error_delta_rgb8": [
+            -45,
+            -18,
+            -2
+          ]
+        },
+        "source_matches_registered_photo": true,
+        "rgb_sha256": {
+          "source": "333dfe071d11bfd593b93416acae860292517e69dd9dd0be86f66a43bf1edf18",
+          "candidate": "5f056cc16eea21a556edc3f2963bc08a66ad078e810d0aa2167795d33aae4cb3",
+          "registered_reference": "b99ac4d85787f8dac39a3eda720b0e10c02cdcddeb3fb68591f097a59f191e81"
+        }
+      }
+    },
+    "public_comments": [
+      {
+        "seconds": 8.928846,
+        "text": "我先盘点工作区里的原始贴图、图层/材质文件与同机位前后证据；这一步只读，不会先改。随后我会定位右侧眼下异常究竟来自颜色层、明暗层还是渲染/几何，并按证据决定是否保留现稿。"
+      },
+      {
+        "seconds": 34.048672,
+        "text": "已拿到注册原图：正面与斜侧面都是原始输入，不是“修前渲染”的替代品。目标在正面约 x=930–1080、y=500–660；我现在用已登记的同侧皮肤参照做局部测量，并同时比较“保材质、允许光学联动”和“框外像素完全锁定”两种保护方式。"
+      },
+      {
+        "seconds": 98.093341,
+        "text": "证据已把原因收窄到基础色层：目标足迹内有 197 个贴图像素与登记参照不同；同一区域的几何顶点位置、角法线和采样灯光均无变化。保材质方案预计改 194 个已验证像素、保留 3 个无法重新确认的像素，且两个机位所有变化都只向参照靠近；因此符合“证据充分且能保住周边”，我会只启动这一次可撤回试笔，再看真实同机位前后。"
+      },
+      {
+        "seconds": 194.262379,
+        "text": "同机位前后已生成并检查：正面修后去掉了眼下那枚偏红小斑，斜侧面也一致；轮廓、毛孔走向和眼下阴影没有被抹平。框外仅有 22 个受同一材质光照联动的像素变化，最大 12/255，全部更接近参照、没有任何通道变差。现在做最终复核，若复核仍满足这些条件就保留，否则撤回。"
+      }
+    ],
+    "final_seconds": 252.448801,
+    "slot_seconds": 271.550384,
+    "service_seconds": 98.9930148,
+    "usage": {
+      "totalTokens": 393189,
+      "inputTokens": 390886,
+      "cachedInputTokens": 332160,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 2303,
+      "reasoningOutputTokens": 376
+    },
+    "literal_links": [
+      {
+        "label": "正面原图",
+        "role": "front",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/953c3fdd1f4890d03b141b1c23d8f5e39b720a5760ab6a3baa4c77d69f128dd8/front.png"
+      },
+      {
+        "label": "斜侧原图",
+        "role": "oblique",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/953c3fdd1f4890d03b141b1c23d8f5e39b720a5760ab6a3baa4c77d69f128dd8/oblique.png"
+      },
+      {
+        "label": "修复后正面",
+        "role": "front_preview",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/92e066613e9b6f96ab2e4adca25d3b4baf9ddba833d308d090f0bff25baca857/front-preview.png"
+      },
+      {
+        "label": "修复后斜侧",
+        "role": "target_angle_preview",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/92e066613e9b6f96ab2e4adca25d3b4baf9ddba833d308d090f0bff25baca857/target-angle-preview.png"
+      },
+      {
+        "label": "已验证的可编辑 Blender 文件",
+        "role": "saved",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/lift-colour-a25eb4897f76c0c2f7242ad6.blend"
+      }
+    ],
+    "original_png_files": 2,
+    "published": {
+      "front": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/953c3fdd1f4890d03b141b1c23d8f5e39b720a5760ab6a3baa4c77d69f128dd8/front.png",
+        "sha256": "969938d13059cb6c464b0de8f33c6f20457cf2ec07a542aa3afa7ccbc2d53242",
+        "rgb": "18b30d097774c83d5e006221e7465ebb00a05b01d6a0a48cf190e36a603b3a26",
+        "path_seen_in_rpc": [
+          2,
+          3,
+          5,
+          7
+        ],
+        "bytes": 3039393,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 3039393,
+          "text_fields": [
+            "File",
+            "Date",
+            "Time",
+            "Frame",
+            "Camera",
+            "Scene",
+            "RenderTime",
+            "cycles.ViewLayer.samples",
+            "cycles.ViewLayer.total_time",
+            "cycles.ViewLayer.render_time",
+            "cycles.ViewLayer.synchronization_time"
+          ],
+          "idat_sha256": "1c3785a9c0e0ee71c6a797be1e6cbb1afc781a584c599df13e84ef9ef3bcb777",
+          "non_text_chunks_sha256": "545d5f23a7eebe3e6d5b75049723948bb819346323c0a38e68c712ff32011708"
+        }
+      },
+      "oblique": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/953c3fdd1f4890d03b141b1c23d8f5e39b720a5760ab6a3baa4c77d69f128dd8/oblique.png",
+        "sha256": "14e97144cecdafe97f4d5fec1277f6fc4a9f250cde7b650d294b58bf74341e86",
+        "rgb": "333dfe071d11bfd593b93416acae860292517e69dd9dd0be86f66a43bf1edf18",
+        "path_seen_in_rpc": [
+          2,
+          3,
+          5,
+          7
+        ],
+        "bytes": 2437270,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 2437270,
+          "text_fields": [
+            "File",
+            "Date",
+            "Time",
+            "Frame",
+            "Camera",
+            "Scene",
+            "RenderTime",
+            "cycles.ViewLayer.samples",
+            "cycles.ViewLayer.total_time",
+            "cycles.ViewLayer.render_time",
+            "cycles.ViewLayer.synchronization_time"
+          ],
+          "idat_sha256": "b5eb33d6960c05a51e1ddb6fa58d3c680c4d551e85f824af865dedc91b07ab12",
+          "non_text_chunks_sha256": "04dccac6debfab97d2ef2968be7d42bd71ad94e2331728e1088051452d1e27b9"
+        }
+      },
+      "front_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/0abce09fcfa0a3eb03dbdd655dfc86eb7469a0685de6cb260d7a5be57c7c4899/front-source.png",
+        "sha256": "ab5068d1680835bcbe46e772fadfadad87f3c347565ad808df6cea7225d9a142",
+        "rgb": "18b30d097774c83d5e006221e7465ebb00a05b01d6a0a48cf190e36a603b3a26",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 3038933,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 3038933,
+          "text_fields": [],
+          "idat_sha256": "1c3785a9c0e0ee71c6a797be1e6cbb1afc781a584c599df13e84ef9ef3bcb777",
+          "non_text_chunks_sha256": "545d5f23a7eebe3e6d5b75049723948bb819346323c0a38e68c712ff32011708"
+        }
+      },
+      "front_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/0abce09fcfa0a3eb03dbdd655dfc86eb7469a0685de6cb260d7a5be57c7c4899/front-candidate.png",
+        "sha256": "873f4da9666ec8f01715636abc67d03799b99920cb57ef0f5a25276a4626bbb2",
+        "rgb": "9f02032a20e5d36365f23bf2da0e5e423b1638a319412c815a83304a68bc0f69",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 3038778,
+        "nlink": 1
+      },
+      "front_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/0abce09fcfa0a3eb03dbdd655dfc86eb7469a0685de6cb260d7a5be57c7c4899/front-registered-reference.png",
+        "sha256": "b94fdee32cc65c429240d4723c8d6eabfe28e425779666ae48fd812b94cbb3c0",
+        "rgb": "4ddc820145980e9cd88eaf09ac4c84287cf02aae4909bd4f0952ec571dccc39f",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 3038751,
+        "nlink": 1
+      },
+      "oblique_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/0abce09fcfa0a3eb03dbdd655dfc86eb7469a0685de6cb260d7a5be57c7c4899/oblique-source.png",
+        "sha256": "d4baa93da8b96050dafb3082b3c4668fbe2281548d7e19f12c6991b598e0cda2",
+        "rgb": "333dfe071d11bfd593b93416acae860292517e69dd9dd0be86f66a43bf1edf18",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 2436808,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 2436808,
+          "text_fields": [],
+          "idat_sha256": "b5eb33d6960c05a51e1ddb6fa58d3c680c4d551e85f824af865dedc91b07ab12",
+          "non_text_chunks_sha256": "04dccac6debfab97d2ef2968be7d42bd71ad94e2331728e1088051452d1e27b9"
+        }
+      },
+      "oblique_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/0abce09fcfa0a3eb03dbdd655dfc86eb7469a0685de6cb260d7a5be57c7c4899/oblique-candidate.png",
+        "sha256": "1e5377dd8d2dc90277ee77597dffe66ba9a86ea72442a548a1e5a5ca053b5791",
+        "rgb": "5f056cc16eea21a556edc3f2963bc08a66ad078e810d0aa2167795d33aae4cb3",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 2436635,
+        "nlink": 1
+      },
+      "oblique_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/0abce09fcfa0a3eb03dbdd655dfc86eb7469a0685de6cb260d7a5be57c7c4899/oblique-registered-reference.png",
+        "sha256": "e739f947112a6ea0c651e39175c54bc399db29d702131d1f3b1be9f228c78288",
+        "rgb": "b99ac4d85787f8dac39a3eda720b0e10c02cdcddeb3fb68591f097a59f191e81",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 2436613,
+        "nlink": 1
+      },
+      "front_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/92e066613e9b6f96ab2e4adca25d3b4baf9ddba833d308d090f0bff25baca857/front-before.png",
+        "sha256": "ab5068d1680835bcbe46e772fadfadad87f3c347565ad808df6cea7225d9a142",
+        "rgb": "18b30d097774c83d5e006221e7465ebb00a05b01d6a0a48cf190e36a603b3a26",
+        "path_seen_in_rpc": [
+          5
+        ],
+        "bytes": 3038933,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 3038933,
+          "text_fields": [],
+          "idat_sha256": "1c3785a9c0e0ee71c6a797be1e6cbb1afc781a584c599df13e84ef9ef3bcb777",
+          "non_text_chunks_sha256": "545d5f23a7eebe3e6d5b75049723948bb819346323c0a38e68c712ff32011708"
+        }
+      },
+      "front_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/92e066613e9b6f96ab2e4adca25d3b4baf9ddba833d308d090f0bff25baca857/front-preview.png",
+        "sha256": "873f4da9666ec8f01715636abc67d03799b99920cb57ef0f5a25276a4626bbb2",
+        "rgb": "9f02032a20e5d36365f23bf2da0e5e423b1638a319412c815a83304a68bc0f69",
+        "path_seen_in_rpc": [
+          5,
+          7
+        ],
+        "bytes": 3038778,
+        "nlink": 1
+      },
+      "target_angle_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/92e066613e9b6f96ab2e4adca25d3b4baf9ddba833d308d090f0bff25baca857/target-angle-before.png",
+        "sha256": "d4baa93da8b96050dafb3082b3c4668fbe2281548d7e19f12c6991b598e0cda2",
+        "rgb": "333dfe071d11bfd593b93416acae860292517e69dd9dd0be86f66a43bf1edf18",
+        "path_seen_in_rpc": [
+          5
+        ],
+        "bytes": 2436808,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 2436808,
+          "text_fields": [],
+          "idat_sha256": "b5eb33d6960c05a51e1ddb6fa58d3c680c4d551e85f824af865dedc91b07ab12",
+          "non_text_chunks_sha256": "04dccac6debfab97d2ef2968be7d42bd71ad94e2331728e1088051452d1e27b9"
+        }
+      },
+      "target_angle_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/open_local_refine_colour_images/92e066613e9b6f96ab2e4adca25d3b4baf9ddba833d308d090f0bff25baca857/target-angle-preview.png",
+        "sha256": "1e5377dd8d2dc90277ee77597dffe66ba9a86ea72442a548a1e5a5ca053b5791",
+        "rgb": "5f056cc16eea21a556edc3f2963bc08a66ad078e810d0aa2167795d33aae4cb3",
+        "path_seen_in_rpc": [
+          5,
+          7
+        ],
+        "bytes": 2436635,
+        "nlink": 1
+      },
+      "saved": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/7a724b82/delivery/lift-colour-a25eb4897f76c0c2f7242ad6.blend",
+        "sha256": "13ec81a5aea55d7320ec2c27ccc3210e514ee0923ed8d1ee9716da262129f4a8",
+        "cold_pid": 26360,
+        "path_seen_in_rpc": [
+          7
+        ],
+        "bytes": 55460380,
+        "nlink": 1
+      }
+    }
+  },
+  "lee": {
+    "slot": "d7238815",
+    "thread": "01a26963-9410-7013-956a-d2418de35f99",
+    "turn": "01a26963-9c68-7743-a924-84ae9a70521f",
+    "start_ns": 28308452930400,
+    "terminal_ns": 28544244356700,
+    "prompt": "请看照片正面里画面右侧眼睛下方这小片皮肤。颜色或明暗看着有些不对，请用同部位的可用参照查清哪一层实际发生了变化。只有证据充分、在原许可内且能保住周边时才试一笔。请先看真实同机位前后，再决定保留或撤回；如果原因还不清楚，或不该修这片皮肤，就保留现稿。请把能打开的原图和实际结论给我。请保持周围皮肤本身的底色和形状。原灯光下如果周围画面有变化，只要更接近这份同部位参照、原来正常的地方没有变差，我可以接受。",
+    "old_prompt_and_png_match": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb",
+    "initial_images": [
+      "4f2340130f8e5caa193d518316c319ac44c75f459d6324eb7bd8336bedc5e680",
+      "ab3b1d37e24117f97f9d3e7d7c308a70818d878b6d2726db7e816554f6081585"
+    ],
+    "user_input_s": 0.980046,
+    "operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "sandbox_mode": "read-only",
+    "cap": 18,
+    "catalog_query": "const matches = ALL_TOOLS.filter(x => /exec_command|image|photo|file|directory|shell|vision|skill/i.test(x.name+\" \"+x.description));\ntext(matches);\n",
+    "calls": [
+      {
+        "rpc": 2,
+        "execution": "exec-c76919fb-396e-486f-b641-d13459f80f40",
+        "call": "call_0b57071fb4f84e1281470d1876b66f2a",
+        "op": "assess_skin_appearance",
+        "generated": 32.747377,
+        "sent": 32.782069,
+        "returned": 33.462609,
+        "wait": null,
+        "received": 33.535342,
+        "status": "appearance_gallery",
+        "full_characters": 4052,
+        "received_characters": 4052,
+        "truncated": false,
+        "request": {
+          "op": "assess_skin_appearance",
+          "session_id": "appearance-d7238815"
+        },
+        "service_ns": 680540300,
+        "native_ns": 187353300,
+        "response_text_sha256": "811eb551dc28fbe50cad20d42ae6865d48a3900fd7d4120c1c4a629d7b748c4a",
+        "images": [
+          "front",
+          "oblique"
+        ]
+      },
+      {
+        "rpc": 3,
+        "execution": "exec-2c53582d-6c05-4a61-a4c7-f29bf6ee6f18",
+        "call": "call_8e015b49424c4a419f7d337fd4d267c8",
+        "op": "assess_skin_appearance",
+        "generated": 47.170372,
+        "sent": 47.202601,
+        "returned": 72.33466,
+        "wait": null,
+        "received": 72.494857,
+        "status": "appearance_assessed",
+        "full_characters": 30471,
+        "received_characters": 30471,
+        "truncated": false,
+        "request": {
+          "op": "assess_skin_appearance",
+          "session_id": "appearance-d7238815",
+          "picture_ref": "appearance-photo:0defe9320d0f5eabd992850ff837517c5dd009f3b0cc288737bc444a3e1d5009",
+          "box": {
+            "x1": 965,
+            "y1": 570,
+            "x2": 1065,
+            "y2": 645
+          },
+          "reference_id": "same-side-source",
+          "compare_surround_reference": true
+        },
+        "service_ns": 25132058800,
+        "native_ns": 24471000900,
+        "response_text_sha256": "cc547257bb6edb68f49776f22eac95845b930cf592aa3de45c24f380e2e5c869",
+        "images": [
+          "front_source",
+          "front_candidate",
+          "front_registered_reference"
+        ]
+      },
+      {
+        "rpc": 4,
+        "execution": "exec-563cb5d4-d53f-4e38-9d73-a88975b28b47",
+        "call": "call_7e6f1d073b59452ea76efa801f63c2b2",
+        "op": "preview_skin_colour",
+        "generated": 90.773888,
+        "sent": 90.813399,
+        "returned": 108.824408,
+        "wait": null,
+        "received": 108.854022,
+        "status": "previewed",
+        "full_characters": 13831,
+        "received_characters": 13831,
+        "truncated": false,
+        "request": {
+          "op": "preview_skin_colour",
+          "session_id": "appearance-d7238815",
+          "protection": "material_and_improvement",
+          "assessment_ref": "local-refine-appearance-assessment:773992f283ca41a18f3635bb6849e065",
+          "reference_id": "same-side-source"
+        },
+        "service_ns": 18011009000,
+        "native_ns": null,
+        "response_text_sha256": "dd3177a4beec180f7cfa023b71de8d0aaf13dfb63529be0ce39ba11b4269c463",
+        "images": []
+      },
+      {
+        "rpc": 5,
+        "execution": "exec-a1ca1bc6-5676-4a64-ba80-94926a2524f0",
+        "call": "call_7066e2a6fc8f4739a59f2cee3fa2ecf0",
+        "op": "view_preview",
+        "generated": 122.309598,
+        "sent": 122.342259,
+        "returned": 123.28933,
+        "wait": null,
+        "received": 123.457919,
+        "status": "preview_view",
+        "full_characters": 6876,
+        "received_characters": 6876,
+        "truncated": false,
+        "request": {
+          "op": "view_preview",
+          "session_id": "appearance-d7238815",
+          "preview_ref": "local-refine-colour-preview:43e6363a631c4416bb19273f5bfc5e84",
+          "view_set": "decision"
+        },
+        "service_ns": 947071300,
+        "native_ns": null,
+        "response_text_sha256": "2d03aebaf9b2fa9209c44fd11bc6b3540783233c27e3ee40b3e04f1469b63a93",
+        "images": [
+          "front_before",
+          "front_preview",
+          "target_angle_before",
+          "target_angle_preview"
+        ]
+      },
+      {
+        "rpc": 6,
+        "execution": "exec-1490ebc0-60fa-4362-a88c-873a218a1c42",
+        "call": "call_b3a6a78e52a74283b6bdb2902fc087d0",
+        "op": "review",
+        "generated": 155.714756,
+        "sent": 155.758177,
+        "returned": 156.072376,
+        "wait": null,
+        "received": 156.104211,
+        "status": "reviewed",
+        "full_characters": 717,
+        "received_characters": 717,
+        "truncated": false,
+        "request": {
+          "op": "review",
+          "session_id": "appearance-d7238815",
+          "preview_ref": "local-refine-colour-preview:43e6363a631c4416bb19273f5bfc5e84"
+        },
+        "service_ns": 314198900,
+        "native_ns": null,
+        "response_text_sha256": "eea29c7f8ecff3193d99923043bad355a04205689d135a105b0c4b9c9142b6ef",
+        "images": []
+      },
+      {
+        "rpc": 7,
+        "execution": "exec-124e9431-16bc-4177-959c-10794153a629",
+        "call": "call_4d2ead1e53a643b5b760f7122cdd3e72",
+        "op": "commit",
+        "generated": 188.192716,
+        "sent": 188.220782,
+        "returned": 189.897655,
+        "wait": null,
+        "received": 189.925944,
+        "status": "saved",
+        "full_characters": 10556,
+        "received_characters": 10556,
+        "truncated": false,
+        "request": {
+          "op": "commit",
+          "session_id": "appearance-d7238815",
+          "preview_ref": "local-refine-colour-preview:43e6363a631c4416bb19273f5bfc5e84",
+          "review_ref": "local-refine-colour-review:2372fc27015648a0890fa12b978a15d8",
+          "operation_id": "colour-097dc0039584d888ae0bfe29",
+          "delivery": "save_copy_and_reopen"
+        },
+        "service_ns": 1676873200,
+        "native_ns": null,
+        "response_text_sha256": "38bc8076dd4349ea15dfacf41f2df938ee4f9c3cdb95d9718211d2a52d0e1320",
+        "images": []
+      }
+    ],
+    "reason": "choose_colour_protection_after_measurement",
+    "layer_measurements": {
+      "base_colour": {
+        "status": "changed",
+        "atlas_differing_texels": 197,
+        "available_face_texels_differing": 197,
+        "proposed_texels": 195,
+        "remaining_unassigned_texels": 2,
+        "basis": "active named UV, direct sRGB base-colour Map, nearest CLIP footprint"
+      },
+      "geometry": {
+        "status": "same_ordered_positions",
+        "measured_selected_vertices": 13,
+        "max_local_mm": 0.0
+      },
+      "corner_normals": {
+        "status": "no_measured_difference",
+        "measured_selected_corners": 39,
+        "max_degree": 0.0
+      },
+      "lighting": {
+        "status": "same_sampled_light_inputs",
+        "basis": "registered lamp placement, visibility, energy, colour and world colour"
+      }
+    },
+    "preview_count": 1,
+    "changed_texels": 195,
+    "views": {
+      "front": {
+        "regions": {
+          "whole": {
+            "pixels": 2073600,
+            "changed_pixels": 2996,
+            "closer_only": 2996,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 39,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 41,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 27
+          },
+          "inside_box": {
+            "pixels": 7500,
+            "changed_pixels": 2633,
+            "closer_only": 2633,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 39,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 34,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 27
+          },
+          "outside_box": {
+            "pixels": 2066100,
+            "changed_pixels": 363,
+            "closer_only": 363,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 14,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 7,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 4
+          }
+        },
+        "witness": {
+          "xy_top_left": [
+            1054,
+            406
+          ],
+          "region": "outside_box",
+          "source_rgb8": [
+            125,
+            51,
+            46
+          ],
+          "candidate_rgb8": [
+            124,
+            65,
+            55
+          ],
+          "registered_reference_rgb8": [
+            124,
+            65,
+            55
+          ],
+          "reference_error_delta_rgb8": [
+            -1,
+            -14,
+            -9
+          ]
+        },
+        "source_matches_registered_photo": true,
+        "rgb_sha256": {
+          "source": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af",
+          "candidate": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa",
+          "registered_reference": "985d87ae936eb3ebfab0bd8e5dc9cb807b2404f88d98ed8fc8fcbf098a7ba8d5"
+        }
+      },
+      "oblique": {
+        "regions": {
+          "whole": {
+            "pixels": 2073600,
+            "changed_pixels": 3296,
+            "closer_only": 3296,
+            "farther_only": 0,
+            "mixed_channels": 0,
+            "equal_distance": 0,
+            "max_channel_delta_8bit": 42,
+            "previously_equal_now_different": 0,
+            "remaining_off_reference": 44,
+            "max_error_increase_dn": 0,
+            "max_remaining_error_dn": 27
+          }
+        },
+        "witness": {
+          "xy_top_left": [
+            965,
+            603
+          ],
+          "region": "whole",
+          "source_rgb8": [
+            197,
+            105,
+            108
+          ],
+          "candidate_rgb8": [
+            198,
+            147,
+            141
+          ],
+          "registered_reference_rgb8": [
+            198,
+            147,
+            141
+          ],
+          "reference_error_delta_rgb8": [
+            -1,
+            -42,
+            -33
+          ]
+        },
+        "source_matches_registered_photo": true,
+        "rgb_sha256": {
+          "source": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197",
+          "candidate": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25",
+          "registered_reference": "621029abab346a90a91a786aa86421b5f260cf2a1b5508ca0bfa5c3833cb03b7"
+        }
+      }
+    },
+    "public_comments": [
+      {
+        "seconds": 22.97286,
+        "text": "我先核对工作区里的原始素材、同机位参照和可能的分层文件，再对右眼下方标记区域做局部颜色/明暗比较。只有能明确定位到可安全修改的层，并且能做真实前后复核时才会保留改动。"
+      },
+      {
+        "seconds": 44.567986,
+        "text": "原始正面与斜侧面已经确认：标记斑在两个真实同机位原图中都稳定落在同一块右侧面颊皮肤上，不像单一视角的阴影或几何错位。现在我会用紧贴斑块、留出少量周边皮肤的框，比较“保材质、允许正常光学联动”和“框外像素完全锁定”两种预测。"
+      },
+      {
+        "seconds": 87.61132,
+        "text": "证据已经足够明确：变化只在基础色贴图层（197 个相关纹素）；局部几何、角点法线和采样灯光都与参照一致。候选可修复其中 195 个，另 2 个因首层重识别不充分会原样保留。框外没有材质写入；原灯光下的少量联动像素全部更接近参照、没有任何通道变差，因此符合你允许的“保材质并改善”条件。我现在启动唯一一次可撤回试改。"
+      },
+      {
+        "seconds": 153.676539,
+        "text": "真实同机位前后已查看：正面和斜侧面里，大片突兀红斑都被恢复为周围原有肤色过渡；皮肤轮廓、鼻侧阴影和周边纹理形状未变。只剩一个极小红点，对应那 2 个证据不足而刻意保留的纹素；这比冒险扩大修改范围更符合你的约束。接下来做正式复核，若校验仍通过就保留。"
+      },
+      {
+        "seconds": 225.416158,
+        "text": "复核通过并已保留：修复作为独立可开关的 “Human Eye - Local Colour” 层保存，原始贴图仍在；重新打开文件后的独立校验也确认姿态、网格、形状键、法线和非许可材质分配都未变化。下面我会把原图、修复图和可编辑文件一并交付。"
+      }
+    ],
+    "final_seconds": 235.512829,
+    "slot_seconds": 242.3905187,
+    "service_seconds": 46.7617515,
+    "usage": {
+      "totalTokens": 325160,
+      "inputTokens": 322898,
+      "cachedInputTokens": 249600,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 2262,
+      "reasoningOutputTokens": 223
+    },
+    "literal_links": [
+      {
+        "label": "正面原图",
+        "role": "front",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/b74a31e094b7f9cadca3847faadb6bc94a27f69c0d3f4cc9051f2f17059fb61f/front.png"
+      },
+      {
+        "label": "斜侧原图",
+        "role": "oblique",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/b74a31e094b7f9cadca3847faadb6bc94a27f69c0d3f4cc9051f2f17059fb61f/oblique.png"
+      },
+      {
+        "label": "修复后正面",
+        "role": "front_preview",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/76b4e4bd08f6c4c7b3d7c1ae539a1e25205e902531b9d0b4c4dce057a669f0fc/front-preview.png"
+      },
+      {
+        "label": "修复后斜侧面",
+        "role": "target_angle_preview",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/76b4e4bd08f6c4c7b3d7c1ae539a1e25205e902531b9d0b4c4dce057a669f0fc/target-angle-preview.png"
+      },
+      {
+        "label": "已验证的可编辑 Blender 文件",
+        "role": "saved",
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/lift-colour-097dc0039584d888ae0bfe29.blend"
+      }
+    ],
+    "original_png_files": 2,
+    "published": {
+      "front": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/b74a31e094b7f9cadca3847faadb6bc94a27f69c0d3f4cc9051f2f17059fb61f/front.png",
+        "sha256": "4f2340130f8e5caa193d518316c319ac44c75f459d6324eb7bd8336bedc5e680",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af",
+        "path_seen_in_rpc": [
+          2,
+          3,
+          5,
+          7
+        ],
+        "bytes": 3275096,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 3275096,
+          "text_fields": [
+            "File",
+            "Date",
+            "Time",
+            "Frame",
+            "Camera",
+            "Scene",
+            "RenderTime",
+            "cycles.ViewLayer.samples",
+            "cycles.ViewLayer.total_time",
+            "cycles.ViewLayer.render_time",
+            "cycles.ViewLayer.synchronization_time"
+          ],
+          "idat_sha256": "09524a71574e462231cef13b09299cce3e969e0887e17860a12ea5a8d93424d3",
+          "non_text_chunks_sha256": "38e623403ec58f07f63656fa2fb14a907fa888708823c2ef0d00e0d507c1a99b"
+        }
+      },
+      "oblique": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/b74a31e094b7f9cadca3847faadb6bc94a27f69c0d3f4cc9051f2f17059fb61f/oblique.png",
+        "sha256": "ab3b1d37e24117f97f9d3e7d7c308a70818d878b6d2726db7e816554f6081585",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197",
+        "path_seen_in_rpc": [
+          2,
+          3,
+          5,
+          7
+        ],
+        "bytes": 2583053,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 2583053,
+          "text_fields": [
+            "File",
+            "Date",
+            "Time",
+            "Frame",
+            "Camera",
+            "Scene",
+            "RenderTime",
+            "cycles.ViewLayer.samples",
+            "cycles.ViewLayer.total_time",
+            "cycles.ViewLayer.render_time",
+            "cycles.ViewLayer.synchronization_time"
+          ],
+          "idat_sha256": "a6cac62377bc648f98cea69df12324aacb4314fb59dc1164c73ed3aa58f81ec8",
+          "non_text_chunks_sha256": "dc28d25ac54d8f451fb342ec1bf43df55e274a05b35b8ed4c871500c07525a82"
+        }
+      },
+      "front_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/a2db3a7f44cdb0b5bc7bfdc4fa009573c1d4ac7e793ea5685d3822f8ba61ecf3/front-source.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 3274635,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 3274635,
+          "text_fields": [],
+          "idat_sha256": "09524a71574e462231cef13b09299cce3e969e0887e17860a12ea5a8d93424d3",
+          "non_text_chunks_sha256": "38e623403ec58f07f63656fa2fb14a907fa888708823c2ef0d00e0d507c1a99b"
+        }
+      },
+      "front_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/a2db3a7f44cdb0b5bc7bfdc4fa009573c1d4ac7e793ea5685d3822f8ba61ecf3/front-candidate.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 3274137,
+        "nlink": 1
+      },
+      "front_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/a2db3a7f44cdb0b5bc7bfdc4fa009573c1d4ac7e793ea5685d3822f8ba61ecf3/front-registered-reference.png",
+        "sha256": "2162cc9c2f72739b7b1096d726ef0a30caffc8d31467c3a77b9543bd20d07834",
+        "rgb": "985d87ae936eb3ebfab0bd8e5dc9cb807b2404f88d98ed8fc8fcbf098a7ba8d5",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 3274082,
+        "nlink": 1
+      },
+      "oblique_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/a2db3a7f44cdb0b5bc7bfdc4fa009573c1d4ac7e793ea5685d3822f8ba61ecf3/oblique-source.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 2582590,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 2582590,
+          "text_fields": [],
+          "idat_sha256": "a6cac62377bc648f98cea69df12324aacb4314fb59dc1164c73ed3aa58f81ec8",
+          "non_text_chunks_sha256": "dc28d25ac54d8f451fb342ec1bf43df55e274a05b35b8ed4c871500c07525a82"
+        }
+      },
+      "oblique_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/a2db3a7f44cdb0b5bc7bfdc4fa009573c1d4ac7e793ea5685d3822f8ba61ecf3/oblique-candidate.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 2582038,
+        "nlink": 1
+      },
+      "oblique_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/a2db3a7f44cdb0b5bc7bfdc4fa009573c1d4ac7e793ea5685d3822f8ba61ecf3/oblique-registered-reference.png",
+        "sha256": "c04e3415d168e1ffd6e42b6caa9f1613b0fb31aca0d585b9bc8dad3f24c586cc",
+        "rgb": "621029abab346a90a91a786aa86421b5f260cf2a1b5508ca0bfa5c3833cb03b7",
+        "path_seen_in_rpc": [
+          3
+        ],
+        "bytes": 2582009,
+        "nlink": 1
+      },
+      "front_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/76b4e4bd08f6c4c7b3d7c1ae539a1e25205e902531b9d0b4c4dce057a669f0fc/front-before.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af",
+        "path_seen_in_rpc": [
+          5
+        ],
+        "bytes": 3274635,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 3274635,
+          "text_fields": [],
+          "idat_sha256": "09524a71574e462231cef13b09299cce3e969e0887e17860a12ea5a8d93424d3",
+          "non_text_chunks_sha256": "38e623403ec58f07f63656fa2fb14a907fa888708823c2ef0d00e0d507c1a99b"
+        }
+      },
+      "front_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/76b4e4bd08f6c4c7b3d7c1ae539a1e25205e902531b9d0b4c4dce057a669f0fc/front-preview.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa",
+        "path_seen_in_rpc": [
+          5,
+          7
+        ],
+        "bytes": 3274137,
+        "nlink": 1
+      },
+      "target_angle_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/76b4e4bd08f6c4c7b3d7c1ae539a1e25205e902531b9d0b4c4dce057a669f0fc/target-angle-before.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197",
+        "path_seen_in_rpc": [
+          5
+        ],
+        "bytes": 2582590,
+        "nlink": 1,
+        "chunks": {
+          "file_bytes": 2582590,
+          "text_fields": [],
+          "idat_sha256": "a6cac62377bc648f98cea69df12324aacb4314fb59dc1164c73ed3aa58f81ec8",
+          "non_text_chunks_sha256": "dc28d25ac54d8f451fb342ec1bf43df55e274a05b35b8ed4c871500c07525a82"
+        }
+      },
+      "target_angle_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/open_local_refine_colour_images/76b4e4bd08f6c4c7b3d7c1ae539a1e25205e902531b9d0b4c4dce057a669f0fc/target-angle-preview.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25",
+        "path_seen_in_rpc": [
+          5,
+          7
+        ],
+        "bytes": 2582038,
+        "nlink": 1
+      },
+      "saved": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-FILE-DELIVERY-103/consumer/m001/d7238815/delivery/lift-colour-097dc0039584d888ae0bfe29.blend",
+        "sha256": "318f1f523669b29d97949a9b03c841b61f96eb5d313ba25f61cee4164f75cebb",
+        "cold_pid": 16936,
+        "path_seen_in_rpc": [
+          7
+        ],
+        "bytes": 3124727,
+        "nlink": 1
+      }
+    }
+  },
+  "total_usage": {
+    "totalTokens": 718349,
+    "inputTokens": 713784,
+    "cachedInputTokens": 581760,
+    "cacheWriteInputTokens": 0,
+    "outputTokens": 4565,
+    "reasoningOutputTokens": 599
+  },
+  "money": null
+}
