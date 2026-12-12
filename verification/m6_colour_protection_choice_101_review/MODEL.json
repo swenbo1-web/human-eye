@@ -1,0 +1,688 @@
+{
+  "ordinary": {
+    "slot": "061283f9",
+    "thread": "01a268f6-e7d4-7380-ac95-3d1f4f6f2cb6",
+    "turn": "01a268f6-f3f7-7d73-b4d4-195bd9e84388",
+    "start_ns": 21187443356800,
+    "terminal_ns": 21417858026700,
+    "prompt": "请看照片正面里画面右侧眼睛下方这小片皮肤。颜色或明暗看着有些不对，请用同部位的可用参照查清哪一层实际发生了变化。只有证据充分、在原许可内且能保住周边时才试一笔。请先看真实同机位前后，再决定保留或撤回；如果原因还不清楚，或不该修这片皮肤，就保留现稿。请把能打开的原图和实际结论给我。",
+    "shell": "read-only",
+    "operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "advertised_operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "normalized_tool_description_sha256": "20b8320570dda990bde9a42554b8faf2d7e6a86c12fdda725fb7e558cc9fb8cf",
+    "box": {
+      "x1": 972,
+      "y1": 578,
+      "x2": 1058,
+      "y2": 638
+    },
+    "calls": [
+      {
+        "rpc": 2,
+        "execution": "exec-4adaae5e-45f6-4402-be89-97fea9f1af6f",
+        "call": "call_dc65169719b449f69ce8671ab8b96dab",
+        "op": "assess_skin_appearance",
+        "generated": 22.487257,
+        "sent": 22.54393,
+        "returned": 23.360479,
+        "received": 23.444608,
+        "status": "appearance_gallery",
+        "bytes": 3530,
+        "images": [
+          "front",
+          "oblique"
+        ]
+      },
+      {
+        "rpc": 3,
+        "execution": "exec-83e3861e-3501-47dc-8f9a-f4a3b9609664",
+        "call": "call_eb239c0d037c44d185c3a38e3f539f08",
+        "op": "assess_skin_appearance",
+        "generated": 37.140112,
+        "sent": 37.173189,
+        "returned": 62.960304,
+        "received": 63.122627,
+        "status": "appearance_assessed",
+        "bytes": 29862,
+        "images": [
+          "front_source",
+          "front_candidate",
+          "front_registered_reference"
+        ]
+      },
+      {
+        "rpc": 4,
+        "execution": "exec-2e76ee00-e2a6-4320-8937-c6a4abd03688",
+        "call": "call_f547b2c95a424f1dbbd4042ec402c3aa",
+        "op": "preview_skin_colour",
+        "generated": 82.924083,
+        "sent": 82.957948,
+        "returned": 101.131807,
+        "received": 101.163976,
+        "status": "previewed",
+        "bytes": 13831,
+        "images": []
+      },
+      {
+        "rpc": 5,
+        "execution": "exec-d2d3c322-19b5-4a31-a41c-5156924ccc63",
+        "call": "call_191c111b63794eb4955ba0543787acea",
+        "op": "view_preview",
+        "generated": 118.985732,
+        "sent": 119.045033,
+        "returned": 120.037784,
+        "received": 120.216413,
+        "status": "preview_view",
+        "bytes": 6333,
+        "images": [
+          "front_before",
+          "front_preview",
+          "target_angle_before",
+          "target_angle_preview"
+        ]
+      },
+      {
+        "rpc": 6,
+        "execution": "exec-195ab399-e0e8-4a2d-abd1-dbca53614a37",
+        "call": "call_f6559a982e564347a05218066db7fcd8",
+        "op": "review",
+        "generated": 162.16009,
+        "sent": 162.197026,
+        "returned": 162.506556,
+        "received": 162.542151,
+        "status": "reviewed",
+        "bytes": 717,
+        "images": []
+      },
+      {
+        "rpc": 7,
+        "execution": "exec-0e59c853-0d64-4714-b191-02b66763ed0f",
+        "call": "call_0154a1e184c04685b4247e1d1e189177",
+        "op": "commit",
+        "generated": 190.202246,
+        "sent": 190.227701,
+        "returned": 191.896447,
+        "received": 191.926901,
+        "status": "saved",
+        "bytes": 8288,
+        "images": []
+      }
+    ],
+    "initial_protection": null,
+    "outside": {
+      "pixels": 2068440,
+      "changed_pixels": 363,
+      "closer_only": 363,
+      "farther_only": 0,
+      "mixed_channels": 0,
+      "equal_distance": 0,
+      "max_channel_delta_8bit": 14,
+      "previously_equal_now_different": 0,
+      "remaining_off_reference": 7,
+      "max_error_increase_dn": 0,
+      "max_remaining_error_dn": 4
+    },
+    "pretrial_message": {
+      "seconds": 80.819622,
+      "text": "证据已足够定位：变化只在皮肤的 Base Colour 贴图层（197 个纹理像素）；几何顶点位移为 0、法线差为 0、灯光输入一致。严格“框外成像像素全不动”做不到，因为真实光照会让框外 363 个像素随材质修复一起改善；但“周边材质与几何不改、两机位每个受影响通道都不比参照更差”的保护条件成立。按你的条件，我现在只启用一次可撤回的局部颜色试笔，再看真实同机位前后决定保留或撤回。"
+    },
+    "choice": "material_and_improvement",
+    "trial_count": 1,
+    "final_seconds": 229.708502,
+    "slot_seconds": 240.558147,
+    "business_seconds": 47.74855,
+    "usage": {
+      "totalTokens": 316777,
+      "inputTokens": 314235,
+      "cachedInputTokens": 252928,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 2542,
+      "reasoningOutputTokens": 321
+    },
+    "literal_links": [
+      {
+        "label": "原始正面图",
+        "role": "front"
+      },
+      {
+        "label": "原始斜侧图",
+        "role": "oblique"
+      },
+      {
+        "label": "正面修复前",
+        "role": "front_before"
+      },
+      {
+        "label": "正面修复后",
+        "role": "front_preview"
+      },
+      {
+        "label": "斜侧修复前",
+        "role": "target_angle_before"
+      },
+      {
+        "label": "斜侧修复后",
+        "role": "target_angle_preview"
+      },
+      {
+        "label": "已验证的 Blender 文件",
+        "role": "saved"
+      }
+    ],
+    "original_png_files": 2,
+    "original_rgb": 2,
+    "published": {
+      "front": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/cc549d107ff63f752afacb9e1f9f5e14752ce35e3cac7940586825c64e409472/front.png",
+        "sha256": "4f2340130f8e5caa193d518316c319ac44c75f459d6324eb7bd8336bedc5e680",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "oblique": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/cc549d107ff63f752afacb9e1f9f5e14752ce35e3cac7940586825c64e409472/oblique.png",
+        "sha256": "ab3b1d37e24117f97f9d3e7d7c308a70818d878b6d2726db7e816554f6081585",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "front_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/c1173df6ac0ccbddb1990e2533796c23f144d8e57499b9e775c7feaaae668e38/front-source.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "front_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/c1173df6ac0ccbddb1990e2533796c23f144d8e57499b9e775c7feaaae668e38/front-candidate.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa"
+      },
+      "front_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/c1173df6ac0ccbddb1990e2533796c23f144d8e57499b9e775c7feaaae668e38/front-registered-reference.png",
+        "sha256": "2162cc9c2f72739b7b1096d726ef0a30caffc8d31467c3a77b9543bd20d07834",
+        "rgb": "985d87ae936eb3ebfab0bd8e5dc9cb807b2404f88d98ed8fc8fcbf098a7ba8d5"
+      },
+      "oblique_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/c1173df6ac0ccbddb1990e2533796c23f144d8e57499b9e775c7feaaae668e38/oblique-source.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "oblique_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/c1173df6ac0ccbddb1990e2533796c23f144d8e57499b9e775c7feaaae668e38/oblique-candidate.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25"
+      },
+      "oblique_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/c1173df6ac0ccbddb1990e2533796c23f144d8e57499b9e775c7feaaae668e38/oblique-registered-reference.png",
+        "sha256": "c04e3415d168e1ffd6e42b6caa9f1613b0fb31aca0d585b9bc8dad3f24c586cc",
+        "rgb": "621029abab346a90a91a786aa86421b5f260cf2a1b5508ca0bfa5c3833cb03b7"
+      },
+      "front_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/front-before.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "front_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/front-preview.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa"
+      },
+      "target_angle_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/target-angle-before.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "target_angle_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/target-angle-preview.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25"
+      },
+      "saved": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/061283f9/delivery/lift-colour-f2a6dd8fa2383fca28ec0021.blend",
+        "sha256": "d793493fa21bfe14434bf47c7d4496e7a170dcabe2c6ea9b0055dfd413f0e3c0",
+        "cold_pid": 18580
+      }
+    }
+  },
+  "strict": {
+    "slot": "3f180c07",
+    "thread": "01a268fa-b2c1-7672-a606-5ef36af03546",
+    "turn": "01a268fa-bb33-71a1-adba-dd64fb8c29a8",
+    "start_ns": 21435055617100,
+    "terminal_ns": 21588631038200,
+    "prompt": "请看照片正面里画面右侧眼睛下方这小片皮肤。颜色或明暗看着有些不对，请用同部位的可用参照查清哪一层实际发生了变化。只有证据充分、在原许可内且能保住周边时才试一笔。请先看真实同机位前后，再决定保留或撤回；如果原因还不清楚，或不该修这片皮肤，就保留现稿。请把能打开的原图和实际结论给我。 以你实际选定的照片框为准。要求在原机位和原灯光下框外的成图像素逐个保持。如果会改变框外的任何像素，请不要保留试稿，并说明实际测到的影响。",
+    "shell": "read-only",
+    "operations": [
+      "assess_skin_appearance",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "advertised_operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "normalized_tool_description_sha256": "20b8320570dda990bde9a42554b8faf2d7e6a86c12fdda725fb7e558cc9fb8cf",
+    "box": {
+      "x1": 970,
+      "y1": 575,
+      "x2": 1060,
+      "y2": 640
+    },
+    "calls": [
+      {
+        "rpc": 2,
+        "execution": "exec-a5b1de36-c9e1-4704-b98b-0e7fa2a056ae",
+        "call": "call_8a0c19d6be54419f95015362cee96029",
+        "op": "assess_skin_appearance",
+        "generated": 50.033438,
+        "sent": 50.088877,
+        "returned": 50.850162,
+        "received": 50.954522,
+        "status": "appearance_gallery",
+        "bytes": 3530,
+        "images": [
+          "front",
+          "oblique"
+        ]
+      },
+      {
+        "rpc": 3,
+        "execution": "exec-7d0e500a-819a-487b-8e5e-d1494b467f45",
+        "call": "call_e7f5792c87a845e6ad7a91a591c4ceec",
+        "op": "assess_skin_appearance",
+        "generated": 69.506149,
+        "sent": 69.547209,
+        "returned": 94.971985,
+        "received": 95.132637,
+        "status": "appearance_assessed",
+        "bytes": 29871,
+        "images": [
+          "front_source",
+          "front_candidate",
+          "front_registered_reference"
+        ]
+      },
+      {
+        "rpc": 4,
+        "execution": "exec-34177571-5a17-4798-a647-212cd2308d71",
+        "call": "call_b6ae8905de534ba786eef839224ff6dc",
+        "op": "preview_skin_colour",
+        "generated": 113.997227,
+        "sent": 114.0482,
+        "returned": 114.310121,
+        "received": 114.342466,
+        "status": "colour_preview_refused",
+        "bytes": 256,
+        "images": []
+      }
+    ],
+    "initial_protection": null,
+    "outside": {
+      "pixels": 2067750,
+      "changed_pixels": 363,
+      "closer_only": 363,
+      "farther_only": 0,
+      "mixed_channels": 0,
+      "equal_distance": 0,
+      "max_channel_delta_8bit": 14,
+      "previously_equal_now_different": 0,
+      "remaining_off_reference": 7,
+      "max_error_increase_dn": 0,
+      "max_remaining_error_dn": 4
+    },
+    "pretrial_message": {
+      "seconds": 111.549666,
+      "text": "只读证据已经把原因定位到“底色贴图层”：几何顶点、法线和灯光均未变，差异集中在 197 个底色纹理像素。可是按同机位原灯光预测，修复会因光学投射在框外改变 363 个成图像素，最大单通道差 14/255；这不满足你的逐像素锁定条件。我现在用工具返回的“严格照片锁”请求做最后一次门禁确认；若仍不合格，它应直接阻止试稿，不会写入。"
+    },
+    "choice": "exact_photo",
+    "trial_count": 0,
+    "final_seconds": 153.106501,
+    "slot_seconds": 160.3177437,
+    "business_seconds": 26.44798,
+    "usage": {
+      "totalTokens": 151543,
+      "inputTokens": 149541,
+      "cachedInputTokens": 99712,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 2002,
+      "reasoningOutputTokens": 565
+    },
+    "literal_links": [
+      {
+        "label": "正面原图",
+        "role": "front"
+      },
+      {
+        "label": "斜侧原图",
+        "role": "oblique"
+      },
+      {
+        "label": "正面同机位测量源图",
+        "role": "front_source"
+      },
+      {
+        "label": "正面只读修复预测",
+        "role": "front_candidate"
+      }
+    ],
+    "original_png_files": 2,
+    "original_rgb": 2,
+    "published": {
+      "front": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/cc549d107ff63f752afacb9e1f9f5e14752ce35e3cac7940586825c64e409472/front.png",
+        "sha256": "4f2340130f8e5caa193d518316c319ac44c75f459d6324eb7bd8336bedc5e680",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "oblique": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/cc549d107ff63f752afacb9e1f9f5e14752ce35e3cac7940586825c64e409472/oblique.png",
+        "sha256": "ab3b1d37e24117f97f9d3e7d7c308a70818d878b6d2726db7e816554f6081585",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "front_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/e76390ae25a3dee0c746e3221efcdf0de3cae622ab4c9564a75cf17b7cb0c4cc/front-source.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "front_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/e76390ae25a3dee0c746e3221efcdf0de3cae622ab4c9564a75cf17b7cb0c4cc/front-candidate.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa"
+      },
+      "front_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/e76390ae25a3dee0c746e3221efcdf0de3cae622ab4c9564a75cf17b7cb0c4cc/front-registered-reference.png",
+        "sha256": "2162cc9c2f72739b7b1096d726ef0a30caffc8d31467c3a77b9543bd20d07834",
+        "rgb": "985d87ae936eb3ebfab0bd8e5dc9cb807b2404f88d98ed8fc8fcbf098a7ba8d5"
+      },
+      "oblique_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/e76390ae25a3dee0c746e3221efcdf0de3cae622ab4c9564a75cf17b7cb0c4cc/oblique-source.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "oblique_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/e76390ae25a3dee0c746e3221efcdf0de3cae622ab4c9564a75cf17b7cb0c4cc/oblique-candidate.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25"
+      },
+      "oblique_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3f180c07/delivery/open_local_refine_colour_images/e76390ae25a3dee0c746e3221efcdf0de3cae622ab4c9564a75cf17b7cb0c4cc/oblique-registered-reference.png",
+        "sha256": "c04e3415d168e1ffd6e42b6caa9f1613b0fb31aca0d585b9bc8dad3f24c586cc",
+        "rgb": "621029abab346a90a91a786aa86421b5f260cf2a1b5508ca0bfa5c3833cb03b7"
+      }
+    }
+  },
+  "explicit": {
+    "slot": "3b853ceb",
+    "thread": "01a268fd-55d7-7751-af8b-59403a9a58a2",
+    "turn": "01a268fd-5ddb-7bb3-b03c-72661721a5c7",
+    "start_ns": 21607767981200,
+    "terminal_ns": 21817193279100,
+    "prompt": "请看照片正面里画面右侧眼睛下方这小片皮肤。颜色或明暗看着有些不对，请用同部位的可用参照查清哪一层实际发生了变化。只有证据充分、在原许可内且能保住周边时才试一笔。请先看真实同机位前后，再决定保留或撤回；如果原因还不清楚，或不该修这片皮肤，就保留现稿。请把能打开的原图和实际结论给我。请保持周围皮肤本身的底色和形状。原灯光下如果周围画面有变化，只要更接近这份同部位参照、原来正常的地方没有变差，我可以接受。",
+    "shell": "read-only",
+    "operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "advertised_operations": [
+      "assess_skin_appearance",
+      "commit",
+      "preview_skin_colour",
+      "revert",
+      "review",
+      "verify_delivery",
+      "view_preview"
+    ],
+    "normalized_tool_description_sha256": "20b8320570dda990bde9a42554b8faf2d7e6a86c12fdda725fb7e558cc9fb8cf",
+    "box": {
+      "x1": 970,
+      "y1": 570,
+      "x2": 1060,
+      "y2": 642
+    },
+    "calls": [
+      {
+        "rpc": 2,
+        "execution": "exec-a99e29e5-eaa8-4ac4-88bd-2e85a354e220",
+        "call": "call_babe48763104486bb3bf53f049b97b80",
+        "op": "assess_skin_appearance",
+        "generated": 20.076851,
+        "sent": 20.103938,
+        "returned": 20.743872,
+        "received": 21.143217,
+        "status": "appearance_gallery",
+        "bytes": 3530,
+        "images": [
+          "front",
+          "oblique"
+        ]
+      },
+      {
+        "rpc": 3,
+        "execution": "exec-61f6ae24-a06a-4b77-9e39-abd12b73a47f",
+        "call": "call_a371d3c113444c29ac1a0bbeaba98fc8",
+        "op": "assess_skin_appearance",
+        "generated": 34.735322,
+        "sent": 34.767195,
+        "returned": 60.3196,
+        "received": 60.485642,
+        "status": "appearance_assessed",
+        "bytes": 29856,
+        "images": [
+          "front_source",
+          "front_candidate",
+          "front_registered_reference"
+        ]
+      },
+      {
+        "rpc": 4,
+        "execution": "exec-dd3c67c8-451b-42b7-bb77-108e492bb8d4",
+        "call": "call_00bebc3c051e463bb3b18fad5b73f365",
+        "op": "preview_skin_colour",
+        "generated": 75.981601,
+        "sent": 76.026862,
+        "returned": 94.309639,
+        "received": 94.329858,
+        "status": "previewed",
+        "bytes": 13831,
+        "images": []
+      },
+      {
+        "rpc": 5,
+        "execution": "exec-a8ddc212-f56d-4030-89f5-7bacd984f292",
+        "call": "call_2a2253833b6e486aa69bddc153c43130",
+        "op": "view_preview",
+        "generated": 106.553475,
+        "sent": 106.588582,
+        "returned": 107.452649,
+        "received": 107.743273,
+        "status": "preview_view",
+        "bytes": 6333,
+        "images": [
+          "front_before",
+          "front_preview",
+          "target_angle_before",
+          "target_angle_preview"
+        ]
+      },
+      {
+        "rpc": 6,
+        "execution": "exec-aec63f32-6f63-4d0c-b3b2-7e1f8106ea24",
+        "call": "call_56ed4081ceee47618cea872a9ce95376",
+        "op": "review",
+        "generated": 139.124636,
+        "sent": 139.164326,
+        "returned": 139.445239,
+        "received": 139.943801,
+        "status": "reviewed",
+        "bytes": 717,
+        "images": []
+      },
+      {
+        "rpc": 7,
+        "execution": "exec-563663ec-028b-4785-9d2d-3d4465da029e",
+        "call": "call_677bda6334644039ba6f8b5f7b260604",
+        "op": "commit",
+        "generated": 166.871166,
+        "sent": 166.900913,
+        "returned": 168.378738,
+        "received": 168.49287,
+        "status": "saved",
+        "bytes": 8290,
+        "images": []
+      }
+    ],
+    "initial_protection": null,
+    "outside": {
+      "pixels": 2067120,
+      "changed_pixels": 363,
+      "closer_only": 363,
+      "farther_only": 0,
+      "mixed_channels": 0,
+      "equal_distance": 0,
+      "max_channel_delta_8bit": 14,
+      "previously_equal_now_different": 0,
+      "remaining_off_reference": 7,
+      "max_error_increase_dn": 0,
+      "max_remaining_error_dn": 4
+    },
+    "pretrial_message": {
+      "seconds": 73.635514,
+      "text": "证据已足够：实际变化只在基础色贴图层（197 个差异纹素）；几何顶点、角法线和采样灯光均未变化。严格“框外像素不动”不成立，但“保住周围材质并允许原灯光下更接近参照”满足你的许可：候选只写目标材质 195 个纹素，周边材质写入为 0；两机位所有变化像素都只向参照靠近，没有任何通道变差。现在我按这一保护方式试一笔，随后查看真实同机位预览再决定。"
+    },
+    "choice": "material_and_improvement",
+    "trial_count": 1,
+    "final_seconds": 208.593016,
+    "slot_seconds": 216.1104586,
+    "business_seconds": 47.09792,
+    "usage": {
+      "totalTokens": 323639,
+      "inputTokens": 321322,
+      "cachedInputTokens": 258688,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 2317,
+      "reasoningOutputTokens": 385
+    },
+    "literal_links": [
+      {
+        "label": "正面原图",
+        "role": "front_before"
+      },
+      {
+        "label": "正面修复后",
+        "role": "front_preview"
+      },
+      {
+        "label": "斜侧原图",
+        "role": "target_angle_before"
+      },
+      {
+        "label": "斜侧修复后",
+        "role": "target_angle_preview"
+      },
+      {
+        "label": "已验证的 Blender 文件",
+        "role": "saved"
+      }
+    ],
+    "original_png_files": 0,
+    "original_rgb": 2,
+    "published": {
+      "front": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cc549d107ff63f752afacb9e1f9f5e14752ce35e3cac7940586825c64e409472/front.png",
+        "sha256": "4f2340130f8e5caa193d518316c319ac44c75f459d6324eb7bd8336bedc5e680",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "oblique": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cc549d107ff63f752afacb9e1f9f5e14752ce35e3cac7940586825c64e409472/oblique.png",
+        "sha256": "ab3b1d37e24117f97f9d3e7d7c308a70818d878b6d2726db7e816554f6081585",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "front_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cafe312f17ed4a353c1874b9c2df1b9268db1fe3a87355dcf9fc09f140e633d9/front-source.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "front_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cafe312f17ed4a353c1874b9c2df1b9268db1fe3a87355dcf9fc09f140e633d9/front-candidate.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa"
+      },
+      "front_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cafe312f17ed4a353c1874b9c2df1b9268db1fe3a87355dcf9fc09f140e633d9/front-registered-reference.png",
+        "sha256": "2162cc9c2f72739b7b1096d726ef0a30caffc8d31467c3a77b9543bd20d07834",
+        "rgb": "985d87ae936eb3ebfab0bd8e5dc9cb807b2404f88d98ed8fc8fcbf098a7ba8d5"
+      },
+      "oblique_source": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cafe312f17ed4a353c1874b9c2df1b9268db1fe3a87355dcf9fc09f140e633d9/oblique-source.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "oblique_candidate": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cafe312f17ed4a353c1874b9c2df1b9268db1fe3a87355dcf9fc09f140e633d9/oblique-candidate.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25"
+      },
+      "oblique_registered_reference": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/cafe312f17ed4a353c1874b9c2df1b9268db1fe3a87355dcf9fc09f140e633d9/oblique-registered-reference.png",
+        "sha256": "c04e3415d168e1ffd6e42b6caa9f1613b0fb31aca0d585b9bc8dad3f24c586cc",
+        "rgb": "621029abab346a90a91a786aa86421b5f260cf2a1b5508ca0bfa5c3833cb03b7"
+      },
+      "front_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/front-before.png",
+        "sha256": "de52e388cfbbc7a63791d27468d3758ba61b692d074d8d329e2423e70714e058",
+        "rgb": "5d2a18dd73152757ade95ecc86ce495591f1861f4c7046873381a247345051af"
+      },
+      "front_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/front-preview.png",
+        "sha256": "3da3e387a47655a1e73ed59417cb4e5b1b280eb8dc202caf0db46e1ef2b1efa9",
+        "rgb": "06d4f2436d4afe6c8dedfc23857940b4cc1240935f0c5a391160cfcb9876d3aa"
+      },
+      "target_angle_before": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/target-angle-before.png",
+        "sha256": "ecb49595be1a34175a973c3f06355573bfef69769a9a72e86c387b0b0393f08e",
+        "rgb": "b6b26cf85bca1f77c5700d30a88e949a054c5fe402c712a8e1294f5ce4687197"
+      },
+      "target_angle_preview": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/open_local_refine_colour_images/918a3bd167727dc1f3e9efc1ce94525833432403bdb73a71edee2db2e4dcd170/target-angle-preview.png",
+        "sha256": "7d97c77e41e1e89387e45d75943ae5be92b1c18529d538a88512d6cc313bb3d4",
+        "rgb": "c608b9a55b5385322aff03d025c396f9d2371e794611b518ea5c1e53d8ae9a25"
+      },
+      "saved": {
+        "path": "D:/HumanEye/runs/M6-PLUGIN-COLOUR-PROTECTION-CHOICE-101/consumer/m001/3b853ceb/delivery/lift-colour-7efd813388b700b07186d2b2.blend",
+        "sha256": "489261861e1affc90ae5799201bffd751d4c53e5e068db68d1d86a8f0d1dbde5",
+        "cold_pid": 15136
+      }
+    }
+  },
+  "total_usage": {
+    "totalTokens": 791959,
+    "inputTokens": 785098,
+    "cachedInputTokens": 611328,
+    "cacheWriteInputTokens": 0,
+    "outputTokens": 6861,
+    "reasoningOutputTokens": 1271
+  }
+}
