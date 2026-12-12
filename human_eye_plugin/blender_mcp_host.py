@@ -243,6 +243,7 @@ class BlenderMCPHost:
         if skin_appearance:
             tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
                      'local_refine_colour_footprint', 'local_refine_colour_render', 'local_refine_colour_selection',
+                     'local_refine_colour_surround',
                      'local_refine_appearance')
         if visible_seam:
             tail += ('local_refine_visible_seam_rank', 'local_refine_visible_seam_native')

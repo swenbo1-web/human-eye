@@ -11,6 +11,7 @@ from . import local_refine_appearance_edit as edit
 from . import local_refine_appearance_surface as source
 from . import local_refine_colour_render as colour_render
 from . import local_refine_colour_selection as selection
+from . import local_refine_colour_surround as surround
 from . import local_refine_native as native
 from . import local_refine_visual as visual
 from .local_refine_appearance_surface import require
@@ -147,9 +148,45 @@ def _layer_readings(config, current, archive, scope, summary, active_rgba, clean
     return (changes[0] if len(changes) == 1 else "multiple_layers" if changes else "no_measured_difference", layers)
 
 
-def assess(spec, store, original):
-    if store.get("active"):
-        return kept("review_or_revert_current_draft", active_preview_ref=store["active"]["ref"])
+def _selection_binding(spec):
+    return [spec["picture_ref"], spec["box"]]
+
+
+def _latch_strict(spec, store, items):
+    if spec.get("preserve_outside_photo_pixels") is True and store.get("strict") is None:
+        photo = next((row for row in items.values() if row["picture_ref"] == spec["picture_ref"]), None)
+        box = spec["box"]
+        require(photo and 0 <= box["x1"] < box["x2"] <= photo["width"]
+                and 0 <= box["y1"] < box["y2"] <= photo["height"], "strict_photo_binding_unverified")
+        store["strict"] = _selection_binding(spec)
+        store["assessment"] = None
+        if store.get("active"):
+            store["active"]["review"] = None
+    return store.get("strict")
+
+
+def _forecast_state(result, measured, items, state, rows=None):
+    measured = measured if type(measured) is dict else {"status": "unknown", "reason": measured}
+    if rows is None:
+        rows = surround.pinned_originals(items)
+    result["surround_reference"] = measured
+    result["_surround_images"] = rows
+    result["surround_image_binding"] = native.fingerprint([state, result.get("selection"), measured.get("reference"),
+                                                          [(row["role"], row["sha256"]) for row in rows]])
+    return result
+
+
+def assess(spec, store, original, root):
+    active = store.get("active")
+    predict = bool(spec.get("compare_surround_reference"))
+    if active:
+        if spec.get("preserve_outside_photo_pixels") is True:
+            obj, _ = environment(spec, original)
+            check_fresh(spec, obj, active["identity"])
+            items = photos(spec)
+            _latch_strict(spec, store, items)
+        return kept("review_or_revert_current_draft", active_preview_ref=active["ref"],
+                    strict_photo_constraint=bool(store.get("strict")))
     store["assessment"] = None
     config = spec["skin_appearance"]
     obj, scene = environment(spec, original)
@@ -174,6 +211,10 @@ def assess(spec, store, original):
                 "_appearance_images": list(items.values()), "image_binding": state}
     main = next((key for key, row in items.items() if row["picture_ref"] == spec["picture_ref"]), None)
     require(main is not None and store.get("gallery_identity") == state, "unknown_or_stale_picture_reference")
+    strict = _latch_strict(spec, store, items)
+    if strict and strict != _selection_binding(spec):
+        result = kept("strict_photo_selection_remains_bound", strict_photo_constraint=True)
+        return _forecast_state(result, result["reason"], items, state) if predict else result
     by_view = source.cameras(config)
     samples, low, high = _box_samples(spec, scene, obj, current, by_view, main)
     cover = sum(row["source"]["status"] == "registered_skin" and row["alternate"] is not None
@@ -183,16 +224,20 @@ def assess(spec, store, original):
               "coverage": {"paired": cover, "attempted": len(samples)},
               "identity": {"object": obj.name, "material_slot": config["material_slot"], "uv_map": config["uv_map"],
                            "current_texture_sha256": old_sha, "frame": config["frame"]},
-              "interpretation": "Observed changes relative to this reference. A spot or makeup can be intentional."}
+              "interpretation": "Observed changes relative to this reference. A spot or makeup can be intentional.",
+              "strict_photo_constraint": bool(strict)}
     if not (samples[0]["source"]["status"] == "registered_skin" and samples[0]["alternate"]
             and samples[0]["alternate"]["status"] == "registered_skin"):
-        return kept("selected_point_first_same_skin_not_proven_in_both_views", **common)
+        result = kept("selected_point_first_same_skin_not_proven_in_both_views", **common)
+        return _forecast_state(result, result["reason"], items, state) if predict else result
     if ref is None or spec.get("reference_id") != ref["id"]:
-        return kept("trusted_reference_not_selected_or_available", **common)
+        result = kept("trusted_reference_not_selected_or_available", **common)
+        return _forecast_state(result, result["reason"], items, state) if predict else result
     try:
         archive = _registered_archive(config, current)
     except ValueError as exc:
-        return kept(str(exc), **common)
+        result = kept(str(exc), **common)
+        return _forecast_state(result, result["reason"], items, state) if predict else result
     before, clean = source.pixels(texture.image), source.archived_pixels(ref["texture"])
     require(before.shape == clean.shape and (before[:, :, 3] == 255).all() and (clean[:, :, 3] == 255).all(),
             "texture_alignment_or_opaque_decoding_unverified")
@@ -203,23 +248,67 @@ def assess(spec, store, original):
                             "source_blend_sha256": ref["owner_blend_sha256"], "same_ordered_surface": True}}
     result["footprint"] = footprint
     if not footprint["coverage_complete"]:
-        return {**result, "reason": "selected_texel_footprint_coverage_unknown"}
-    if classification != "base_colour" or not ref["trusted_for_restoration"] or store["attempted"]:
-        return result
-    if not owners:
-        return {**result, "reason": "no_whole_visible_authorized_texel_inside_selection"}
+        reason = "selected_texel_footprint_coverage_unknown"
+    elif classification != "base_colour" or not ref["trusted_for_restoration"]:
+        reason = "no_qualified_colour_edit"
+    elif not owners:
+        reason = "no_whole_visible_authorized_texel_inside_selection"
+    else:
+        reason = None
+    if reason:
+        result["reason"] = reason
+        return _forecast_state(result, reason, items, state) if predict else result
     after = before.copy()
     after[changed] = clean[changed]
+    token = {"obj_uid": str(obj.session_uid), "state": state, "before": before, "after": after,
+             "faces": owners, "original_tex": texture.image.name, "reference": ref["id"],
+             "texel_count": int(changed.sum()), "geometry": current["protected"], "keys": current["shape_keys"],
+             "materials": current["materials"].copy(), "footprint": footprint, "main_view": main,
+             "box": spec["box"], "selection_binding": _selection_binding(spec), "strict_photo_constraint": bool(strict)}
+    scope = native.fingerprint([state, token["selection_binding"], ref, footprint["proposed"]])
+    decisions = store.setdefault("surround_decisions", {})
+    prior = decisions.get(scope)
+    if not predict and prior:
+        if prior["reason"]:
+            return {**result, "reason": prior["reason"]}
+        token["expected_candidate_rgb_sha256"] = prior["candidate"]
+    if len(decisions) >= 128 and scope not in decisions:
+        return {**result, "reason": "colour_surround_decision_scope_limit"}
+    if predict:
+        cached = store.get("surround_cache")
+        credit = store["attempted"]
+        if cached and scope == cached[0]:
+            measured, rows = surround.repeat(spec, token, items, cached[1])
+        else:
+            measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
+        require(store["attempted"] == credit and not store.get("active") and snapshot(spec, obj)[1] == state
+                and native.file_hash(original) == spec["expected_input_sha256"], "colour_surround_live_state_changed")
+        if measured["status"] == "measured" and not measured["cache_hit"]:
+            store["surround_cache"] = (scope, (measured, rows))
+        _forecast_state(result, measured, items, state, rows)
+        if measured["status"] != "measured":
+            if strict and not (prior and prior["measured"]):
+                decisions[scope] = {"reason": measured["reason"], "measured": False}
+            return {**result, "reason": measured["reason"]}
+        reason = surround.strict_result(measured, main) if strict else None
+        if any(view["regions"]["whole"]["previously_equal_now_different"] for view in measured["views"].values()):
+            reason = reason or "surround_previously_reference_equal_pixels_worsened"
+        candidate = {view: reply["rgb_sha256"]["candidate"] for view, reply in measured["views"].items()}
+        if prior and prior["measured"] and prior["candidate"] != candidate:
+            reason = "surround_forecast_not_reproducible_for_same_scope"
+        elif prior and prior["measured"] and prior["reason"]:
+            reason = prior["reason"]
+        decisions[scope] = {"reason": reason, "candidate": candidate, "measured": True}
+        if reason:
+            return {**result, "reason": reason}
+        token["expected_candidate_rgb_sha256"] = candidate
+    if store["attempted"]:
+        return {**result, "reason": "colour_trial_credit_already_used"}
     key = native.token("appearance-assessment")
     result.update(reason="same_source_colour_restoration_available", colour_edit_authorized=True,
                   assessment_ref=key, next_requests={"try_colour": action(spec, "preview_skin_colour",
                                                                            assessment_ref=key, reference_id=ref["id"])})
-    result["strict_photo_constraint"] = spec.get("preserve_outside_photo_pixels", False)
-    store["assessment"] = {"ref": key, "obj_uid": str(obj.session_uid), "state": state, "before": before, "after": after,
-                           "faces": owners, "original_tex": texture.image.name, "reference": ref["id"],
-                           "texel_count": int(changed.sum()), "geometry": current["protected"], "keys": current["shape_keys"],
-                           "materials": current["materials"].copy(), "footprint": footprint, "main_view": main,
-                           "box": spec["box"], "strict_photo_constraint": result["strict_photo_constraint"]}
+    store["assessment"] = {**token, "ref": key}
     return result
 
 
@@ -248,6 +337,9 @@ def preview(spec, store, obj, root):
     require(token and token["ref"] == spec["assessment_ref"] and spec["reference_id"] == token["reference"]
             and not store["active"] and not store["attempted"] and str(obj.session_uid) == token["obj_uid"],
             "assessment_expired_or_not_authorized")
+    strict = store.get("strict")
+    require(strict is None or token["selection_binding"] == strict and token["strict_photo_constraint"],
+            "strict_photo_assessment_rebind_required")
     check_fresh(spec, obj, token["state"])
     folder = visual._visual_root(root)
     before, before_worker = render(spec, obj, folder / "before")
@@ -264,7 +356,7 @@ def preview(spec, store, obj, root):
             measure = colour_render.compare(spec, token, before, after)
             observed = measure["views"][token["main_view"]]
             failure = ("original_light_baseline_pixels_not_reproduced"
-                       if observed["registered_same_state_difference"]["different_pixels"] else
+                       if any(row["registered_same_state_difference"]["different_pixels"] for row in measure["views"].values()) else
                        "original_light_pixels_changed_outside_box" if observed["outside_box"]["different_pixels"] else None)
         native.guard_deadline(spec)
     except BaseException:
@@ -289,7 +381,25 @@ def preview(spec, store, obj, root):
                               "revert": action(spec, "revert", preview_ref=ref)}}
 
 
-def view(spec, obj, draft):
+def _draft_gate(store, draft):
+    strict, observed = store.get("strict"), draft["rendered_fit"]
+    if strict is not None:
+        if draft["source"]["selection_binding"] != strict:
+            return "strict_photo_selection_remains_bound"
+        if observed is None:
+            return "strict_current_draft_has_not_been_measured"
+        if any(row["registered_same_state_difference"]["different_pixels"] for row in observed["views"].values()):
+            return "original_light_baseline_pixels_not_reproduced"
+        if observed["views"][draft["source"]["main_view"]]["outside_box"]["different_pixels"]:
+            return "original_light_pixels_changed_outside_box"
+    expected = draft["source"].get("expected_candidate_rgb_sha256")
+    if expected and (observed is None or any(row["candidate_rgb_sha256"] != expected[view]
+                                             for view, row in observed["views"].items())):
+        return "actual_draft_does_not_reproduce_surround_forecast"
+    return None
+
+
+def view(spec, obj, draft, store):
     worker = None
     if draft["after"] is None:
         draft["after"], worker = render(spec, obj, draft["root"] / uuid4().hex)
@@ -301,12 +411,15 @@ def view(spec, obj, draft):
                 "preview_camera_identity_changed")
         for role, frames in (("before", draft["before"]), ("preview", draft["after"])):
             rows.append({**frames[view_name], "role": f"{view_name}_{role}", "state": role})
+    stop = _draft_gate(store, draft)
+    decisions = {"revert": action(spec, "revert", preview_ref=draft["ref"])}
+    if stop is None:
+        decisions["review"] = action(spec, "review", preview_ref=draft["ref"])
     return {"status": "preview_view", "view_set": "decision", "preview_ref": draft["ref"],
             "preview_render_state_sha256": draft["identity"], "image_binding": draft["identity"],
             "changed_texels": draft["source"]["texel_count"], "rendered_fit": draft["rendered_fit"],
             "_appearance_images": rows, "render_process": worker,
-            "next_requests": {"review": action(spec, "review", preview_ref=draft["ref"]),
-                              "revert": action(spec, "revert", preview_ref=draft["ref"])}}
+            "retention_blocked": stop, "next_requests": decisions}
 
 
 def dispatch(spec, _host):
@@ -322,7 +435,7 @@ def dispatch(spec, _host):
             return result
     if op == "assess_skin_appearance":
         try:
-            result = assess(spec, store, original)
+            result = assess(spec, store, original, root)
         except (ValueError, OSError) as exc:
             result = kept(str(exc))
         return {**result, "native_wall_ns": perf_counter_ns() - now}
@@ -341,7 +454,9 @@ def dispatch(spec, _host):
     current = check_fresh(spec, obj, draft["identity"])
     edit.check_installed(obj, draft["source"], draft["bound"], current)
     if op == "view_preview":
-        return view(spec, obj, draft)
+        return view(spec, obj, draft, store)
+    stop = _draft_gate(store, draft)
+    require(stop is None, stop)
     published = spec.get("appearance_published")
     require(published == [draft["ref"], draft["identity"]], "same_draft_original_photos_not_delivered")
     if op == "review":

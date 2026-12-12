@@ -36,7 +36,7 @@ PNG = b"\x89PNG\r\n\x1a\n"
 def validate(config):
     if (type(config) is not dict or not {"size", "views"} <= config.keys()
             or config.keys() - {"size", "views", "first_view_set", "sides", "closeup", "regional_sampling", "coarse_current_scene",
-                                "seam_controls", "neutral_studio", "registered_colour_views"}
+                                "seam_controls", "neutral_studio", "registered_colour_views", "registered_colour_surround"}
             or ("neutral_studio" in config and type(config["neutral_studio"]) is not bool)
             or config.get("first_view_set", "detail") not in ("detail", "complete", "visible_change")
             or type(config["size"]) is not int or not 256 <= config["size"] <= 1440
@@ -783,7 +783,10 @@ def _worker(request_path):
         if perf_counter_ns() >= job["deadline_ns"]:
             raise ValueError("local_refine_visual_background_deadline")
 
-    if "registered_colour_views" in config:
+    if "registered_colour_surround" in config:
+        surround = importlib.import_module(package.__name__ + ".local_refine_colour_surround")
+        frames = surround.worker_render(source, obj, folder, config, roles, guard)
+    elif "registered_colour_views" in config:
         colour = importlib.import_module(package.__name__ + ".local_refine_colour_render")
         frames = colour.draw(source, folder, config, roles, guard)
     else:
@@ -793,7 +796,8 @@ def _worker(request_path):
             raise ValueError("local_refine_visible_seam_render_source_unqualified")
         seam = importlib.import_module(package.__name__ + ".local_refine_visible_seam_worker")
         frames["portrait"]["render_controls"] = seam.controls(config,source,obj,meshes,folder,guard,render=_render)
-    regional_marks = not shading and "target_angle" in roles and "regional_sampling" in config
+    regional_marks = (not shading and "target_angle" in roles and "regional_sampling" in config
+                      and "registered_colour_surround" not in config)
     closeup_marks = not shading and "closeup" in roles
     if closeup_marks or regional_marks:
         sparse = importlib.import_module(package.__name__ + ".local_refine_sparse")

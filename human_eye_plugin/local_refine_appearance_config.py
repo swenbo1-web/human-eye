@@ -94,6 +94,8 @@ def tool_schema(tool):
                  box={"type": "object", "required": ["x1", "y1", "x2", "y2"], "additionalProperties": False,
                       "properties": {k: {"type": "integer", "minimum": 0} for k in ("x1", "y1", "x2", "y2")}},
                  reference_id={"type": "string", "description": "A registered same-surface source from this gallery."},
+                 compare_surround_reference={"type": "boolean", "description":
+                     "On a boxed assessment with a selected reference, measure the same-light source, permitted candidate, and registered colour reference before any live trial."},
                  preserve_outside_photo_pixels={"type": "boolean", "description":
                      "Set true when the user requires the selected photograph to stay pixel-identical outside the box, including lighting."},
                  assessment_ref={"type": "string"}, view_set={"enum": ["decision"]})
@@ -102,9 +104,13 @@ def tool_schema(tool):
         "current source photos and available reference. Choose a box in one of those photos, and provide its "
         "picture_ref and an appropriate reference_id to assess_skin_appearance. Compare verified texture, "
         "geometry, corner normals and lighting. A colour trial can change only fully contained visible texture "
-        "footprints. Set preserve_outside_photo_pixels=true on the boxed assessment if the user requires the full "
+        "footprints. Use compare_surround_reference=true on the boxed assessment to see the original, achievable "
+        "candidate and registered colour reference under identical lighting before a live trial. The comparison "
+        "reports whether off-box colours move closer to or farther from the reference, and mixed channels. "
+        "Set preserve_outside_photo_pixels=true on the boxed assessment if the user requires the full "
         "rendered image to stay pixel-identical outside the box. Under that condition, the trial is withdrawn if "
-        "the original-light picture differs outside the selection or exact preservation cannot be checked. "
+        "the original-light picture differs outside the selection or exact preservation cannot be checked. This "
+        "constraint stays bound to that selection for the editable session. "
         "If the user authorized editing and the evidence "
         "returns try_colour, send that separate request to try a reversible local colour restoration. View the "
         "exact draft with view_preview (decision). Forward each returned image as an image to see the original, "
@@ -122,7 +128,8 @@ def request(args, default, session):
         raise ValueError("local_refine_session_is_not_editable")
     op = args["op"]
     fields = set(args) - {"op", "session_id"}
-    optional = {"picture_ref", "box", "reference_id", "preserve_outside_photo_pixels"} if op == "assess_skin_appearance" else set()
+    booleans = {"preserve_outside_photo_pixels", "compare_surround_reference"}
+    optional = {"picture_ref", "box", "reference_id"} | booleans if op == "assess_skin_appearance" else set()
     if not FIELDS[op] <= fields or fields - FIELDS[op] - optional:
         raise ValueError("local_refine_appearance_arguments_invalid")
     if op == "assess_skin_appearance" and fields:
@@ -131,9 +138,9 @@ def request(args, default, session):
                 or any(type(v) is not int for v in box.values())
                 or not (0 <= box["x1"] < box["x2"] <= 1440 and 0 <= box["y1"] < box["y2"] <= 1440)):
             raise ValueError("local_refine_appearance_box_and_photo_required")
-    if ("preserve_outside_photo_pixels" in fields and type(args["preserve_outside_photo_pixels"]) is not bool
-            or any(type(args[k]) is not str or not 0 < len(args[k]) <= 160
-                   for k in fields - {"box", "preserve_outside_photo_pixels"})):
+    if (any(type(args[k]) is not bool for k in fields & booleans)
+            or args.get("compare_surround_reference") is True and "reference_id" not in fields
+            or any(type(args[k]) is not str or not 0 < len(args[k]) <= 160 for k in fields - {"box"} - booleans)):
         raise ValueError("local_refine_appearance_arguments_invalid")
     if (op == "commit" and args["delivery"] != "save_copy_and_reopen"
             or "operation_id" in args and not TOKEN.fullmatch(args["operation_id"])

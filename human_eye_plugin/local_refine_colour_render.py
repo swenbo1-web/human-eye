@@ -1,5 +1,6 @@
 """Render a colour draft with its original scene, cameras and image settings."""
 
+from hashlib import sha256
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -123,7 +124,8 @@ def compare(spec, measured, before, after):
         drift, _ = _changes(pinned, start)
         differences, delta = _changes(start, trial)
         receipt = {"whole_image": differences, "registered_same_state_difference": drift,
-                   "before_sha256": a["sha256"], "preview_sha256": b["sha256"], "engine": b["engine"]}
+                   "before_sha256": a["sha256"], "preview_sha256": b["sha256"], "engine": b["engine"],
+                   "candidate_rgb_sha256": sha256(trial.tobytes()).hexdigest()}
         if view == measured["main_view"]:
             pixels = delta[y1:y2, x1:x2]
             receipt["inside_box"] = {"different_pixels": int(np.count_nonzero(pixels)),
