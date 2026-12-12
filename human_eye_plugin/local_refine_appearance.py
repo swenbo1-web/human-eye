@@ -390,18 +390,19 @@ def preview(spec, store, obj, root):
 
 def _draft_gate(store, draft):
     strict, observed = store.get("strict"), draft["rendered_fit"]
+    expected = draft["source"].get("expected_candidate_rgb_sha256")
+    if (strict or expected) and observed is not None:
+        if any(row["registered_same_state_difference"]["different_pixels"] for row in observed["views"].values()):
+            return "original_light_baseline_pixels_not_reproduced"
     if strict is not None:
         if draft["source"]["selection_binding"] != strict:
             return "strict_photo_selection_remains_bound"
         if observed is None:
             return "strict_current_draft_has_not_been_measured"
-        if any(row["registered_same_state_difference"]["different_pixels"] for row in observed["views"].values()):
-            return "original_light_baseline_pixels_not_reproduced"
         if observed["views"][draft["source"]["main_view"]]["outside_box"]["different_pixels"]:
             return "original_light_pixels_changed_outside_box"
-    expected = draft["source"].get("expected_candidate_rgb_sha256")
-    if expected and (observed is None or any(row["candidate_rgb_sha256"] != expected[view]
-                                             for view, row in observed["views"].items())):
+    if expected and (observed is None or expected != {
+            view: row["candidate_rgb_sha256"] for view, row in observed["views"].items()}):
         return "actual_draft_does_not_reproduce_surround_forecast"
     return None
 
