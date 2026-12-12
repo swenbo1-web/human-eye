@@ -65,7 +65,11 @@ def _surround_content(editor, value, args, rows):
     summary["originals_delivery"] = {"status": "complete" if measured else "registered_source_only", "files": delivered}
     summary["inline_image_bytes"] = total
     summary["linked_image_bytes"] = linked_bytes
-    return {**value, "images": metadata}, blocks
+    # Keep the decision, measured counts and original files together in clients
+    # with bounded text. Preserve the full ray and texel inventories after them.
+    detail = {key: value[key] for key in ("selection", "footprint") if key in value}
+    decision = {key: item for key, item in value.items() if key not in detail}
+    return {**decision, "images": metadata, **detail}, blocks
 
 
 def image_content(editor, value, args):
