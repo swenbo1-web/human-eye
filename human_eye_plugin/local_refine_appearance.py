@@ -388,8 +388,15 @@ def assess(spec, store, original, root):
         credit = store["attempted"]
         if cached and scope == cached[0]:
             measured, rows = surround.repeat(spec, token, items, cached[1])
+            if photographic and "uniform_half" in measured:
+                require(patch.halve(token), "photo_cached_uniform_step_unverified")
         else:
             measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
+            if photographic and (initial := patch.halving_evidence(measured)) and patch.halve(token):
+                native.guard_deadline(spec)
+                check_fresh(spec, obj, state)
+                measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
+                measured["uniform_half"] = initial
         require(store["attempted"] == credit and not store.get("active") and snapshot(spec, obj)[1] == state
                 and native.file_hash(original) == spec["expected_input_sha256"], "colour_surround_live_state_changed")
         if measured["status"] == "measured" and not measured["cache_hit"]:

@@ -229,3 +229,41 @@ def apply(current, before, data, footprint, guard):
         "ambiguous_claims": overlaps, "components": groups, "propagation_ns": perf_counter_ns()-t0,
         "domain": "Envelope tested before growth. Unreached cells are unchanged, not established damage."}
     return after, mask, sorted(faces)
+
+
+def halving_evidence(measured):
+    """Only a real, measured worsening can justify a second read-only render."""
+    if (measured.get("status") != "measured" or not measured.get("photo_estimate")
+            or "uniform_half" in measured or set(measured.get("views", {})) != {"front", "oblique"}):
+        return None
+    if not any(v["regions"]["whole"]["max_error_increase_dn"] for v in measured["views"].values()):
+        return None
+    return {"initial_views": measured["views"], "initial_render_process": measured["render_process"],
+            "initial_renders": measured["renders_completed"],
+            "rule": "One uniform halving toward zero across each component with the same verified support."}
+
+
+def halve(token):
+    """Change the dose only. Never resample, cross a boundary, or drop individual cells."""
+    support = token["footprint"]["coherent_support"]
+    if support.get("uniform_half_applied"):
+        raise ValueError("local_refine_colour_uniform_halving_already_applied")
+    groups = support["components"]
+    reduced = [np.trunc(np.asarray(g["step_rgb"])/2).astype(np.int64) for g in groups]
+    proposed = token["footprint"]["proposed"]
+    if not proposed or any(not reduced[row["component"]].any() for row in proposed):
+        return False
+    for row in proposed:
+        x, y = row["texel_top_left"]
+        old = token["before"][-1-y, x, :3].astype(np.int64)
+        now = token["after"][-1-y, x, :3]
+        group = row["component"]
+        if row["delta_rgb"] != groups[group]["step_rgb"] or not np.array_equal(now-old, row["delta_rgb"]):
+            raise ValueError("local_refine_colour_group_step_mismatch")
+        row["full_delta_rgb"] = row["delta_rgb"]
+        row["delta_rgb"] = reduced[group].tolist()
+        now[:] = old + reduced[group]
+    for group, vector in zip(groups, reduced, strict=True):
+        group["effective_step_rgb"] = vector.tolist()
+    support["uniform_half_applied"] = True
+    return True
