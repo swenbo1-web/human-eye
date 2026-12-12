@@ -73,7 +73,17 @@ def configuration(settings, workspace, output):
     views = {key: {"file": pin(photos[key]["file"], ".png", workspace, output),
                    "camera": camera(photos[key]["camera"])} for key in PHOTO_VIEWS}
     ref = settings["reference"]
-    if ref is not None:
+    if type(ref) is dict and "photos" in ref:
+        if (set(ref) != {"id", "native", "photos", "registration", "trusted_for_restoration", "restoration_requested"}
+                or type(ref["id"]) is not str or not TOKEN.fullmatch(ref["id"])
+                or type(ref["trusted_for_restoration"]) is not bool or type(ref["restoration_requested"]) is not bool
+                or type(ref["photos"]) is not dict or set(ref["photos"]) != set(PHOTO_VIEWS)):
+            raise ValueError("local_refine_colour_photo_registration_invalid")
+        ref = {**ref, "native": pin(ref["native"], ".npz", workspace, output),
+               "registration": pin(ref["registration"], ".json", workspace, output),
+               "photos": {role: {"file": pin(record["file"], ".png", workspace, output),
+                                 "camera": camera(record["camera"])} for role, record in ref["photos"].items()}}
+    elif ref is not None:
         if (type(ref) is not dict or set(ref) != {"id", "native", "texture", "owner_blend_sha256", "trusted_for_restoration"}
                 or type(ref["id"]) is not str or not TOKEN.fullmatch(ref["id"])
                 or type(ref["owner_blend_sha256"]) is not str or not SHA.fullmatch(ref["owner_blend_sha256"])

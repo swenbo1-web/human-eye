@@ -45,7 +45,10 @@ def _surround_content(editor, value, args, rows):
     delivered, metadata, blocks, total, linked_bytes = [], [], [], 0, 0
     for row in rows:
         path = Path(row["path"]).resolve(strict=True)
-        if measured:
+        if measured and row["state"] == "registered_reference" and "photos" in editor.spec["skin_appearance"]["reference"]:
+            pin = editor.spec["skin_appearance"]["reference"]["photos"][row["view"]]["file"]
+            valid = str(path) == pin["path"] and row["sha256"] == pin["sha256"]
+        elif measured:
             valid = path.is_relative_to(editor.visual_root.resolve(strict=True))
         else:
             pin = editor.spec["skin_appearance"]["photos"][row["view"]]["file"]
@@ -72,6 +75,10 @@ def _surround_content(editor, value, args, rows):
              "assessment_ref", "next_requests") if k in value}
     first["registered_originals"] = _registered(editor)
     first["comparison_images"] = "Isolated comparison renders, not input files or a live trial." if measured else "Registered sources only."
+    if "photo_estimate" in value:
+        first["photo_estimate"] = value["photo_estimate"]
+        if measured:
+            first["comparison_images"] = "Current re-render, estimated trial re-render and the registered historical photo."
     first["retained_uncertainty"] = value.get("footprint", {}).get("reasons", {})
     if measured and "protection_choice" not in value:
         first["measured_effect"] = {"material": summary["material"],
@@ -99,9 +106,11 @@ def image_content(editor, value, args):
         return value, []
     gallery = value["status"] == "appearance_gallery" and args["op"] == "assess_skin_appearance"
     preview = value["status"] == "preview_view" and args["op"] == "view_preview"
+    history = gallery and "photos" in (editor.spec["skin_appearance"]["reference"] or {})
+    gallery_roles = PHOTO_VIEWS + (("history_front", "history_oblique") if history else ())
     if (not (gallery or preview) or preview and value["preview_ref"] != args["preview_ref"]
             or not SHA.fullmatch(value["image_binding"])
-            or tuple(row["role"] for row in rows) != (PHOTO_VIEWS if gallery else PHOTO_ROLES)):
+            or tuple(row["role"] for row in rows) != (gallery_roles if gallery else PHOTO_ROLES)):
         raise ValueError("local_refine_colour_photo_roles_unverified")
     output = _output(editor)
     output.mkdir(exist_ok=True)
@@ -111,7 +120,10 @@ def image_content(editor, value, args):
     for row in rows:
         path = Path(row["path"]).resolve(strict=True)
         if gallery:
-            registered = editor.spec["skin_appearance"]["photos"][row["role"]]["file"]
+            src = editor.spec["skin_appearance"]
+            if row["role"].startswith("history_"):
+                src = src["reference"]
+            registered = src["photos"][row["role"].removeprefix("history_")]["file"]
             valid_source = str(path) == registered["path"] and row["sha256"] == registered["sha256"]
         else:
             valid_source = path.is_relative_to(editor.visual_root.resolve(strict=True))
@@ -127,6 +139,8 @@ def image_content(editor, value, args):
     if gallery:
         editor._appearance_gallery = value["image_binding"]
     note = "Registered input originals." if gallery else "Same-draft renders. Before renders are not registered originals."
+    if history:
+        note = "Current front and oblique, then same-camera historical front and oblique. Historical albedo unknown."
     return {"status": value["status"], "image_source": note, "registered_originals": _registered(editor),
             **value, "images": metadata, "originals_delivery": {"status": "complete", "files": delivered}}, blocks
 

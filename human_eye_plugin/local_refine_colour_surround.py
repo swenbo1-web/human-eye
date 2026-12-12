@@ -71,6 +71,10 @@ def protection_options(measured, main):
         safer = safer or "one_or_more_reference_channels_would_worsen"
     if not any(row["closer_only"] for row in views.values()):
         safer = safer or "no_measured_colour_improvement"
+    if measured.get("photo_estimate"):
+        if not all(row["closer_only"] for row in views.values()):
+            safer = safer or "photo_improvement_not_measured_in_both_views"
+        exact = exact or safer
     return {"material_and_improvement": {"met": safer is None, "reason": safer},
             "exact_photo": {"met": exact is None, "reason": exact}}
 
@@ -131,15 +135,25 @@ def _assessment_frames(spec, token, items, frames, worker):
         rows.extend({**row, "role": view + "_" + state, "state": state, "view": view}
                     for row, state in zip(originals, STATES, strict=True))
     footprint = token["footprint"]
-    return {"status": "measured", "selected_photo_role": main, "selected_photo_box": box,
+    result = {"status": "measured", "selected_photo_role": main, "selected_photo_box": box,
             "basis": "Three full-size RGB8 images per registered camera under the same original scene and lighting."
                      " The candidate is a private render, with no active trial or edit to the current scene.",
-            "reference": {"id": token["reference"], "texture_sha256": spec["skin_appearance"]["reference"]["texture"]["sha256"],
-                          "coverage": "Registered colour substituted only on this subject's original material slot; other users retained."},
-            "material": {"proposed_texels": token["texel_count"], "retained_differing_texels": footprint["unchanged_atlas_difference_texels"],
+            "material": {"proposed_texels": token["texel_count"],
+                         "retained_differing_texels": footprint.get("unchanged_atlas_difference_texels", footprint.get("estimates_not_applied")),
                          "verified_outside_selection_texel_writes_in_candidate": 0, "live_material_writes": 0},
             "views": regions, "render_process": worker, "renders_completed": len(rows),
             "decoded_image_bytes_per_view": decoded_bytes}, rows
+    summary = result[0]
+    reference = spec["skin_appearance"]["reference"]
+    if "photos" in reference:
+        summary.update(photo_estimate=True, renders_completed=4,
+                       reference={"id": token["reference"], "registration_sha256": reference["registration"]["sha256"],
+                                  "coverage": "Two registered historical images only. Original texture unknown."})
+        summary["material"]["retained_estimates"] = summary["material"].pop("retained_differing_texels")
+    else:
+        summary["reference"] = {"id": token["reference"], "texture_sha256": reference["texture"]["sha256"],
+                                "coverage": "Registered colour substituted only on this subject's original material slot; other users retained."}
+    return result
 
 
 def repeat(spec, token, items, cached):
@@ -181,7 +195,7 @@ def predict(spec, obj, scene, current, token, items, folder):
         worker_identity[0]["threads"] = visual.RENDER_WORKER_THREADS
         settings["registered_colour_surround"] = {"candidate": {"path": str(eligible), "sha256": digest},
             "texel_interpolation": token["texel_interpolation"],
-            "reference": registration["reference"]["texture"], "material_slot": registration["material_slot"],
+            "reference": registration["reference"].get("texture"), "material_slot": registration["material_slot"],
             "uv_map": registration["uv_map"], "old_sha256": registration["current_texture_sha256"],
             "before_rgb8_sha256": _digest(token["before"]), "after_rgb8_sha256": _digest(token["after"]),
             "faces": token["faces"], "texel_count": token["texel_count"],
@@ -189,6 +203,13 @@ def predict(spec, obj, scene, current, token, items, folder):
         _, appearance, _ = visual.context(scene, obj, current["geometry_sha"])
         frames, worker = visual._owned_snapshot(settings, scene, obj, current["geometry_sha"], appearance,
                                                  folder, tuple(rendering.VIEWS), spec["deadline_ns"])
+        if "photos" in registration["reference"]:
+            for role, view in rendering.VIEWS.items():
+                old = registration["reference"]["photos"][view]
+                pin = visual.image_pin(Path(old["file"]["path"]))
+                if pin["sha256"] != old["file"]["sha256"]:
+                    raise ValueError("local_refine_registered_photo_changed")
+                frames[role]["registered_reference"] = {**pin, "camera": {**old["camera"], "crop": None}}
         measured, images = _assessment_frames(spec, token, items, frames, worker)
         return {**measured, "cache_hit": False}, images
     except (OSError, ValueError, RuntimeError) as error:
@@ -245,6 +266,14 @@ def worker_render(scene, obj, folder, config, roles, guard):
     finally:
         edit.remove(obj, bound)
     guard()
+    if job["reference"] is None:
+        restored = source.surface(obj, uv_map)
+        source.require((restored["geometry_sha"], restored["protected"], restored["shape_keys"]) == identity
+                       and np.array_equal(restored["materials"], current["materials"])
+                       and _bound_materials(scene, obj, slot) == materials
+                       and rendering.render_identity(scene) == job["render_identity"],
+                       "photo_worker_restore_unverified")
+        return {role: {state: frames[role] for state, frames in output.items()} for role in roles}
     image = bpy.data.images.load(str(source.source_file(job["reference"])), check_existing=False)
     material = None
     try:

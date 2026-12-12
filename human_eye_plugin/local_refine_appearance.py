@@ -13,6 +13,7 @@ from . import local_refine_colour_render as colour_render
 from . import local_refine_colour_selection as selection
 from . import local_refine_colour_surround as surround
 from . import local_refine_native as native
+from . import local_refine_photo_estimate as estimate
 from . import local_refine_visual as visual
 from .local_refine_appearance_surface import require
 
@@ -236,6 +237,20 @@ def assess(spec, store, original, root):
     require(old_sha == config["current_texture_sha256"], "active_texture_no_longer_matches_registered_photo")
     items = photos(spec)
     ref = config["reference"]
+    photographic = ref is not None and "photos" in ref
+    history = []
+    reference_info = None
+    if photographic:
+        history, match = estimate.validate(spec)
+        reference_info = {"id": ref["id"], "kind": "registered_photo_pair",
+                          "registration_sha256": ref["registration"]["sha256"],
+                          "registered_for_restoration": ref["trusted_for_restoration"],
+                          "restoration_requested": ref["restoration_requested"], "matching_context": match,
+                          "evidence": "Estimated colour correction only. No historical texture. "
+                                      "A difference may be intentional. Compare both views before deciding."}
+    elif ref:
+        reference_info = {"id": ref["id"], "source_blend_sha256": ref["owner_blend_sha256"],
+                          "registered_for_restoration": ref["trusted_for_restoration"]}
     require(store.get("gallery_identity", state) == state, "live_state_no_longer_matches_issued_photo")
     if "picture_ref" not in spec:
         store["gallery_identity"] = state
@@ -252,10 +267,9 @@ def assess(spec, store, original, root):
                           "caller_action_policy": "checked separately by the client, not established by this read"},
                 "photos": {role: {k: row[k] for k in ("picture_ref", "sha256", "width", "height")}
                            for role, row in items.items()},
-                "reference": None if ref is None else {"id": ref["id"], "source_blend_sha256": ref["owner_blend_sha256"],
-                                                       "registered_for_restoration": ref["trusted_for_restoration"]},
+                "reference": reference_info,
                 "editable_region_registered": bool(config["writable_polygons"]),
-                "_appearance_images": list(items.values()), "image_binding": state}
+                "_appearance_images": [*items.values(), *history], "image_binding": state}
     main = next((key for key, row in items.items() if row["picture_ref"] == spec["picture_ref"]), None)
     require(main is not None and store.get("gallery_identity") == state, "unknown_or_stale_picture_reference")
     strict = _latch_strict(spec, store, items)
@@ -288,7 +302,25 @@ def assess(spec, store, original, root):
         result = kept(str(exc), **common)
         return _forecast_state(result, result["reason"], items, state) if predict else result
     decode_start = perf_counter_ns()
-    before, clean = source.pixels(texture.image), source.archived_pixels(ref["texture"])
+    before = source.pixels(texture.image)
+    if photographic:
+        common.update(reference=reference_info, interpretation=reference_info["evidence"])
+        different = [k for k, v in archive.items() if not np.array_equal(v, current[k])]
+        common["different_fields"] = different
+        if not all(match.values()) or different:
+            result = kept("photo_context_or_native_layers_differ", **common)
+            return _forecast_state(result, result["reason"], items, state) if predict else result
+        if not ref["trusted_for_restoration"] or not ref["restoration_requested"]:
+            result = kept("no_trusted_photo_or_explicit_restoration_intent", **common)
+            return _forecast_state(result, result["reason"], items, state) if predict else result
+        if not predict:
+            return kept("photo_estimate_requires_same_light_comparison",
+                        next_requests={"measure": action(spec, "assess_skin_appearance", picture_ref=spec["picture_ref"],
+                                                        reference_id=ref["id"], box=spec["box"],
+                                                        compare_surround_reference=True)}, **common)
+        clean, estimation = estimate.infer(spec, current, obj, scene, by_view, main, before, items)
+    else:
+        clean = source.archived_pixels(ref["texture"])
     decode_ns = perf_counter_ns() - decode_start
     require(before.shape == clean.shape and (before[:, :, 3] == 255).all() and (clean[:, :, 3] == 255).all(),
             "texture_alignment_or_opaque_decoding_unverified")
@@ -296,14 +328,24 @@ def assess(spec, store, original, root):
     if "dense_scan" in footprint:
         footprint["dense_scan"].update(atlas_decode_ns=decode_ns, atlas_dimensions=list(before.shape[1::-1]),
                                         decoded_bytes_per_atlas=before.nbytes)
-    classification, layers = _layer_readings(config, current, archive, owners, footprint, before, clean, samples, spec)
-    result = {**kept("no_qualified_colour_edit", **common), "classification": classification, "layers": layers,
-              "reference": {"id": ref["id"], "texture_sha256": ref["texture"]["sha256"],
-                            "source_blend_sha256": ref["owner_blend_sha256"], "same_ordered_surface": True}}
+    if photographic:
+        classification = "base_colour_estimate" if estimation["consistent_centres"] else "no_concordant_photo_signal"
+        layers = {"base_colour": {"status": classification, "true_texture_error": "unknown"},
+                  "geometry": {"status": "same_ordered_positions"}, "corner_normals": {"status": "identical"},
+                  "lighting": {"status": "same_registered_lighting"}}
+        footprint["estimated_changes"] = footprint.pop("atlas_differing_texels")
+        footprint["estimates_not_applied"] = footprint.pop("unchanged_atlas_difference_texels")
+        result = {**kept("no_qualified_colour_edit", **common), "classification": classification,
+                  "layers": layers, "photo_estimate": estimation}
+    else:
+        classification, layers = _layer_readings(config, current, archive, owners, footprint, before, clean, samples, spec)
+        result = {**kept("no_qualified_colour_edit", **common), "classification": classification, "layers": layers,
+                  "reference": {"id": ref["id"], "texture_sha256": ref["texture"]["sha256"],
+                                "source_blend_sha256": ref["owner_blend_sha256"], "same_ordered_surface": True}}
     result["footprint"] = footprint
     if not footprint["coverage_complete"]:
         reason = "selected_texel_footprint_coverage_unknown"
-    elif classification != "base_colour" or not ref["trusted_for_restoration"]:
+    elif classification not in ("base_colour", "base_colour_estimate") or not ref["trusted_for_restoration"]:
         reason = "no_qualified_colour_edit"
     elif not owners:
         reason = "no_whole_visible_authorized_texel_inside_selection"
@@ -358,6 +400,8 @@ def assess(spec, store, original, root):
         strict_reason = surround.strict_result(measured, main)
         options = surround.protection_options(measured, main)
         reason = strict_reason if strict else None
+        if photographic and not options["material_and_improvement"]["met"]:
+            reason = reason or options["material_and_improvement"]["reason"]
         if any(view["regions"]["whole"]["previously_equal_now_different"] for view in measured["views"].values()):
             reason = reason or "surround_previously_reference_equal_pixels_worsened"
         candidate = {view: reply["rgb_sha256"]["candidate"] for view, reply in measured["views"].items()}
@@ -390,8 +434,11 @@ def check_fresh(spec, obj, expected):
     require(state == expected, "live_state_changed_reobserve_or_revert")
     photos(spec)
     ref = spec["skin_appearance"]["reference"]
-    for pin in (ref["texture"], ref["native"]):
-        source.source_file(pin)
+    if "photos" in ref:
+        estimate.validate(spec)
+    else:
+        for pin in (ref["texture"], ref["native"]):
+            source.source_file(pin)
     return current
 
 
@@ -467,7 +514,11 @@ def preview(spec, store, obj, root):
     return {"status": "previewed", "preview_ref": ref, "protection": policy, "rendered_fit": measure,
             "texel_interpolation": bound["texel_interpolation"],
             "changed_texels": token["texel_count"], "skin_polygons": token["faces"],
-            "actually_restored": token["footprint"]["proposed"], "atlas_difference_texels_preserved": token["footprint"]["unchanged_atlas_difference_texels"],
+            **({"estimated_adjustments": token["footprint"]["proposed"],
+                "original_texture": "unknown", "estimates_not_applied": token["footprint"]["estimates_not_applied"]}
+               if "photos" in registration["reference"] else
+               {"actually_restored": token["footprint"]["proposed"],
+                "atlas_difference_texels_preserved": token["footprint"]["unchanged_atlas_difference_texels"]}),
             "geometry_and_corner_normals_preserved": True, "before_render_process": before_worker,
             "next_requests": {"look": action(spec, "view_preview", preview_ref=ref, view_set="decision"),
                               "revert": action(spec, "revert", preview_ref=ref)}}
