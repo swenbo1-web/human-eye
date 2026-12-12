@@ -456,7 +456,8 @@ def dispatch(spec, _host):
     if op == "view_preview":
         return view(spec, obj, draft, store)
     stop = _draft_gate(store, draft)
-    require(stop is None, stop)
+    if stop is not None:
+        require(False, stop)
     published = spec.get("appearance_published")
     require(published == [draft["ref"], draft["identity"]], "same_draft_original_photos_not_delivered")
     if op == "review":
