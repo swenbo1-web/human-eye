@@ -92,15 +92,15 @@
   },
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-DIRECTION-108",
-    "continue_current_cycle": true,
-    "on_completion": "independent_review_verify_cleanup_publish_both_branches_and_pause",
+    "continue_current_cycle": false,
+    "on_completion": "remain_paused_until_explicit_user_request",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Finish the 108 review and check scoped cleanup. Publish the two M6 branches to the existing GitHub origin, verify both remote tips and pause. No new experiment.",
-    "research_paused": false,
-    "phase": "implementation_running_108",
+    "callback_action": "Review complete. No successor cycle or repeat dispatch.",
+    "research_paused": true,
+    "phase": "paused_after_108",
     "scope": "108",
-    "cleanup_completed": false,
-    "implementation_received": false,
+    "cleanup_completed": true,
+    "implementation_received": true,
     "remote_push": true,
     "prior_closeout_key": "prior_plugin_photo_colour_response_107",
     "pause_after_current": true,
@@ -116,13 +116,16 @@
       },
       "force": false,
       "include_untracked": false,
-      "merge": false
+      "merge": false,
+      "implementation_commit": "8d5b951f6732a54ca42251a07154d7582233b4c0",
+      "review_commit": "1859cd1ff0c14599d9f890a677c4ed1bb548c89e",
+      "mode": "atomic_fast_forward"
     },
     "resume_condition": "New explicit user direction after 108"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-PHOTO-COLOUR-DIRECTION-108",
-    "status": "dispatched_waiting_for_implementation_callback",
+    "status": "independently_reviewed_and_paused",
     "contract": "docs/M6_PLUGIN_PHOTO_COLOUR_DIRECTION_108_TASK.md",
     "contract_blob": "c9f680c8a3aa0b5d9595cf270257b0d06973b391",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
@@ -174,7 +177,7 @@
     "cleanup_required": true,
     "dispatch_attempts": 1,
     "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
+    "awaiting_implementation_callback": false,
     "contract_commit": "98a39a78453cfa8063adbba55e9253c9abcdd4e7",
     "dispatch_receipt": {
       "tool": "send_message_to_thread",
@@ -182,8 +185,47 @@
       "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
       "isError": false,
       "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    }
+      "implementation_results_received": true
+    },
+    "implementation_commit": "8d5b951f6732a54ca42251a07154d7582233b4c0",
+    "candidate_product": "1bc47c9ff32b50c346ec16a099baf489c2baed0d",
+    "implementation_evidence_sha256": "0737e60991914297aa0dd3d2d7dc0998c102d81b46d247a4d804abacbef7af41",
+    "raw_inventory_sha256": "e568fb5fefcda6641765f91aa67702c86567a8235615b41fc6b1207a7cf37fb5",
+    "review": "verification/m6_photo_colour_direction_108_review/README.md",
+    "review_commit": "1859cd1ff0c14599d9f890a677c4ed1bb548c89e",
+    "checks": {
+      "COLOUR": {
+        "path": "verification/m6_photo_colour_direction_108_review/COLOUR.json",
+        "sha256": "93c1039ada37e2018f6028c3d530ee09b16a2bd03c06d84826cc6779248d7967"
+      },
+      "CUSTODY": {
+        "path": "verification/m6_photo_colour_direction_108_review/CUSTODY.json",
+        "sha256": "c46194a8d9fdc72332cce500c7180a25ab227c19e3b79fc67b6479701e4f1cb7"
+      },
+      "LOCKS": {
+        "path": "verification/m6_photo_colour_direction_108_review/LOCKS.json",
+        "sha256": "9beb83ce856af7a5d4940abd14b1210653f1626e1c2d10f18349f78e8c761da1"
+      },
+      "OBSERVATIONS": {
+        "path": "verification/m6_photo_colour_direction_108_review/OBSERVATIONS.json",
+        "sha256": "1d2e4c40ccf1e7c3085f8ee3e70ac5ba3cf3ed858098c3dfb31cdadea3f07669"
+      },
+      "RENDERS": {
+        "path": "verification/m6_photo_colour_direction_108_review/RENDERS.json",
+        "sha256": "b82d0e5e0cdc6182f6efa92ca3c265c8303fc4e8b3b3054831fd488a14f939b3"
+      },
+      "WIRE": {
+        "path": "verification/m6_photo_colour_direction_108_review/WIRE.json",
+        "sha256": "f03d29496dcc5a76b32e5b1df513fab40f8d9f5bba94d6f27ef9c80cb129fd4c"
+      }
+    },
+    "result": "Read-only. Lee beat both comparisons at one of two known locations and one new location. All three exceeded brush limits and showed original-light regressions. Three Artec cases retained the 107 path. No trial, model, delivery or deployment. Stop parameter tuning.",
+    "cleanup_completed": true,
+    "interrupted_runs": 2,
+    "retained_files": 1316,
+    "removed_files": 857,
+    "removed_bytes": 539271376,
+    "next_experiment_dispatch_allowed": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3775,7 +3817,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "108 implementation in progress. User requested publication to GitHub on completion and a pause before any further work. No follow-on cycle authorized.",
+  "last_observed_status": "108 reviewed and closed. Research paused at user request. No new cycle scheduled. Publication scope is the two M6 branches only.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -4537,7 +4579,7 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
     "polling": false,
-    "on_completion": "independent_review_verify_cleanup_publish_both_branches_and_pause"
+    "on_completion": "reviewed_and_paused_no_successor"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
