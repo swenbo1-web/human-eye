@@ -110,8 +110,9 @@ def tool_schema(tool):
         "If intent is unclear, ask before editing. An explicit exact-photo lock cannot be undone. "
         "The assessment is read-only. Blender can still offer one authorized reversible colour trial. View the "
         "exact draft with view_preview (decision). Forward each returned image as an image to see the original, "
-        "then review. Explicitly preserve it with the returned commit request or revert. Use the original image "
-        "links in the response for the user. Unknown causes, healthy tissue and lighting or geometric changes "
+        "then review. Explicitly preserve it with the returned commit request or revert. For a verified save, "
+        "give the user the five user_delivery.links. Original photos come from registration, never the before "
+        "renders. Unknown causes, healthy tissue and lighting or geometric changes "
         "do not authorize a colour edit."
     )
     return tool

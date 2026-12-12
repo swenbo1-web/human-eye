@@ -7,7 +7,7 @@ from struct import unpack
 
 from .local_refine_appearance_config import PHOTO_ROLES, PHOTO_VIEWS, SHA, request
 from .local_refine_colour_surround import STATES
-from .local_refine_originals import _publish, verify_decision_files
+from . import local_refine_colour_files as files
 
 
 MAX_IMAGE = 4 * 1024 * 1024
@@ -41,6 +41,7 @@ def _surround_content(editor, value, args, rows):
         raise ValueError("local_refine_colour_surround_photo_roles_unverified")
     output = _output(editor)
     output.mkdir(exist_ok=True)
+    key = files.group(editor.spec, "comparison", binding)
     delivered, metadata, blocks, total, linked_bytes = [], [], [], 0, 0
     for row in rows:
         path = Path(row["path"]).resolve(strict=True)
@@ -55,8 +56,7 @@ def _surround_content(editor, value, args, rows):
         linked_bytes += len(data)
         if linked_bytes > MAX_TOTAL:
             raise ValueError("local_refine_colour_surround_originals_too_large")
-        delivered.append(_publish(output, binding, row, path, use_frame_role=True, short_role=True,
-                                  label=row["role"].replace("_", " ")))
+        delivered.append(files.publish(output, key, row, data))
         if measured and row["view"] == selected:
             total += len(data)
             metadata.append({key: row[key] for key in ("role", "state", "sha256", "width", "height", "camera")})
@@ -66,11 +66,26 @@ def _surround_content(editor, value, args, rows):
     summary["originals_delivery"] = {"status": "complete" if measured else "registered_source_only", "files": delivered}
     summary["inline_image_bytes"] = total
     summary["linked_image_bytes"] = linked_bytes
-    # Keep the decision, measured counts and original files together in clients
-    # with bounded text. Preserve the full ray and texel inventories after them.
-    detail = {key: value[key] for key in ("selection", "footprint") if key in value}
-    decision = {key: item for key, item in value.items() if key not in detail}
-    return {**decision, "images": metadata, **detail}, blocks
+    # Keep decisions and unknowns readable before either large image or texel inventories.
+    first = {k: value[k] for k in ("status", "classification", "reason", "strict_photo_constraint",
+             "read_only", "writes", "trial_unused", "colour_edit_authorized", "protection_choice",
+             "assessment_ref", "next_requests") if k in value}
+    first["registered_originals"] = _registered(editor)
+    first["comparison_images"] = "Isolated comparison renders, not input files or a live trial." if measured else "Registered sources only."
+    first["retained_uncertainty"] = value.get("footprint", {}).get("reasons", {})
+    if measured and "protection_choice" not in value:
+        first["measured_effect"] = {"material": summary["material"],
+                                    "outside": summary["views"][selected]["regions"]["outside_box"],
+                                    "both_views": {k: v["regions"]["whole"] for k, v in summary["views"].items()}}
+    return {**first, **value, "images": metadata}, blocks
+
+
+def _registered(editor):
+    try:
+        return {"status": "complete", "links": files.originals(
+            _output(editor), editor.spec, editor._appearance_gallery)}
+    except (AttributeError, ValueError, OSError, TypeError):
+        return {"status": "incomplete", "links": {}}
 
 
 def image_content(editor, value, args):
@@ -79,6 +94,8 @@ def image_content(editor, value, args):
         return _surround_content(editor, value, args, comparison)
     rows = value.pop("_appearance_images", [])
     if not rows:
+        if value.get("status") in ("appearance_assessed", "colour_preview_refused", "reverted"):
+            return {"status": value["status"], "registered_originals": _registered(editor), **value}, []
         return value, []
     gallery = value["status"] == "appearance_gallery" and args["op"] == "assess_skin_appearance"
     preview = value["status"] == "preview_view" and args["op"] == "view_preview"
@@ -88,6 +105,8 @@ def image_content(editor, value, args):
         raise ValueError("local_refine_colour_photo_roles_unverified")
     output = _output(editor)
     output.mkdir(exist_ok=True)
+    key = files.group(editor.spec, "registered" if gallery else "review", value["image_binding"],
+                      None if gallery else args["preview_ref"])
     delivered, metadata, blocks, total = [], [], [], 0
     for row in rows:
         path = Path(row["path"]).resolve(strict=True)
@@ -102,11 +121,14 @@ def image_content(editor, value, args):
         total += len(data)
         if total > MAX_TOTAL:
             raise ValueError("local_refine_colour_photo_bytes_unverified")
-        delivered.append(_publish(output, value["image_binding"], row, path, use_frame_role=True, short_role=True,
-                                  label=row["role"].replace("_", " ")))
+        delivered.append(files.publish(output, key, row, data))
         metadata.append({key: row[key] for key in ("role", "state", "sha256", "width", "height", "camera")})
         blocks.append({"type": "image", "mimeType": "image/png", "data": b64encode(data).decode("ascii")})
-    return {**value, "images": metadata, "originals_delivery": {"status": "complete", "files": delivered}}, blocks
+    if gallery:
+        editor._appearance_gallery = value["image_binding"]
+    note = "Registered input originals." if gallery else "Same-draft renders. Before renders are not registered originals."
+    return {"status": value["status"], "image_source": note, "registered_originals": _registered(editor),
+            **value, "images": metadata, "originals_delivery": {"status": "complete", "files": delivered}}, blocks
 
 
 def record_published(editor, args, packet):
@@ -132,16 +154,29 @@ def execute(editor, args, default_session):
     spec = {**args, **editor.spec, "deadline_ns": editor._deadline()}
     operation = args["op"]
     if operation == "verify_delivery":
-        return _verify(editor, spec)
+        proof = _verify(editor, spec)
+        return {"status": proof["status"], "user_delivery": files.package(_output(editor), spec, proof), **proof}
     with service.host.transaction():
         service._check_request_budget("before_local_refine_skin_appearance")
         prior = editor._appearance_published
-        if operation in ("review", "commit") and prior and prior[0][0] == args["preview_ref"]:
-            verify_decision_files(_output(editor), prior[1])
+        # The native prior_commit checks the operation and file before it can write.
+        # A retry must report a previous save even if a public image is now missing.
+        repeat = operation == "commit" and (
+            Path(spec["output_root"]) / ("lift-" + args["operation_id"] + ".json")).is_file()
+        if not repeat and operation in ("review", "commit") and prior and prior[0][0] == args["preview_ref"]:
+            expected = files.decision(_output(editor), spec, *prior[0], [r["sha256"] for r in prior[1]])
+            if ([p.as_posix() for p in expected] != [r["path"] for r in prior[1]]
+                    or tuple(r["role"] for r in prior[1]) != PHOTO_ROLES):
+                raise ValueError("local_refine_colour_preview_files_changed")
             spec["appearance_published"] = prior[0]
         result = service.host.local_refine(spec)
     if operation == "commit" and result.get("status") == "saved":
-        return {**result, "verification": _verify(editor, spec)}
+        try:
+            proof = _verify(editor, spec)
+        except (OSError, ValueError, RuntimeError):
+            proof = {"status": "verification_failed", "verified": False, "reason": "independent_readback_unavailable"}
+        return {"status": "saved", "user_delivery": files.package(_output(editor), spec, proof, result),
+                **result, "verification": proof}
     return result
 
 

@@ -167,6 +167,12 @@ def commit(spec, store, obj, draft, current, root, original, path, receipt):
         native.save_staged_blend(stage, original)
         bound = {key: value for key, value in draft["bound"].items() if key != "patch_file"}
         result = {"status": "saved", "preview_ref": draft["ref"], "review_ref": draft["review"],
+                  "colour_photos": {
+                      "registration": native.fingerprint([spec[k] for k in (
+                          "session_id", "expected_input_sha256", "skin_appearance", "visual")]),
+                      "baseline": draft["source"]["state"], "active": draft["identity"],
+                      "review_sha256": [draft[state][view]["sha256"] for view in ("front", "target_angle")
+                                        for state in ("before", "after")]},
                   "operation_id": spec["operation_id"], "layer": bound["layer"], "object": obj.name,
                   "saved_host_pid": os.getpid(), "path": str(path), "saved_sha256": native.file_hash(stage),
                   "bytes": stage.stat().st_size, "reopen": "verification_pending",
