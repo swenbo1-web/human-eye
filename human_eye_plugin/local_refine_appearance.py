@@ -386,21 +386,32 @@ def assess(spec, store, original, root):
     if predict:
         cached = store.get("surround_cache")
         credit = store["attempted"]
+        prior_rows = []
         if cached and scope == cached[0]:
+            require(cached[2] == native.fingerprint([spec["session_id"], scope, cached[1]]),
+                    "cached_forecast_evidence_changed")
             measured, rows = surround.repeat(spec, token, items, cached[1])
             if photographic and "uniform_half" in measured:
-                require(patch.halve(token), "photo_cached_uniform_step_unverified")
+                replay = dict(measured["uniform_half"])
+                require(patch.halve(token, replay, data) and replay == measured["uniform_half"],
+                        "photo_cached_uniform_step_unverified")
         else:
             measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
-            if photographic and (initial := patch.halving_evidence(measured)) and patch.halve(token):
-                native.guard_deadline(spec)
-                check_fresh(spec, obj, state)
-                measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
-                measured["uniform_half"] = initial
+            if photographic and (initial := patch.halving_evidence(measured)):
+                initial["initial_binding"] = measured["response_binding"]
+                if patch.halve(token, initial, data):
+                    native.guard_deadline(spec)
+                    check_fresh(spec, obj, state)
+                    prior_rows = rows
+                    measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
+                    measured["uniform_half"] = initial
+                elif initial.get("stop"):
+                    measured["retest_refusal"] = initial
         require(store["attempted"] == credit and not store.get("active") and snapshot(spec, obj)[1] == state
                 and native.file_hash(original) == spec["expected_input_sha256"], "colour_surround_live_state_changed")
         if measured["status"] == "measured" and not measured["cache_hit"]:
-            store["surround_cache"] = (scope, (measured, rows))
+            evidence = (measured, rows, prior_rows)
+            store["surround_cache"] = (scope, evidence, native.fingerprint([spec["session_id"], scope, evidence]))
         _forecast_state(result, measured, items, state, rows)
         if measured["status"] != "measured":
             # A failed recheck cannot make a new trial available by omitting

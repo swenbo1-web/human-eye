@@ -243,7 +243,73 @@ def halving_evidence(measured):
             "rule": "One uniform halving toward zero across each component with the same verified support."}
 
 
-def halve(token):
+def response_choice(views, groups):
+    """Use complete RGB counts in both original-light views, never sample coordinates."""
+    if set(views) != {"front", "oblique"}:
+        raise ValueError("local_refine_colour_incomplete_view_pair")
+    worse = set()
+    for view in views.values():
+        counts = view.get("regression_counts_rgb")
+        whole = view["regions"]["whole"]
+        n = whole["mixed_channels"] + whole["farther_only"]
+        if (not isinstance(counts, list) or len(counts) != 3
+                or any(type(k) is not int or not 0 <= k <= n for k in counts)
+                or n != view.get("regression_pixels") or sum(counts) < n
+                or bool(n) != bool(whole["max_error_increase_dn"])):
+            raise ValueError("local_refine_colour_channel_evidence_inconsistent")
+        worse.update(c for c, value in enumerate(counts) if value)
+    if len(worse) != 1 or len(groups) != 1:
+        return None
+    channel, = worse
+    step = groups[0]["step_rgb"]
+    if abs(step[channel]) >= 2 and any(abs(s) >= 2 for i, s in enumerate(step) if i != channel):
+        return channel
+    return None
+
+
+def recheck_direction(token, data, vector):
+    """Certify the same seeds, observations and exact predecessor edges. Never grow again."""
+    before = token["before"]
+    height = before.shape[0]
+    steps, _, evidence = data
+    rows = token["footprint"]["proposed"]
+    keys = {tuple(r["texel_top_left"]): r["hops"] for r in rows}
+    points = [(x, height-1-y) for x, y in keys]
+    if not points or len(keys) != len(rows) or any(p not in evidence for p in points):
+        return None
+    seeds = [i for i, p in enumerate(points) if p in steps]
+    if not seeds or seeds != [i for i, r in enumerate(rows) if r["hops"] == 0]:
+        return None
+    signals = np.stack([evidence[p] for p in points])
+    if signals.shape != (len(points), 2, 3) or not np.isfinite(signals).all():
+        return None
+    if not (signals[:, :, vector != 0] * vector[vector != 0] > 0).all():
+        return None
+    projection = signals @ vector
+    median = np.median(projection[seeds], axis=0)
+    if not (median > 0).all() or not (projection*4 >= median).all():
+        return None
+    limit = int(vector @ vector)
+    peak = 0
+    for row in rows:
+        x, y = row["texel_top_left"]
+        old = before[-1-y, x, :3].astype(np.int64)
+        if np.any(old + vector < 0) or np.any(old + vector > 255):
+            return None
+        if row["hops"]:
+            u, v = row["from_top_left"]
+            if keys.get((u, v)) != row["hops"]-1 or abs(x-u)+abs(y-v) != 1:
+                return None
+            peak = max(peak, abs(int((before[-1-v, u, :3] - old) @ vector)))
+            if peak > limit:
+                return None
+    return {"points": len(points), "seeds": len(seeds), "step_rgb": vector.tolist(),
+            "seed_median_projection": median.tolist(),
+            "minimum_projection_ratio": (projection.min(axis=0)/median).tolist(),
+            "maximum_edge_ratio": peak/limit}
+
+
+def halve(token, initial=None, data=None):
     """Change the dose only. Never resample, cross a boundary, or drop individual cells."""
     support = token["footprint"]["coherent_support"]
     if support.get("uniform_half_applied"):
@@ -253,6 +319,17 @@ def halve(token):
     proposed = token["footprint"]["proposed"]
     if not proposed or any(not reduced[row["component"]].any() for row in proposed):
         return False
+    if initial is not None:
+        channel = response_choice(initial["initial_views"], groups)
+        initial["kept_channel"] = None
+        if channel is not None:
+            reduced[0][channel] = 0
+            initial["kept_channel"] = "RGB"[channel]
+            initial["rule"] = "Hold the sole worsening channel unchanged. Recheck the same paths at the remaining half dose."
+            initial["direction_check"] = recheck_direction(token, data, reduced[0])
+            if initial["direction_check"] is None:
+                initial["stop"] = "photo_adjusted_direction_unverified"
+                return False
     for row in proposed:
         x, y = row["texel_top_left"]
         old = token["before"][-1-y, x, :3].astype(np.int64)

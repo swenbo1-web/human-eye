@@ -89,8 +89,22 @@ def _unknown(reason, items, worker=None, renders=None):
             "interpretation": "No candidate effect was certified under the registered photo conditions."}, pinned_originals(items)
 
 
+def channel_evidence(before, candidate, reference, scores):
+    """Count the whole frame before truncating coordinates for display."""
+    bad = np.abs(candidate.astype(np.int16) - reference) > np.abs(before.astype(np.int16) - reference)
+    counts = np.count_nonzero(bad, axis=(0, 1)).tolist()
+    pixels = bad.any(axis=2)
+    n = int(pixels.sum())
+    if (scores["pixels"] != pixels.size or n != scores["mixed_channels"] + scores["farther_only"]
+            or bool(n) != bool(scores["max_error_increase_dn"])):
+        raise ValueError("local_refine_colour_channel_evidence_inconsistent")
+    return {"regression_counts_rgb": counts, "regression_pixels": n,
+            "regressions_xy": np.argwhere(pixels)[:, ::-1].tolist() if n <= 256 else None}
+
+
 def _assessment_frames(spec, token, items, frames, worker):
     from . import local_refine_colour_render as rendering
+    from .local_refine_native import fingerprint
 
     size = items["front"]["width"]
     main = token["main_view"]
@@ -133,11 +147,10 @@ def _assessment_frames(spec, token, items, frames, worker):
         regions[view] = {"regions": scores, "witness": witness, "source_matches_registered_photo": True,
                          "rgb_sha256": {name: _digest(array) for name, array in zip(STATES, (before, candidate, reference), strict=True)}}
         if "photos" in spec["skin_appearance"]["reference"]:
-            # Keep sparse witnesses for a single conservative exclusion pass.
-            # The final acceptance test always uses the complete RGB arrays.
-            bad = (np.abs(candidate.astype(np.int16) - reference)
-                   > np.abs(before.astype(np.int16) - reference)).any(axis=2)
-            regions[view]["regressions_xy"] = np.argwhere(bad)[:, ::-1].tolist() if bad.sum() <= 256 else None
+            regions[view].update(channel_evidence(before, candidate, reference, scores["whole"]),
+                                 png_sha256={k: r["sha256"] for k, r in zip(STATES, originals, strict=True)},
+                                 camera_sha256=fingerprint(originals[0]["camera"]),
+                                 input_sha256=items[view]["sha256"])
         rows.extend({**row, "role": view + "_" + state, "state": state, "view": view}
                     for row, state in zip(originals, STATES, strict=True))
     footprint = token["footprint"]
@@ -152,7 +165,12 @@ def _assessment_frames(spec, token, items, frames, worker):
     summary = result[0]
     reference = spec["skin_appearance"]["reference"]
     if "photos" in reference:
-        summary.update(photo_estimate=True, renders_completed=4,
+        if set(regions) != {"front", "oblique"}:
+            raise ValueError("local_refine_colour_incomplete_view_pair")
+        binding = fingerprint([spec["session_id"], spec["expected_input_sha256"], token["state"],
+                               token["selection_binding"], reference["registration"]["sha256"],
+                               footprint["proposed"], regions])
+        summary.update(photo_estimate=True, renders_completed=4, response_binding=binding,
                        reference={"id": token["reference"], "registration_sha256": reference["registration"]["sha256"],
                                   "coverage": "Two registered historical images only. Original texture unknown."})
         summary["material"]["retained_estimates"] = summary["material"].pop("retained_differing_texels")
@@ -167,8 +185,8 @@ def repeat(spec, token, items, cached):
     from . import local_refine_visual as visual
     from .local_refine_native import guard_deadline
 
-    measured, rows = cached
-    for row in rows:
+    measured, rows, prior_rows = cached
+    for row in [*rows, *prior_rows]:
         guard_deadline(spec)
         try:
             actual = visual.image_pin(Path(row["path"]))
