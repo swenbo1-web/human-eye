@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:; script-src 'unsafe-inline'">
+<title>Artec · 眼下底色修复</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5f1;color:#222f33;font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif;margin:0}main{max-width:1340px;margin:auto;padding:36px 3.8vw}h1{font-size:clamp(24px,3vw,34px);font-weight:650;line-height:1.25;letter-spacing:-1px;margin:8px 0}header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem}small{letter-spacing:2px;color:#126559;font-size:12px;font-weight:650}p{color:#535e61;margin:5px 0}a{color:#066557;text-decoration:underline;text-underline-offset:.22em}nav{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;padding:20px 0 12px}nav div{display:flex;gap:3px;background:#e5e6e1;border-radius:9px;padding:3px}button{color:#2f4344;cursor:pointer;background:transparent;border:none;font:inherit;font-size:14px;padding:6px 16px;border-radius:7px}button[aria-pressed=true]{background:#174f47;color:white}section{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0;min-width:0}figcaption{display:flex;align-items:center;justify-content:space-between;padding:0 0 9px}figcaption a,footer{font-size:14px}.window{overflow:hidden;position:relative;aspect-ratio:1.37;background:#deddd5;border-radius:10px}.window img{max-width:none;position:absolute;height:auto;display:block}.summary{display:flex;flex-wrap:wrap;align-items:center;gap:10px 32px;padding:15px 0;border-bottom:1px solid #cad1cb}.summary span{font-size:14px;color:#535e61}b{font-variant-numeric:tabular-nums;color:#183f39;font-size:20px}footer{padding:16px 0;color:#647071}footer p{margin:5px 0}#file{border-bottom:1px solid #126559;padding:4px 0;text-decoration:none;font-weight:500}@media(max-width:700px){main{padding:18px 14px}section{grid-template-columns:1fr;gap:10px}button{padding:4px 11px}.window{aspect-ratio:2.05}.summary{gap:5px 14px}nav{padding:12px 0}figcaption{padding-bottom:4px}}
+</style>
+<main>
+<header><div><small>M6　/　102　　ARTEC FACE</small>
+<h1>右侧眼下的底色变化</h1>
+<p>两张图使用同一机位与照明。切换视角或倍率可同步查看细节。</p></div>
+<a id="file" href="__BLEND__">打开已核验的 Blender 副本 ↗</a></header>
+<nav aria-label="照片视角和放大倍数"><div><button data-view="front">正面</button><button data-view="oblique">斜侧</button></div>
+<div><button data-zoom="0">全图</button><button data-zoom="1">1×</button><button data-zoom="3">3×</button><button data-zoom="6">6×</button></div></nav>
+<section>
+<figure><figcaption><strong>修复前 · 题面原件</strong><a id="original">查看原图 ↗</a></figcaption><div class="window"><img alt="题面原图"></div></figure>
+<figure><figcaption><strong>修复后 · 已保留</strong><a id="repaired">查看修复图 ↗</a></figcaption><div class="window"><img alt="实际试稿，已与独立重开件复验"></div></figure>
+</section>
+<div class="summary"><span>恢复纹素　<b>194 / 197</b></span><span>全图更接近参照　<b id="better"></b> 像素</span><span>全图变差　<b>0</b> 像素</span><span>仍与参照不同　<b>5</b> 像素</span></div>
+<footer><p>在完整扫描的底色贴图上人工加入局部色斑，用同一部位的登记底色复原。3 个取样不确定的纹素保留原值。几何、UV 和面角法线保持不变。</p>
+<p>正面选框外 29 个像素受光线反弹影响，均更接近参照。放大只改变显示倍率。照片为独立副本，Blender 链接指向已核验交件，继续编辑时请另存。</p>
+<p>原扫描 <a href="https://www.artec3d.com/3d-models/face">Face · Artec Group inc.</a>　<a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>　·　已对齐、重接 UV 并在固定灯光下渲染。</p></footer>
+</main>
+<script>
+const views=__DATA__;
+let view="front",zoom=6;
+const $=s=>document.querySelector(s);
+function paint(){
+ const rec=views[view], [x,y]=rec.point;
+ const images=document.querySelectorAll(".window img");
+ ["original","repaired"].forEach((name,i)=>{
+  const img=images[i], box=img.parentElement;
+  const src=view+"_"+name+".png";
+  if(img.getAttribute("src")!==src)img.setAttribute("src",src);
+  $("#"+name).href=src;
+  box.style.aspectRatio=zoom?"":"1";
+  const w=box.clientWidth,h=box.clientHeight,z=zoom||w/1440;
+  img.style.width=(1440*z)+"px";
+  img.style.left=(zoom?Math.round(w/2-(x+.5)*z):0)+"px";
+  img.style.top=(zoom?Math.round(h/2-(y+.5)*z):0)+"px";
+  img.style.imageRendering=z>1?"pixelated":"auto";
+ });
+ $("#better").textContent=rec.pixels;
+ document.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view||Number(b.dataset.zoom)===zoom)));
+}
+document.querySelectorAll("button").forEach(b=>b.onclick=()=>{if(b.dataset.view)view=b.dataset.view;else zoom=Number(b.dataset.zoom);paint()});
+window.addEventListener("resize",paint);
+paint();
+</script></html>

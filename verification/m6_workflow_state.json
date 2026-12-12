@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "Can source-guided colour repair transfer to a full 300,000-face scan and 4K texture while preserving uncertain texels and all other users, and do the original two protection tasks still work?",
+    "next_research_question": "Can the final colour delivery preserve exact source bytes and protect registered inputs from subsequent edits while keeping verified drafts, controls and prior links intact?",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,58 +84,53 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_DENSE_SKIN_COLOUR_102_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_COLOUR_FILE_DELIVERY_103_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-DENSE-SKIN-COLOUR-102",
+    "finish_cycle": "M6-PLUGIN-COLOUR-FILE-DELIVERY-103",
     "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Independently audit original full-resolution inputs, UV ownership, both protection decisions, trial and reopened output, actual model receipts, literal links and scoped cleanup. Separate engineering and natural outcomes.",
+    "callback_action": "Verify file isolation, publication and receipt identity, all five literal links on two independent tasks, actual cold-opened edits, strict controls, and scoped cleanup.",
     "research_paused": false,
-    "phase": "implementation_running_102",
-    "scope": "102",
+    "phase": "contract_frozen_103",
+    "scope": "103",
     "cleanup_completed": false,
     "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_colour_protection_choice_101"
+    "prior_closeout_key": "prior_plugin_dense_skin_colour_102"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-DENSE-SKIN-COLOUR-102",
-    "status": "dispatched_waiting_for_implementation_callback",
-    "contract": "docs/M6_PLUGIN_DENSE_SKIN_COLOUR_102_TASK.md",
-    "contract_blob": "22d14ee9b466891e194b8815192ccd4a75e724e1",
+    "id": "M6-PLUGIN-COLOUR-FILE-DELIVERY-103",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_COLOUR_FILE_DELIVERY_103_TASK.md",
+    "contract_blob": "9eb5a33d285679043e4f0606c589d5476060cd87",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_start_head": "9684bddf8ce85e268e2c088aafb5e9917f6de0b6",
-    "baseline_product": "144c8cc57dbdebe6d6ad38fcdd9634f6c7308291",
+    "implementation_start_head": "1cf4811c69daee5e78b5b779f8bee816ba5b8e23",
+    "baseline_product": "d7d28cba91a62028533f7d145571360552fa2724",
     "planning_preflight": {
       "QUALIFICATION": {
-        "path": "verification/m6_dense_skin_colour_102/QUALIFICATION.json",
-        "sha256": "3e0c33d0ca493df3113d73a3559389fb110c6c06d5b0e3e3f95b230cac5ea8d3"
+        "path": "verification/m6_colour_file_delivery_103/QUALIFICATION.json",
+        "sha256": "2f3c59372740be65897da089f2b8595b2783781340794e5e0ac7af6866115bc7"
+      },
+      "DELIVERY": {
+        "path": "verification/m6_colour_file_delivery_103/DELIVERY.json",
+        "sha256": "9422374b0771e533a285a6b0e14b864f2acea5db7038e1a532bf334d40844112"
       }
     },
-    "scope": "Verify local colour restoration on the complete Artec scan and 4096-square source. Preserve global UV ownership, exact two-view visibility, protected texels and both protection choices. Verify editable delivery and original image identity separately.",
+    "scope": "Separate user-facing colour files from protected inputs. Keep the registered originals distinct from rerendered review images and provide the verified original pair, result views and editable file together. Check the two prior natural failures.",
     "independent_research_branch": "codex/m6-variational-manifold-001",
     "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 1,
-    "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
-    "contract_commit": "a2fcc65b8cd81d639a759a651850b043c786b65e",
-    "dispatch_receipt": {
-      "tool": "send_message_to_thread",
-      "hostId": "local",
-      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-      "isError": false,
-      "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    }
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3727,7 +3722,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "101 independently reviewed and scoped cleanup verified. The original implementation chat accepted 102 once. Await its callback for full-scan ordinary and natural results. The preflight establishes eligibility only.",
+  "last_observed_status": "102 independently reviewed and scoped cleanup verified. The 103 preflight reproduces the published input alias on disposable copies and verifies a same-draft link set offline. Contract frozen pending handoff.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -6585,6 +6580,120 @@
       "implementation_received": true,
       "remote_push": false,
       "prior_closeout_key": "prior_plugin_colour_surround_reference_100"
+    }
+  },
+  "prior_plugin_dense_skin_colour_102": {
+    "id": "M6-PLUGIN-DENSE-SKIN-COLOUR-102",
+    "status": "independently_reviewed_and_cleaned",
+    "contract": "docs/M6_PLUGIN_DENSE_SKIN_COLOUR_102_TASK.md",
+    "contract_blob": "22d14ee9b466891e194b8815192ccd4a75e724e1",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "9684bddf8ce85e268e2c088aafb5e9917f6de0b6",
+    "baseline_product": "144c8cc57dbdebe6d6ad38fcdd9634f6c7308291",
+    "planning_preflight": {
+      "QUALIFICATION": {
+        "path": "verification/m6_dense_skin_colour_102/QUALIFICATION.json",
+        "sha256": "3e0c33d0ca493df3113d73a3559389fb110c6c06d5b0e3e3f95b230cac5ea8d3"
+      }
+    },
+    "scope": "Verify local colour restoration on the complete Artec scan and 4096-square source. Preserve global UV ownership, exact two-view visibility, protected texels and both protection choices. Verify editable delivery and original image identity separately.",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": false,
+    "contract_commit": "a2fcc65b8cd81d639a759a651850b043c786b65e",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": true
+    },
+    "implementation_commit": "1cf4811c69daee5e78b5b779f8bee816ba5b8e23",
+    "candidate_product": "d7d28cba91a62028533f7d145571360552fa2724",
+    "review": "verification/m6_dense_skin_colour_102_review/README.md",
+    "review_commit": "cd6d4b0cafce3cf2510c0df645536440178432da",
+    "review_result": "verification/m6_dense_skin_colour_102_review/WIRE.json",
+    "review_result_sha256": "7214a4bdac719096cb72c1f5b77b0a18763ceedd1b05b6c0fa3c79f4a115c572",
+    "review_native": "verification/m6_dense_skin_colour_102_review/COLD.json",
+    "review_native_sha256": "91812fedfe346fa94c8800aabcd675cd85d9eca9c506a47504181006efa7ffd7",
+    "review_custody": "verification/m6_dense_skin_colour_102_review/CUSTODY.json",
+    "review_custody_sha256": "b04b9fa7ce17b4348942db42d77c39d61acb8f0161c903da926bcb85af6e74f5",
+    "review_engineering": "verification/m6_dense_skin_colour_102_review/ENGINEERING.json",
+    "review_engineering_sha256": "36038e0b6d50167068faacaee1468ef560dbeb9e0ff13d117a409ea454ca39b1",
+    "raw_inventory_sha256": "d0066d062d4be51fc4d84174eaa5aa95a4c0309136806da9fc12ae5ea685d4ba",
+    "files": 2325,
+    "retained_bytes": 4891377875,
+    "cleanup_completed": true,
+    "cleanup_files": 683,
+    "cleanup_logical_bytes": 1830705497,
+    "capacity_fixtures_counted_separately": 2,
+    "ordinary_slots": 16,
+    "ordinary_B_slots": 15,
+    "actual_ordinary_calls": 90,
+    "independent_native_reopens": 1,
+    "restored_texels": 194,
+    "retained_uncertain_texels": 3,
+    "decoded_retained_png": 498,
+    "verified_cold_open_records": 46,
+    "natural_positive_editable_deliveries": "1/1",
+    "natural_positive_complete_with_photo_originals": "0/1",
+    "natural_strict_stops": "1/1",
+    "actual_natural_calls": 8,
+    "natural_usage": {
+      "totalTokens": 472449,
+      "inputTokens": 468022,
+      "cachedInputTokens": 385792,
+      "cacheWriteInputTokens": 0,
+      "outputTokens": 4427,
+      "reasoningOutputTokens": 1105
+    },
+    "actual_natural_front_boxes": {
+      "ordinary": {
+        "x1": 960,
+        "y1": 530,
+        "x2": 1040,
+        "y2": 610
+      },
+      "strict": {
+        "x1": 930,
+        "y1": 500,
+        "x2": 1050,
+        "y2": 640
+      }
+    },
+    "final_literal_links": {
+      "open": 10,
+      "given": 10
+    },
+    "final_literal_image_links": {
+      "open": 9,
+      "given": 9
+    },
+    "final_literal_original_links": {
+      "original_bytes": 2,
+      "matching_rgb": 4,
+      "requested": 4
+    },
+    "decision": "Retain isolated dense same-source colour support. Artec edit and strict stop verified. The ordinary answer linked two pixel-identical pre-trial renders instead of the original files. No unrestricted material or speed claim.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-DENSE-SKIN-COLOUR-102",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "Independently audit original full-resolution inputs, UV ownership, both protection decisions, trial and reopened output, actual model receipts, literal links and scoped cleanup. Separate engineering and natural outcomes.",
+      "research_paused": false,
+      "phase": "independently_reviewed_and_cleaned",
+      "scope": "102",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_colour_protection_choice_101"
     }
   }
 }
