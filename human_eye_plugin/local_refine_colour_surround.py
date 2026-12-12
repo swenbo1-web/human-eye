@@ -50,6 +50,31 @@ def strict_result(measured, main):
     return None
 
 
+def protection_options(measured, main):
+    """Judge the two optical requirements independently, never choose for the caller."""
+    material = measured.get("material", {})
+    views = measured.get("views", {})
+    qualified = (measured.get("status") == "measured" and main in views
+                 and set(views) == {"front", "oblique"}
+                 and material.get("proposed_texels", 0) > 0
+                 and material.get("verified_outside_selection_texel_writes_in_candidate") == 0)
+    if not qualified:
+        return {policy: {"met": None, "reason": "registered_effect_unverified"}
+                for policy in ("material_and_improvement", "exact_photo")}
+    views = {view: row["regions"]["whole"] for view, row in views.items()}
+    either = None
+    if any(row["previously_equal_now_different"] for row in views.values()):
+        either = "surround_previously_reference_equal_pixels_worsened"
+    exact = strict_result(measured, main) or either
+    safer = either
+    if any(row["mixed_channels"] or row["farther_only"] or row["max_error_increase_dn"] for row in views.values()):
+        safer = safer or "one_or_more_reference_channels_would_worsen"
+    if not any(row["closer_only"] for row in views.values()):
+        safer = safer or "no_measured_colour_improvement"
+    return {"material_and_improvement": {"met": safer is None, "reason": safer},
+            "exact_photo": {"met": exact is None, "reason": exact}}
+
+
 def pinned_originals(items):
     return [{**items[view], "role": view + "_source_original", "state": "registered_source_original", "view": view}
             for view in ("front", "oblique")]

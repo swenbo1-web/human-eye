@@ -19,7 +19,7 @@ def _verified_file(path, frame):
             raise ValueError("local_refine_original_delivery_file_unverified")
 
 
-def _publish(root, draft, frame, source, *, label=None, use_frame_role=False):
+def _publish(root, draft, frame, source, *, label=None, use_frame_role=False, short_role=False):
     if root.resolve(strict=True) != root:
         raise ValueError("local_refine_original_delivery_root_changed")
     if source.resolve(strict=True) != source or not source.is_file():
@@ -29,7 +29,10 @@ def _publish(root, draft, frame, source, *, label=None, use_frame_role=False):
     if draft_root.resolve(strict=True) != draft_root:
         raise ValueError("local_refine_original_delivery_root_changed")
     role = frame["role"] if use_frame_role else frame["view"]
-    target = draft_root / (role.replace("_", "-") + "-" + frame["sha256"][:24] + ".png")
+    # A colour gallery has one immutable full-size PNG per role and a
+    # directory pinned to the full identity of that observation or draft.
+    suffix = "" if short_role else "-" + frame["sha256"][:24]
+    target = draft_root / (role.replace("_", "-") + suffix + ".png")
     linked = False
     try:
         os.link(source, target)

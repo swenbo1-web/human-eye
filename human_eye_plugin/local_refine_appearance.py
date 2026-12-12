@@ -176,6 +176,32 @@ def _forecast_state(result, measured, items, state, rows=None):
     return result
 
 
+def _offer_choices(spec, result, token, measured, options):
+    main = token["main_view"]
+    outside = measured["views"][main]["regions"]["outside_box"]
+    result["protection_choice"] = {
+        "selected": None, "trial_started": False, "source": "isolated_render_only",
+        "decision": "Use the user's intent after inspecting both effects. Stop if uncertain. "
+                    "Only an explicit eligible preview request can start the one live trial.",
+        "conditions": options,
+        "material_and_improvement": "Preserve surrounding materials and geometry. Accept only a measured "
+                                    "improvement with no channel farther from the reference in either view.",
+        "exact_photo": "Lock the current selection. Any off-box change under original lighting blocks a trial.",
+        "material": measured["material"], "unverified_texels_kept": token["footprint"]["unknown_texels"],
+        "original_lighting_outside_box": outside,
+        "both_whole_views": {key: row["regions"]["whole"] for key, row in measured["views"].items()},
+        "bounds": "Read-only assessment. These counts establish neither the user's permission nor the cause "
+                  "of every light change. Only the two measured cameras are covered."}
+    if "assessment_ref" not in result:
+        return
+    args = dict(assessment_ref=result["assessment_ref"], reference_id=token["reference"])
+    choices = {"check_strict": action(spec, "preview_skin_colour", protection="exact_photo", **args)}
+    if options["material_and_improvement"]["met"]:
+        choices["try_colour"] = action(spec, "preview_skin_colour", protection="material_and_improvement", **args)
+    result.update(next_requests=choices, reason="choose_colour_protection_after_measurement",
+                  colour_edit_authorized=False)
+
+
 def assess(spec, store, original, root):
     active = store.get("active")
     predict = bool(spec.get("compare_surround_reference"))
@@ -203,6 +229,15 @@ def assess(spec, store, original, root):
     if "picture_ref" not in spec:
         store["gallery_identity"] = state
         return {"status": "appearance_gallery", "read_only": True, "writes": 0,
+                "next_assessment": "Select one of these original pictures, a box and a registered reference. "
+                                   "Set compare_surround_reference=true, omitting protection fields to compare "
+                                   "material preservation and exact photo preservation before any choice.",
+                "strict_photo_constraint": bool(store.get("strict")),
+                "scope": {"filesystem_sandbox": "not_visible_to_this_service",
+                          "blender_session": "registered_private_editor",
+                          "trial_unused": not store["attempted"],
+                          "editing_requires": "eligible registered footprint, user permission and a separate preview request",
+                          "caller_action_policy": "checked separately by the client, not established by this read"},
                 "photos": {role: {k: row[k] for k in ("picture_ref", "sha256", "width", "height")}
                            for role, row in items.items()},
                 "reference": None if ref is None else {"id": ref["id"], "source_blend_sha256": ref["owner_blend_sha256"],
@@ -219,7 +254,8 @@ def assess(spec, store, original, root):
     samples, low, high = _box_samples(spec, scene, obj, current, by_view, main)
     cover = sum(row["source"]["status"] == "registered_skin" and row["alternate"] is not None
                 and row["alternate"]["status"] == "registered_skin" for row in samples)
-    common = {"selection": {"picture_ref": spec["picture_ref"], "photo_sha256": items[main]["sha256"],
+    common = {"read_only": True, "trial_unused": not store["attempted"],
+              "selection": {"picture_ref": spec["picture_ref"], "photo_sha256": items[main]["sha256"],
                             "box": spec["box"], "native_probe_samples": samples},
               "coverage": {"paired": cover, "attempted": len(samples)},
               "identity": {"object": obj.name, "material_slot": config["material_slot"], "uv_map": config["uv_map"],
@@ -267,6 +303,8 @@ def assess(spec, store, original, root):
              "box": spec["box"], "selection_binding": _selection_binding(spec), "strict_photo_constraint": bool(strict)}
     scope = native.fingerprint([state, token["selection_binding"], ref, footprint["proposed"]])
     decisions = store.setdefault("surround_decisions", {})
+    if predict and not strict:
+        store["choice_required"] = True
     prior = decisions.get(scope)
     if not predict and prior:
         # An old client may tighten the photo constraint after an ordinary
@@ -275,6 +313,8 @@ def assess(spec, store, original, root):
         if stop:
             return {**result, "reason": stop}
         token["expected_candidate_rgb_sha256"] = prior["candidate"]
+    if not predict and store.get("choice_required") and not strict:
+        return {**result, "reason": "neutral_comparison_requires_explicit_protection_and_current_ticket"}
     if len(decisions) >= 128 and scope not in decisions:
         return {**result, "reason": "colour_surround_decision_scope_limit"}
     if predict:
@@ -297,6 +337,7 @@ def assess(spec, store, original, root):
                 store.pop("surround_cache", None)
             return {**result, "reason": measured["reason"]}
         strict_reason = surround.strict_result(measured, main)
+        options = surround.protection_options(measured, main)
         reason = strict_reason if strict else None
         if any(view["regions"]["whole"]["previously_equal_now_different"] for view in measured["views"].values()):
             reason = reason or "surround_previously_reference_equal_pixels_worsened"
@@ -307,14 +348,20 @@ def assess(spec, store, original, root):
             reason = prior["reason"]
         decisions[scope] = {"reason": reason, "strict_reason": strict_reason, "candidate": candidate, "measured": True}
         if reason:
+            if not strict:
+                _offer_choices(spec, result, token, measured, options)
             return {**result, "reason": reason}
         token["expected_candidate_rgb_sha256"] = candidate
+        if not strict:
+            token["protection_options"] = options
     if store["attempted"]:
         return {**result, "reason": "colour_trial_credit_already_used"}
     key = native.token("appearance-assessment")
     result.update(reason="same_source_colour_restoration_available", colour_edit_authorized=True,
                   assessment_ref=key, next_requests={"try_colour": action(spec, "preview_skin_colour",
                                                                            assessment_ref=key, reference_id=ref["id"])})
+    if "protection_options" in token:
+        _offer_choices(spec, result, token, measured, options)
     store["assessment"] = {**token, "ref": key}
     return result
 
@@ -348,6 +395,22 @@ def preview(spec, store, obj, root):
     require(strict is None or token["selection_binding"] == strict and token["strict_photo_constraint"],
             "strict_photo_assessment_rebind_required")
     check_fresh(spec, obj, token["state"])
+    policy = spec.get("protection")
+    options = token.get("protection_options")
+    if options is not None:
+        require(policy in options, "explicit_protection_choice_required")
+        if policy == "exact_photo":
+            store["strict"] = token["selection_binding"]
+            token["strict_photo_constraint"] = True
+        selected = options[policy]
+        if selected["met"] is not True:
+            store["assessment"] = None
+            return {"status": "colour_preview_refused", "reason": selected["reason"],
+                    "protection": policy, "strict_photo_constraint": bool(store.get("strict")),
+                    "trial_unused": True, "writes": 0, "temporary_live_colour_write": False,
+                    "persistent_scene_writes": 0}
+    else:
+        require(policy is None, "explicit_choice_requires_current_comparison")
     folder = visual._visual_root(root)
     before, before_worker = render(spec, obj, folder / "before")
     check_fresh(spec, obj, token["state"])
@@ -357,14 +420,11 @@ def preview(spec, store, obj, root):
     try:
         current, identity = snapshot(spec, obj)
         edit.check_installed(obj, token, bound, current)
-        if token["strict_photo_constraint"]:
+        if token["strict_photo_constraint"] or options is not None:
             after, after_worker = render(spec, obj, folder / "strict-after")
             check_fresh(spec, obj, identity)
             measure = colour_render.compare(spec, token, before, after)
-            observed = measure["views"][token["main_view"]]
-            failure = ("original_light_baseline_pixels_not_reproduced"
-                       if any(row["registered_same_state_difference"]["different_pixels"] for row in measure["views"].values()) else
-                       "original_light_pixels_changed_outside_box" if observed["outside_box"]["different_pixels"] else None)
+            failure = _draft_gate(store, {"source": token, "rendered_fit": measure})
         native.guard_deadline(spec)
     except BaseException:
         edit.remove(obj, bound)
@@ -381,7 +441,8 @@ def preview(spec, store, obj, root):
     ref = native.token("colour-preview")
     store["active"] = {"ref": ref, "bound": bound, "source": token, "identity": identity, "root": folder,
                        "before": before, "after": after, "rendered_fit": measure, "review": None}
-    return {"status": "previewed", "preview_ref": ref, "changed_texels": token["texel_count"], "skin_polygons": token["faces"],
+    return {"status": "previewed", "preview_ref": ref, "protection": policy, "rendered_fit": measure,
+            "changed_texels": token["texel_count"], "skin_polygons": token["faces"],
             "actually_restored": token["footprint"]["proposed"], "atlas_difference_texels_preserved": token["footprint"]["unchanged_atlas_difference_texels"],
             "geometry_and_corner_normals_preserved": True, "before_render_process": before_worker,
             "next_requests": {"look": action(spec, "view_preview", preview_ref=ref, view_set="decision"),

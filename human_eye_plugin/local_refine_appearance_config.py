@@ -95,24 +95,20 @@ def tool_schema(tool):
                       "properties": {k: {"type": "integer", "minimum": 0} for k in ("x1", "y1", "x2", "y2")}},
                  reference_id={"type": "string", "description": "A registered same-surface source from this gallery."},
                  compare_surround_reference={"type": "boolean", "description":
-                     "On a boxed assessment with a selected reference, measure the same-light source, permitted candidate, and registered colour reference before any live trial."},
+                     "Use true with picture_ref, box and reference_id to measure both protection options before choosing. Read only."},
+                 protection={"enum": ["material_and_improvement", "exact_photo"], "description":
+                     "Only for preview_skin_colour after comparison. material_and_improvement keeps the surrounding materials intact and accepts verified optical improvement. exact_photo requires every off-box pixel to stay identical."},
                  preserve_outside_photo_pixels={"type": "boolean", "description":
-                     "Set true when the user requires the selected photograph to stay pixel-identical outside the box, including lighting."},
+                     "Legacy early lock for an explicit pixel-identical requirement. Omit for a neutral comparison. Once set true, it cannot be relaxed."},
                  assessment_ref={"type": "string"}, view_set={"enum": ["decision"]})
     tool["description"] = (
-        "Check a local change in skin colour or shading. Start assess_skin_appearance without a box to read the "
-        "current source photos and available reference. Choose a box in one of those photos, and provide its "
-        "picture_ref and an appropriate reference_id to assess_skin_appearance. Compare verified texture, "
-        "geometry, corner normals and lighting. A colour trial can change only fully contained visible texture "
-        "footprints. Use compare_surround_reference=true on the boxed assessment to see the original, achievable "
-        "candidate and registered colour reference under identical lighting before a live trial. The comparison "
-        "reports whether off-box colours move closer to or farther from the reference, and mixed channels. "
-        "Set preserve_outside_photo_pixels=true on the boxed assessment if the user requires the full "
-        "rendered image to stay pixel-identical outside the box. Under that condition, the trial is withdrawn if "
-        "the original-light picture differs outside the selection or exact preservation cannot be checked. This "
-        "constraint stays bound to that selection for the editable session. "
-        "If the user authorized editing and the evidence "
-        "returns try_colour, send that separate request to try a reversible local colour restoration. View the "
+        "Inspect skin changes. Start assess_skin_appearance without a box for original photos and references. "
+        "Measure first with assess_skin_appearance(picture_ref, box, reference_id, compare_surround_reference=true). "
+        "Leave protection undecided until you see the two same-light predictions. Protecting surrounding skin "
+        "material differs from keeping every off-box photo pixel identical, since light can bounce. "
+        "After inspection use the user's requirement to choose a returned preview_skin_colour request or stop. "
+        "If intent is unclear, ask before editing. An explicit exact-photo lock cannot be undone. "
+        "The assessment is read-only. Blender can still offer one authorized reversible colour trial. View the "
         "exact draft with view_preview (decision). Forward each returned image as an image to see the original, "
         "then review. Explicitly preserve it with the returned commit request or revert. Use the original image "
         "links in the response for the user. Unknown causes, healthy tissue and lighting or geometric changes "
@@ -130,6 +126,8 @@ def request(args, default, session):
     fields = set(args) - {"op", "session_id"}
     booleans = {"preserve_outside_photo_pixels", "compare_surround_reference"}
     optional = {"picture_ref", "box", "reference_id"} | booleans if op == "assess_skin_appearance" else set()
+    if op == "preview_skin_colour":
+        optional = {"protection"}
     if not FIELDS[op] <= fields or fields - FIELDS[op] - optional:
         raise ValueError("local_refine_appearance_arguments_invalid")
     if op == "assess_skin_appearance" and fields:
@@ -139,6 +137,7 @@ def request(args, default, session):
                 or not (0 <= box["x1"] < box["x2"] <= 1440 and 0 <= box["y1"] < box["y2"] <= 1440)):
             raise ValueError("local_refine_appearance_box_and_photo_required")
     if (any(type(args[k]) is not bool for k in fields & booleans)
+            or ("protection" in args and args["protection"] not in ("material_and_improvement", "exact_photo"))
             or args.get("compare_surround_reference") is True and "reference_id" not in fields
             or any(type(args[k]) is not str or not 0 < len(args[k]) <= 160 for k in fields - {"box"} - booleans)):
         raise ValueError("local_refine_appearance_arguments_invalid")

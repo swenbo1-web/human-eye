@@ -55,7 +55,8 @@ def _surround_content(editor, value, args, rows):
         linked_bytes += len(data)
         if linked_bytes > MAX_TOTAL:
             raise ValueError("local_refine_colour_surround_originals_too_large")
-        delivered.append(_publish(output, binding, row, path, use_frame_role=True, label=row["role"].replace("_", " ")))
+        delivered.append(_publish(output, binding, row, path, use_frame_role=True, short_role=True,
+                                  label=row["role"].replace("_", " ")))
         if measured and row["view"] == selected:
             total += len(data)
             metadata.append({key: row[key] for key in ("role", "state", "sha256", "width", "height", "camera")})
@@ -101,7 +102,7 @@ def image_content(editor, value, args):
         total += len(data)
         if total > MAX_TOTAL:
             raise ValueError("local_refine_colour_photo_bytes_unverified")
-        delivered.append(_publish(output, value["image_binding"], row, path, use_frame_role=True,
+        delivered.append(_publish(output, value["image_binding"], row, path, use_frame_role=True, short_role=True,
                                   label=row["role"].replace("_", " ")))
         metadata.append({key: row[key] for key in ("role", "state", "sha256", "width", "height", "camera")})
         blocks.append({"type": "image", "mimeType": "image/png", "data": b64encode(data).decode("ascii")})
