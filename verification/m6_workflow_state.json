@@ -30,7 +30,7 @@
     "yanyite_lower_leg": "017 的小腿漏检保留为整场质量案例。撤下 M6 拟议的指定小腿测取景对照，已有取景问题归 M4。",
     "language_brief": "docs/HumanEye_M6_Branch_Agent_Brief.md",
     "implementation_plan": "docs/M6_LOCAL_REFINE_BRANCH_DECISION.md",
-    "next_research_question": "Can the model select a photographic reference that supports local colour correction without a clean texture and without harming the surrounding skin?",
+    "next_research_question": "Can local two-view boundary evidence and a coherent correction reduce both texture colour and gradient error without harming the original-light photographs?",
     "next_m4_to_m6_check": {
       "status": "isolated_full_mesh_candidate_two_points_verified_by_ordinary_m6",
       "current_artec_handoff": "verification/m6_m4_artec_surface_handoff/ARTEC_CURRENT.json",
@@ -84,58 +84,61 @@
       "controls": "受挡或换文档后拒用旧帧；风持两框各 0/81 个跨稿同组织对应时，允许分别描述两稿，恢复方向保留未知。M4 第三次主动选区仍由管理员单独验证。",
       "comparison": "只读交接先过普通入口。模型对照用相同意图切换、相同精修工具、同一 18 次总额度，计入 M4 与 M6 的实际调用。分别计同点复认、跨问选点及参照、同稿看图和另存或撤回。"
     },
-    "plan_revision": "docs/M6_PLUGIN_PHOTO_COLOUR_REFERENCE_105_TASK.md",
+    "plan_revision": "docs/M6_PLUGIN_COHERENT_PHOTO_COLOUR_106_TASK.md",
     "natural_delivery_condition": "独立资产与开发来源均通过整片修形对照，并在普通入口只读验证了用户本次选定的方向，才安排一次真实交付。",
     "transition_guide_status": "046 的 Face 单来源、061 岩屹整片未过保留。062 能判落笔前可达性。063 在两份 Yunhex 真试稿上独立证实，轻档半笔只有下方标点接近下沿，中档两点均接近；整片美术效果仍待验证。",
     "direction_review": "docs/M6_PLUGIN_REFINE_USER_DIRECTION_READBACK_047_REVIEW.md",
     "natural_delivery_condition_092": "独立按本轮正题与两项只读负题的资格分流。研究稿不部署；独立分支可自行继续。"
   },
   "after_cycle_closeout": {
-    "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-REFERENCE-105",
+    "finish_cycle": "M6-PLUGIN-COHERENT-PHOTO-COLOUR-106",
     "continue_current_cycle": true,
     "on_completion": "independent_review_and_verify_scoped_cleanup",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Audit runtime separation from intact textures, numerical and visual effects, negatives, cold files and scoped cleanup.",
+    "callback_action": "Verify frozen scoring files, photograph-only input separation, coherent boundary evidence, two actual rendered views, holdout, safety, native delivery and cleanup.",
     "research_paused": false,
-    "phase": "implementation_running_105",
-    "scope": "105",
+    "phase": "contract_frozen_106",
+    "scope": "106",
     "cleanup_completed": false,
     "implementation_received": false,
     "remote_push": false,
-    "prior_closeout_key": "prior_plugin_linear_colour_support_104"
+    "prior_closeout_key": "prior_plugin_photo_colour_reference_105"
   },
   "current_cycle": {
-    "id": "M6-PLUGIN-PHOTO-COLOUR-REFERENCE-105",
-    "status": "dispatched_waiting_for_implementation_callback",
-    "contract": "docs/M6_PLUGIN_PHOTO_COLOUR_REFERENCE_105_TASK.md",
-    "contract_blob": "a945f4fe53e96ec8ec7f2008ba86ef6d5cd324c7",
+    "id": "M6-PLUGIN-COHERENT-PHOTO-COLOUR-106",
+    "status": "contract_frozen_pending_dispatch",
+    "contract": "docs/M6_PLUGIN_COHERENT_PHOTO_COLOUR_106_TASK.md",
+    "contract_blob": "0197332e8191dff935cc64bdd9d1046461b8ee01",
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-    "implementation_start_head": "338b996f25e94cfd07004e2ebdf17560a78f5453",
-    "baseline_product": "709826eadde712f6d6e927b5d9ac8aee2675c096",
+    "implementation_start_head": "c9d1d1180259e2dec707d7f3e152b7b220f9f26b",
+    "baseline_product": "47467a3e5fae2702d3c175e4c47f76ad36527012",
     "planning_preflight": {
-      "PHOTO": {
-        "path": "verification/m6_photo_colour_reference_105/PHOTO.json",
-        "sha256": "9e4eab281df3b7937abb70f5d0f8f10d993cbefa7846c2c58a4426a65f1a5ed0"
+      "BOUND": {
+        "path": "verification/m6_photo_colour_reference_106/BOUND.json",
+        "sha256": "20ec40e5fe67675b67dff0a40301b66270abe3405fe1a938bb4e90a192456579"
+      },
+      "SEED": {
+        "path": "verification/m6_photo_colour_reference_106/SEED.json",
+        "sha256": "433ba120d4ff39fa38725d9a779e018cfaaed01e066205a8f1b20cbe54876179"
+      },
+      "RIM": {
+        "path": "verification/m6_photo_colour_reference_106/RIM.json",
+        "sha256": "5bae9384793b2ad3d9b16b991a72806338f2898bf75407aa1390fe9b874720b0"
+      },
+      "ADMISSIBLE": {
+        "path": "verification/m6_photo_colour_reference_106/ADMISSIBLE.json",
+        "sha256": "e2825d38f5d49f2ba392afde63192b1d41562f4a235f7ccc3a8a7e04840437a7"
       }
     },
-    "scope": "Test limited local colour correction with paired registered photographs as the only historical appearance evidence. Withhold the intact atlas for independent scoring. Retain full visibility, original material protection and delivery rules.",
+    "scope": "Recover a locally coherent colour shift up to its two-view-supported boundary. Measure RGB and gradient errors, verify full Linear protection, indirect-light regressions and new holdout.",
     "independent_research_branch": "codex/m6-variational-manifold-001",
     "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
     "research_branch_dependency": false,
     "candidate_deployed": false,
     "cleanup_required": true,
-    "dispatch_attempts": 1,
-    "dispatch_accepted": true,
-    "awaiting_implementation_callback": true,
-    "contract_commit": "a69b2aa2d1e28fd90d6d797cd62d9d59545f4a62",
-    "dispatch_receipt": {
-      "tool": "send_message_to_thread",
-      "hostId": "local",
-      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
-      "isError": false,
-      "event": "accepted_for_delivery",
-      "implementation_results_received": false
-    }
+    "dispatch_attempts": 0,
+    "dispatch_accepted": false,
+    "awaiting_implementation_callback": false
   },
   "prior_plugin_same_side_transition_dose_093": {
     "id": "M6-PLUGIN-SAME-SIDE-TRANSITION-DOSE-093",
@@ -3727,7 +3730,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "104 independently reviewed and cleanup verified. Original implementation chat accepted 105 once. Await the source-separated photograph-only results. No production deployment.",
+  "last_observed_status": "105 independently reviewed and cleanup verified. 106 feasibility analysis establishes an interior-only obstruction on Artec and tests a wider supported boundary numerically. No 106 engineering outcome inferred. Contract frozen pending handoff.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -6944,6 +6947,112 @@
       "implementation_received": true,
       "remote_push": false,
       "prior_closeout_key": "prior_plugin_colour_file_delivery_103"
+    }
+  },
+  "prior_plugin_photo_colour_reference_105": {
+    "id": "M6-PLUGIN-PHOTO-COLOUR-REFERENCE-105",
+    "status": "independently_reviewed_and_cleaned",
+    "contract": "docs/M6_PLUGIN_PHOTO_COLOUR_REFERENCE_105_TASK.md",
+    "contract_blob": "a945f4fe53e96ec8ec7f2008ba86ef6d5cd324c7",
+    "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+    "implementation_start_head": "338b996f25e94cfd07004e2ebdf17560a78f5453",
+    "baseline_product": "709826eadde712f6d6e927b5d9ac8aee2675c096",
+    "planning_preflight": {
+      "PHOTO": {
+        "path": "verification/m6_photo_colour_reference_105/PHOTO.json",
+        "sha256": "9e4eab281df3b7937abb70f5d0f8f10d993cbefa7846c2c58a4426a65f1a5ed0"
+      }
+    },
+    "scope": "Test limited local colour correction with paired registered photographs as the only historical appearance evidence. Withhold the intact atlas for independent scoring. Retain full visibility, original material protection and delivery rules.",
+    "independent_research_branch": "codex/m6-variational-manifold-001",
+    "research_observed_commit": "c4db09161d3cbd12e19f1bc1cba3898f74ab59eb",
+    "research_branch_dependency": false,
+    "candidate_deployed": false,
+    "cleanup_required": true,
+    "dispatch_attempts": 1,
+    "dispatch_accepted": true,
+    "awaiting_implementation_callback": false,
+    "contract_commit": "a69b2aa2d1e28fd90d6d797cd62d9d59545f4a62",
+    "dispatch_receipt": {
+      "tool": "send_message_to_thread",
+      "hostId": "local",
+      "threadId": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
+      "isError": false,
+      "event": "accepted_for_delivery",
+      "implementation_results_received": true
+    },
+    "implementation_commit": "c9d1d1180259e2dec707d7f3e152b7b220f9f26b",
+    "candidate_product": "47467a3e5fae2702d3c175e4c47f76ad36527012",
+    "review": "verification/m6_photo_colour_reference_105_review/README.md",
+    "review_commit": "94d73ce84c34981ce7085ecd8650abf6e1e48b3e",
+    "review_native": "verification/m6_photo_colour_reference_105_review/COLD.json",
+    "review_native_sha256": "746333e3ec9a1443f9806becd4c23e8d45b9eabaf4261634653c94e4c66578c6",
+    "review_custody": "verification/m6_photo_colour_reference_105_review/CUSTODY.json",
+    "review_custody_sha256": "2a9cb8a44bf75795f27bcb23924ffc00c1e25e61ed5a2943bff490e34116be97",
+    "review_engineering": "verification/m6_photo_colour_reference_105_review/ENGINEERING.json",
+    "review_engineering_sha256": "3f5f4740cf73f40bf4c967d7ad8bb62f7ecec7dfc1e02608f86097a41abd6d36",
+    "review_residual": "verification/m6_photo_colour_reference_105_review/RESIDUAL.json",
+    "review_residual_sha256": "1d2333cb2237049f2b56c49101ee2782a43fe2ad4a622f05e639f987f6590afc",
+    "review_isolation": "verification/m6_photo_colour_reference_105_review/ISOLATION.json",
+    "review_isolation_sha256": "46522f1d175e84a7a15525c142a67250b8c13176c9560b551c383d19dd4bf5e7",
+    "raw_inventory_sha256": "4bcff57709abda48dda2cf83c77b1489b81362f750f1b2cdf62d38f1f584bcd5",
+    "files": 3213,
+    "retained_bytes": 6071070751,
+    "cleanup_completed": true,
+    "cleanup_files": 928,
+    "cleanup_logical_bytes": 1580705625,
+    "ordinary_slots": 29,
+    "actual_ordinary_calls": 79,
+    "app_no_model_calls": 0,
+    "independent_native_reopens": 1,
+    "changed_texels": 107,
+    "fully_restored": 0,
+    "unchanged_damaged": 90,
+    "decoded_retained_png": 663,
+    "verified_cold_open_records": 56,
+    "natural_tasks_planned": 2,
+    "natural_tasks_run": 0,
+    "actual_natural_calls": 0,
+    "engineering_delivered": {
+      "development": 1,
+      "holdout": 0
+    },
+    "atlas_absolute_error": [
+      16548,
+      14217
+    ],
+    "gradient_absolute_error": [
+      5712,
+      7310
+    ],
+    "viewer": "verification/m6_photo_colour_reference_105_review/compare.html",
+    "score_lock_caveat": {
+      "locked_preset_changed": [
+        "context105.py",
+        "score105.py"
+      ],
+      "corrected_scoring_manifest_not_in_lock": true,
+      "scored_with_corr_002_sha256": "a0beaca8b0e35d8c486d68034d20102029d4447a4156e19c063875c76f27143f",
+      "other_final_sources_different_from_corr_002": [
+        "cold105.py",
+        "oracle105.py",
+        "spawn105.py"
+      ]
+    },
+    "decision": "Keep the isolated Artec engineering file. Decline general adoption. Both Lee forecasts failed original-light per-channel checks. All three estimates worsened adjacent colour differences.",
+    "after_cycle_closeout": {
+      "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-REFERENCE-105",
+      "continue_current_cycle": false,
+      "on_completion": "independent_review_and_verify_scoped_cleanup",
+      "next_experiment_dispatch_allowed": false,
+      "callback_action": "Audit runtime separation from intact textures, numerical and visual effects, negatives, cold files and scoped cleanup.",
+      "research_paused": false,
+      "phase": "independently_reviewed_and_cleaned",
+      "scope": "105",
+      "cleanup_completed": true,
+      "implementation_received": true,
+      "remote_push": false,
+      "prior_closeout_key": "prior_plugin_linear_colour_support_104"
     }
   }
 }
