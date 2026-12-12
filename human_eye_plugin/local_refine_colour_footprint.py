@@ -3,7 +3,9 @@
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from fractions import Fraction as Q
+from hashlib import sha256
 from math import ceil, floor, inf, nextafter
+from time import perf_counter_ns
 
 import numpy as np
 
@@ -118,9 +120,27 @@ def _usage(face, polygon, cameras, main, low, high, writable, world, photo_guard
             "pixels": {name: list(map(float, camera.pixels(ray))) for name, camera in cameras.items()}}, on_selection, None
 
 
+def _bounds(rows, uv_scaled, loops, guard, checkpoint, envelope):
+    # Visit every material user in source order, including distant and
+    # unauthorized users. Reject only strict separation of closed bounds.
+    lo, hi = envelope
+    margin = np.asarray(guard, dtype=np.float64)
+    for start in range(0, len(rows), 8192):
+        checkpoint()
+        block = rows[start:start + 8192]
+        triangle_uv = uv_scaled[loops[block]]
+        minima = np.nextafter(triangle_uv.min(axis=1) - margin, -inf)
+        maxima = np.nextafter(triangle_uv.max(axis=1) + margin, inf)
+        take = np.flatnonzero(((maxima >= lo) & (minima <= hi)).all(axis=1))
+        for index in take:
+            yield block[index], minima[index], maxima[index]
+
+
 def _selection(current, changed_mask, using_faces, writable_faces, cameras, main_view, low, high, checkpoint, photo_guard):
+    began = perf_counter_ns()
     if (changed_mask.ndim != 2 or changed_mask.dtype != np.bool_ or not changed_mask.size
-            or max(changed_mask.shape) > 2048 or len(cameras) != 2 or main_view not in cameras):
+            or max(changed_mask.shape) > 4096 or len(current["faces"]) > 300_000
+            or len(cameras) != 2 or main_view not in cameras):
         raise ValueError("texel_image_or_registered_views_unverified")
     mesh = {"points": np.asarray(current["points"], dtype=np.float64), "triangles": current["faces"], "matrix": current["world"]}
     uv = current["uv"]
@@ -143,36 +163,58 @@ def _selection(current, changed_mask, using_faces, writable_faces, cameras, main
     touched = defaultdict(list)
     rejected = {}
     associated = set()
-    differences = defaultdict(list)
-    for y, x in zip(*np.nonzero(changed_mask), strict=True):
-        differences[int(y)].append(int(x))
-    ys = sorted(differences)
+    # Keep only occupied row labels and the overall extent here. Lazily
+    # indexing touched rows bounds all cached column addresses to 32 MiB.
+    differences = {}
+    ys = np.flatnonzero(changed_mask.any(axis=1)).tolist()
+    xs_all = np.flatnonzero(changed_mask.any(axis=0))
+    envelope = ((int(xs_all[0]), ys[0]), (int(xs_all[-1]) + 1, ys[-1] + 1)) if ys else ((0, 0), (0, 0))
     world = contact._World({"subject": mesh})
-    tests = 0
+    tests = clips = indexed = exact_ns = 0
+    dense = len(loops) > 60_000 or max(changed_mask.shape) > 2048
+    candidate_sha, clipped_sha = sha256(), sha256()
     # Scaled binary32 UVs and the dyadic guard are exact in binary64. Direct
     # the broad bounds outwards before filtering candidate integer cell edges.
-    minima = np.nextafter(uv_scaled[loops[rows]].min(axis=1) - np.array(guard, dtype=float), -inf) if rows else []
-    maxima = np.nextafter(uv_scaled[loops[rows]].max(axis=1) + np.array(guard, dtype=float), inf) if rows else []
-    for face, subtotal_low, subtotal_high in zip(rows, minima, maxima, strict=True):
+    for face, subtotal_low, subtotal_high in _bounds(rows, uv_scaled, loops, guard, checkpoint, envelope):
         checkpoint()
+        indexed += 1
         x0, y0 = (ceil(float(q)) - 1 for q in subtotal_low)
         x1, y1 = (floor(float(q)) for q in subtotal_high)
         near_y = ys[bisect_left(ys, y0):bisect_right(ys, y1)]
         triangle = None
         for y in near_y:
+            if y not in differences:
+                differences[y] = np.flatnonzero(changed_mask[y]).astype(np.uint16)
             xs = differences[y]
-            for x in xs[bisect_left(xs, x0):bisect_right(xs, x1)]:
+            for column in xs[bisect_left(xs, x0):bisect_right(xs, x1)]:
+                x = int(column)
                 tests += 1
                 if tests > _MAX_FOOTPRINTS:
                     raise ValueError("selected_colour_footprint_budget")
+                if tests % 128 == 0:
+                    checkpoint()
+                if dense:
+                    line = f"{face},{y},{x}\n".encode("ascii")
+                    candidate_sha.update(line)
+                    started = perf_counter_ns()
                 if triangle is None:
                     triangle = [_rational(row) for row in uv_scaled[loops[face]]]
                 polygon = _face_weights(triangle, x, y, guard)
+                if dense:
+                    exact_ns += perf_counter_ns() - started
                 if not polygon:
                     continue
+                if dense:
+                    clips += 1
+                    clipped_sha.update(line)
+                    for vertex in polygon:
+                        clipped_sha.update((",".join(map(str, vertex[2:])) + "\n").encode("ascii"))
+                    started = perf_counter_ns()
                 key = (y, x)
                 piece, overlaps, reason = _usage(face, polygon, projections, main_view, low, high, face in writable, world,
                                                  photo_guard)
+                if dense:
+                    exact_ns += perf_counter_ns() - started
                 touched[key].append(face)
                 if overlaps:
                     associated.add(key)
@@ -182,7 +224,13 @@ def _selection(current, changed_mask, using_faces, writable_faces, cameras, main
                         rejection.update(reason=reason, face=face)
                 elif piece is not None:
                     yield key, piece
-    yield None, {"associated": len(associated), "associated_keys": associated, "rejected": rejected,
+    metrics = {}
+    if dense:
+        metrics["dense_scan"] = {"material_faces": len(rows), "envelope_faces": indexed, "clipped_parts": clips,
+                                 "candidate_cell_face_tests": tests, "candidate_sha256": candidate_sha.hexdigest(),
+                                 "clipped_sha256": clipped_sha.hexdigest(), "clip_and_project_ns": exact_ns,
+                                 "index_and_accounting_ns": perf_counter_ns() - began - exact_ns}
+    yield None, {**metrics, "associated": len(associated), "associated_keys": associated, "rejected": rejected,
                  "owner_rows": dict(touched), "unassigned": int(changed_mask.sum()) - len(touched),
                  "using_faces": len(rows), "candidate_cell_face_tests": tests, "uv_guard_normalized": float(_UV_GUARD),
                  "photo_border_guard_px": float(photo_guard), "complete": True}

@@ -274,10 +274,15 @@ def assess(spec, store, original, root):
     except ValueError as exc:
         result = kept(str(exc), **common)
         return _forecast_state(result, result["reason"], items, state) if predict else result
+    decode_start = perf_counter_ns()
     before, clean = source.pixels(texture.image), source.archived_pixels(ref["texture"])
+    decode_ns = perf_counter_ns() - decode_start
     require(before.shape == clean.shape and (before[:, :, 3] == 255).all() and (clean[:, :, 3] == 255).all(),
             "texture_alignment_or_opaque_decoding_unverified")
     changed, owners, footprint = selection.select(spec, scene, obj, current, by_view, main, low, high, before, clean)
+    if "dense_scan" in footprint:
+        footprint["dense_scan"].update(atlas_decode_ns=decode_ns, atlas_dimensions=list(before.shape[1::-1]),
+                                        decoded_bytes_per_atlas=before.nbytes)
     classification, layers = _layer_readings(config, current, archive, owners, footprint, before, clean, samples, spec)
     result = {**kept("no_qualified_colour_edit", **common), "classification": classification, "layers": layers,
               "reference": {"id": ref["id"], "texture_sha256": ref["texture"]["sha256"],

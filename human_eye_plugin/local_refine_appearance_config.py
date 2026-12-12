@@ -64,7 +64,7 @@ def configuration(settings, workspace, output):
             or not number(settings["units_m"]) or settings["units_m"] <= 0
             or type(mat) is not int or not 0 <= mat < 256 or type(settings["current_texture_sha256"]) is not str
             or not SHA.fullmatch(settings["current_texture_sha256"]) or type(scope) is not list
-            or len(scope) > 256 or any(type(i) is not int or not 0 <= i < 100_000 for i in scope)
+            or len(scope) > 256 or any(type(i) is not int or not 0 <= i < 300_000 for i in scope)
             or len(set(scope)) != len(scope)):
         raise ValueError("local_refine_colour_trusted_scope_required")
     photos = settings["photos"]

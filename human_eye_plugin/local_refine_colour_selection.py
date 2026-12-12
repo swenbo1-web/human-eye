@@ -1,6 +1,7 @@
 """Link complete texel footprints to the current material and two real photos."""
 
 from collections import Counter
+from time import perf_counter_ns
 
 import bpy
 import numpy as np
@@ -45,6 +46,7 @@ def verify_render_membership(scene, captured):
 
 
 def select(spec, scene, obj, current, cameras, main, low, high, before, reference):
+    begin = perf_counter_ns()
     changed = np.any(before != reference, axis=2)
     selected = np.zeros(changed.shape, dtype=bool)
     height, width = changed.shape
@@ -55,6 +57,7 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
         return selected, [], {**info, "coverage_complete": True, "reasons": {}}
     slot = config["material_slot"]
     using = np.flatnonzero(current["materials"] == slot)
+    scan_ns = perf_counter_ns() - begin
 
     def guard():
         native.guard_deadline(spec)
@@ -65,11 +68,14 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
         return selected, [], {**info, "coverage_complete": False, "reason": scan["reason"],
                               "unknown_texels": int(changed.sum())}
     pieces = scan["qualified"]
+    if "dense_scan" in scan:
+        info["dense_scan"] = dict(scan["dense_scan"], atlas_and_users_ns=scan_ns)
     info.update(associated_texels=scan["associated"], unassigned_texels=scan["unassigned"],
                 considered_material_faces=scan["using_faces"], photo_border_guard_px=scan["photo_border_guard_px"],
                 uv_guard_normalized=scan["uv_guard_normalized"],
                 candidate_cell_face_tests=scan["candidate_cell_face_tests"])
     rejected, visible = dict(scan["rejected"]), {}
+    clip_start = perf_counter_ns()
     if pieces:
         tolerance = native.POSITION_TOLERANCE_M / config["units_m"]
         clips = render.cameras(scene, {view: photo["camera"] for view, photo in config["photos"].items()})
@@ -95,6 +101,7 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
                                   "unknown_texels": len(pieces)}
         rejected.update(visible["rejected"])
         graph = bpy.context.evaluated_depsgraph_get()
+        ray_start = perf_counter_ns()
         for y, x in sorted(visible["clear"]):
             for piece in pieces[y, x]:
                 if (failure := _point_receipt(scene, graph, obj, current, cameras, piece, x, y,
@@ -103,6 +110,9 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
                     break
             else:
                 selected[y, x] = True
+        if "dense_scan" in info:
+            info["dense_scan"].update(native_visibility_ns=ray_start - clip_start,
+                                      address_check_ns=perf_counter_ns() - ray_start)
     accepted = []
     faces = set()
     for y, x in sorted(pieces):
@@ -130,6 +140,10 @@ def _point_receipt(scene, graph, obj, current, cameras, piece, x, y, width, heig
                 and np.linalg.norm(np.asarray(hit["position_world"]) - piece["ray_world"]) <= tolerance
                 and np.floor(np.asarray(hit["uv"]) * (width, height)).tolist() == [x, y])
         if not same:
-            return {"reason": "first_layer_texel_reidentification_unverified", "view": view,
-                    "face": int(piece["face"]), "ray_status": hit["status"]}
+            issue = {"reason": "first_layer_texel_reidentification_unverified", "view": view,
+                     "face": int(piece["face"]), "ray_status": hit["status"]}
+            if max(width, height) > 2048 and hit["status"] == "registered_skin":
+                u, v = np.floor(np.asarray(hit["uv"]) * (width, height)).astype(int)
+                issue.update(hit_face=int(hit["source_polygon"]), hit_texel_top_left=[int(u), height - 1 - int(v)])
+            return issue
     return None

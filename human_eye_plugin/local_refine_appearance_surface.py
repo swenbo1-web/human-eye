@@ -1,6 +1,8 @@
 """Native material and geometric evidence used by the local colour editor."""
 from hashlib import sha256
 from pathlib import Path
+from struct import unpack
+from zipfile import ZipFile
 
 import bpy
 from mathutils import Vector
@@ -11,6 +13,13 @@ from . import local_refine_occlusion as occlusion
 from . import local_refine_shading_native as shading
 from . import local_refine_visual as visual
 from .local_refine_coarse_eye_native import Camera
+
+
+# Limits belong only to the registered colour editor. The existing
+# evaluated-scene budget separately includes other objects and blockers.
+MAX_COLOUR_FACES = 300_000
+MAX_COLOUR_EDGE = 4096
+MAX_ATLAS_BYTES = 32 * 1024 * 1024
 
 
 def require(condition, reason):
@@ -51,12 +60,14 @@ def light_state(scene):
 
 
 def surface(obj, uv_name):
-    state = shading.snapshot(obj)
     mesh = obj.data
+    require(len(mesh.polygons) <= MAX_COLOUR_FACES and len(mesh.loops) == 3 * len(mesh.polygons),
+            "active_uv_or_native_triangle_layout_unverified")
+    state = shading.snapshot(obj)
     uv_map = mesh.uv_layers.get(uv_name)
     loops = state["triangle_loops"]
     require(uv_map is not None and mesh.uv_layers.active == uv_map and uv_map.active_render
-            and len(state["triangles"]) <= 60_000 and len(mesh.polygons) == len(state["triangles"])
+            and len(mesh.polygons) == len(state["triangles"])
             and np.array_equal(state["polygon_map"], np.arange(len(mesh.polygons))),
             "active_uv_or_native_triangle_layout_unverified")
     uv = column(uv_map.uv, "vector", 2, np.float32)
@@ -76,6 +87,11 @@ def read_state(pin, current):
     path = source_file(pin)
     required = ("points", "faces", "uv", "normals", "materials", "world", "lighting")
     require(path.stat().st_size <= 16 * 1024 * 1024, "native_archive_too_large")
+    # Bound decompression as well as the existing compressed-file limit.
+    with ZipFile(path) as archive:
+        members = archive.infolist()
+        require(sum(m.file_size for m in members) <= 64 * 1024 * 1024
+                and len({m.filename for m in members}) == len(members), "native_archive_layout_unverified")
     with np.load(path, allow_pickle=False) as rows:
         require(set(required) <= set(rows.files), "native_archive_fields_unverified")
         archived = {key: rows[key] for key in required}
@@ -125,25 +141,36 @@ def route(material, uv_name):
 def packed_sha(image):
     require(image.source == "FILE" and len(image.packed_files) == 1 and not image.is_dirty
             and not image.is_float and image.colorspace_settings.name == "sRGB", "image_is_not_packed_srgb_still")
-    return sha256(image.packed_files[0].packed_file.data).hexdigest()
+    packed = image.packed_files[0].packed_file
+    require(packed.size <= MAX_ATLAS_BYTES, "registered_texture_too_large")
+    return sha256(packed.data).hexdigest()
 
 
 def pixels(image):
     width, height = image.size[:]
-    require(16 <= width <= 2048 and 16 <= height <= 2048 and image.channels == 4
+    require(16 <= width <= MAX_COLOUR_EDGE and 16 <= height <= MAX_COLOUR_EDGE and image.channels == 4
             and not image.is_float and image.colorspace_settings.name == "sRGB", "image_pixel_format_unverified")
     data = np.empty(width * height * 4, dtype=np.float32)
     image.pixels.foreach_get(data)
     require(np.isfinite(data).all() and np.all((0 <= data) & (data <= 1)), "image_pixel_values_unverified")
-    return np.rint(data.reshape(height, width, 4) * 255).astype(np.uint8)
+    np.multiply(data, 255, out=data)
+    np.rint(data, out=data)
+    return data.reshape(height, width, 4).astype(np.uint8)
 
 
 def archived_pixels(pin):
     path = source_file(pin)
-    require(path.stat().st_size <= 16 * 1024 * 1024, "registered_texture_too_large")
+    require(path.stat().st_size <= MAX_ATLAS_BYTES, "registered_texture_too_large")
+    with path.open("rb") as stream:
+        header = stream.read(24)
+    require(len(header) == 24 and header[:16] == b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR",
+            "registered_texture_header_unverified")
+    dimensions = unpack(">II", header[16:])
+    require(all(16 <= side <= MAX_COLOUR_EDGE for side in dimensions), "image_pixel_format_unverified")
     # Temporary decoding uses Blender's actual byte-backed sRGB image path.
     loaded = bpy.data.images.load(str(path), check_existing=False)
     try:
+        require(tuple(loaded.size) == dimensions, "registered_texture_decode_size_changed")
         return pixels(loaded)
     finally:
         bpy.data.images.remove(loaded)
@@ -201,8 +228,8 @@ def footprint(triangle, width, height):
     coords = triangle.astype(np.float64) * (width, height)
     lower = np.maximum(0, np.floor(coords.min(axis=0) - 1e-9).astype(int))
     upper = np.minimum((width - 1, height - 1), np.floor(coords.max(axis=0) + 1e-9).astype(int))
+    require(int(np.prod(upper - lower + 1)) <= 40_000, "single_face_texel_budget_unverified")
     x, y = np.meshgrid(np.arange(lower[0], upper[0] + 1), np.arange(lower[1], upper[1] + 1))
-    require(x.size <= 40_000, "single_face_texel_budget_unverified")
     centres = np.column_stack((x.ravel() + .5, y.ravel() + .5))
     edges = np.roll(coords, -1, axis=0) - coords
     axes = np.column_stack((edges[:, 1], -edges[:, 0]))
