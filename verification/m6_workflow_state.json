@@ -93,16 +93,32 @@
   "after_cycle_closeout": {
     "finish_cycle": "M6-PLUGIN-PHOTO-COLOUR-DIRECTION-108",
     "continue_current_cycle": true,
-    "on_completion": "independent_review_and_verify_scoped_cleanup",
+    "on_completion": "independent_review_verify_cleanup_publish_both_branches_and_pause",
     "next_experiment_dispatch_allowed": false,
-    "callback_action": "Verify frozen inputs and independent test timing, observation matrix, calibration, estimates against truth, effects in native renders, read-only isolation and cleanup.",
+    "callback_action": "Finish the 108 review and check scoped cleanup. Publish the two M6 branches to the existing GitHub origin, verify both remote tips and pause. No new experiment.",
     "research_paused": false,
     "phase": "implementation_running_108",
     "scope": "108",
     "cleanup_completed": false,
     "implementation_received": false,
-    "remote_push": false,
-    "prior_closeout_key": "prior_plugin_photo_colour_response_107"
+    "remote_push": true,
+    "prior_closeout_key": "prior_plugin_photo_colour_response_107",
+    "pause_after_current": true,
+    "publication": {
+      "repository": "swenbo1-web/human-eye",
+      "branches": [
+        "codex/m6-candidate-value",
+        "codex/m6-model-selection-001"
+      ],
+      "heads_before": {
+        "codex/m6-candidate-value": "aaea41714f94b568842e3ba8db7037eb24e69734",
+        "codex/m6-model-selection-001": "d237926b72c04a693481db915d474cd683f268a5"
+      },
+      "force": false,
+      "include_untracked": false,
+      "merge": false
+    },
+    "resume_condition": "New explicit user direction after 108"
   },
   "current_cycle": {
     "id": "M6-PLUGIN-PHOTO-COLOUR-DIRECTION-108",
@@ -3759,7 +3775,7 @@
   "reviewed_plan_commit": "430b4edffbad7b04ac328271989edc4743b2a68c",
   "product_base_commit": "6c93f2375d1073b33e721a168f1fcf610ac6dbdc",
   "last_wait_cursor": "5f84767d-1dcb-429b-adee-7dbf46f6ad6b:32",
-  "last_observed_status": "107 independently reviewed, cleanup and cold checks complete. The original implementation thread accepted 108 once. Its next callback requires verification of the fresh area, two-view weighted estimates, full-frame regressions, read-only boundary and cleanup. No deployment.",
+  "last_observed_status": "108 implementation in progress. User requested publication to GitHub on completion and a pause before any further work. No follow-on cycle authorized.",
   "pending_followup": false,
   "reviewed_deliveries": [
     {
@@ -4521,7 +4537,7 @@
     "implementation_thread_id": "01a1d9cc-0cc2-7702-ba1f-7e210022ba6b",
     "callback_to": "01a1d986-24a4-73f1-9689-6845d1f01ef3",
     "polling": false,
-    "on_completion": "independent_review_and_verify_108_cleanup"
+    "on_completion": "independent_review_verify_cleanup_publish_both_branches_and_pause"
   },
   "dispatch_plugin_expression_guided_skin_repair_073_history": {
     "cycle_id": "M6-PLUGIN-EXPRESSION-GUIDED-SKIN-REPAIR-073",
