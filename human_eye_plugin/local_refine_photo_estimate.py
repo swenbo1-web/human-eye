@@ -107,6 +107,7 @@ def step(residuals):
 
 def infer(spec, current, obj, scene, cameras, main, before, items):
     import bpy
+    from . import local_refine_photo_patch as patch
     from . import local_refine_native as native
     from . import local_refine_appearance_surface as source
     from . import local_refine_colour_render as rendering
@@ -135,24 +136,33 @@ def infer(spec, current, obj, scene, cameras, main, before, items):
     delta = step(signals(locations, images, guard))
     support = np.flatnonzero(delta.any(1))
     _require(len(support) <= 12000, "photo_candidate_budget")
-    proposal = before.copy()
+    neighbourhood = patch.envelope(keys, delta)
+    _require(len(neighbourhood) <= 12000, "photo_neighbourhood_budget")
+    paired = patch.paired_signals(xyz[neighbourhood], {k: v["camera"] for k, v in items.items()}, images)
     graph = bpy.context.evaluated_depsgraph_get()
     tol = native.POSITION_TOLERANCE_M / settings["units_m"]
-    skipped = 0
-    for i in support:
+    mask = np.zeros(before.shape[:2], dtype=bool)
+    steps, source_faces, evidence, missing = {}, {}, {}, []
+    for i, readings in zip(neighbourhood, paired, strict=True):
         guard()
+        x, y = map(int, keys[i])
         for cam in cameras.values():
             hit = source.at_pixel(scene, graph, cam, cam.pixels(xyz[i]), obj, current, slot)
             if (hit["status"] != "registered_skin" or hit["source_polygon"] != owners[i]
                     or np.linalg.norm(xyz[i] - hit["position_world"]) > tol
                     or np.max(np.abs(hit["uv"] - (keys[i]+.5) / wh)) > 2.**-20):
+                missing.append([x, wh[1]-1-y])
                 break
         else:
-            x, y = keys[i]
-            proposal[y, x, :3] = np.clip(before[y, x, :3] + delta[i], 0, 255)
-            continue
-        skipped += 1
-    return proposal, dict(method="paired_3x3_minimum_agreement", minimum_signed_rgb8=LIMIT, samples_per_channel=18,
-                          unique_centres=len(keys), consistent_centres=len(support), unavailable_centres=skipped,
-                          correction_sha256=sha256(np.column_stack((keys[support], delta[support])).astype("<i4").tobytes()).hexdigest(),
-                          estimate_ns=perf_counter_ns()-start)
+            mask[y, x] = True
+            source_faces[x, y] = int(owners[i])
+            evidence[x, y] = readings
+            if delta[i].any():
+                steps[x, y] = delta[i]
+    record = dict(method="verified_four_connected_median", minimum_signed_rgb8=LIMIT, samples_per_channel=18,
+                  maximum_hops=2, minimum_projection_ratio=.25, unique_centres=len(keys),
+                  consistent_centres=len(support), unavailable_centres=len(support)-len(steps),
+                  tested_envelope=len(neighbourhood), unknown_centres_top_left=missing,
+                  correction_sha256=sha256(np.column_stack((keys[support], delta[support])).astype("<i4").tobytes()).hexdigest(),
+                  estimate_ns=perf_counter_ns()-start, true_original_texture="unknown")
+    return mask, (steps, source_faces, evidence), record

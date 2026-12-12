@@ -47,9 +47,9 @@ def verify_render_membership(scene, captured):
                 source.require(not unsupported, "photo_render_displacement_unsupported")
 
 
-def select(spec, scene, obj, current, cameras, main, low, high, before, reference, *, supports=None):
+def select(spec, scene, obj, current, cameras, main, low, high, before, reference, *, envelope=None):
     begin = perf_counter_ns()
-    changed = np.any(before != reference, axis=2)
+    changed = np.any(before != reference, axis=2) if envelope is None else envelope
     selected = np.zeros(changed.shape, dtype=bool)
     height, width = changed.shape
     config = spec["skin_appearance"]
@@ -132,21 +132,11 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
                                       address_check_ns=perf_counter_ns() - ray_start)
     accepted = []
     faces = set()
-    if supports is not None:
-        projections = {name: footprint._Camera(cam) for name, cam in cameras.items()}
     for y, x in sorted(pieces):
         if selected[y, x]:
             used = sorted({int(piece["face"]) for piece in pieces[y, x]})
             faces.update(used)
             accepted.append({"texel_top_left": [x, height - 1 - y], "native_faces": used})
-            if supports is not None:
-                guard()
-                # Enclose every use, including the expanded Linear support.
-                # A disjoint box cannot rule out indirect illumination.
-                bounds = supports[x, height - 1 - y] = {}
-                for view, camera in projections.items():
-                    xy = [camera.pixels(p) for part in pieces[y, x] for p in part["world_exact"]]
-                    bounds[view] = tuple((min(axis), max(axis)) for axis in zip(*xy, strict=True))
     counts = Counter(row["reason"] for row in rejected.values())
     if linear:
         checks["paired_rays_sha256"] = digest.hexdigest()

@@ -14,6 +14,7 @@ from . import local_refine_colour_selection as selection
 from . import local_refine_colour_surround as surround
 from . import local_refine_native as native
 from . import local_refine_photo_estimate as estimate
+from . import local_refine_photo_patch as patch
 from . import local_refine_visual as visual
 from .local_refine_appearance_surface import require
 
@@ -318,15 +319,17 @@ def assess(spec, store, original, root):
                         next_requests={"measure": action(spec, "assess_skin_appearance", picture_ref=spec["picture_ref"],
                                                         reference_id=ref["id"], box=spec["box"],
                                                         compare_surround_reference=True)}, **common)
-        clean, estimation = estimate.infer(spec, current, obj, scene, by_view, main, before, items)
+        mask, data, estimation = estimate.infer(spec, current, obj, scene, by_view, main, before, items)
+        clean = before
     else:
         clean = source.archived_pixels(ref["texture"])
     decode_ns = perf_counter_ns() - decode_start
     require(before.shape == clean.shape and (before[:, :, 3] == 255).all() and (clean[:, :, 3] == 255).all(),
             "texture_alignment_or_opaque_decoding_unverified")
-    supports = {} if photographic else None
     changed, owners, footprint = selection.select(spec, scene, obj, current, by_view, main, low, high, before, clean,
-                                                 supports=supports)
+                                                 envelope=mask if photographic else None)
+    if photographic and footprint["coverage_complete"] and owners:
+        clean, changed, owners = patch.apply(current, before, data, footprint, lambda: native.guard_deadline(spec))
     if "dense_scan" in footprint:
         footprint["dense_scan"].update(atlas_decode_ns=decode_ns, atlas_dimensions=list(before.shape[1::-1]),
                                         decoded_bytes_per_atlas=before.nbytes)
@@ -385,16 +388,8 @@ def assess(spec, store, original, root):
         credit = store["attempted"]
         if cached and scope == cached[0]:
             measured, rows = surround.repeat(spec, token, items, cached[1])
-            if photographic and "restriction" in measured:
-                surround.restrict_estimate(token, measured["restriction"])
         else:
             measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
-            if photographic and (proof := surround.screen_forecast(token, supports, measured)):
-                native.guard_deadline(spec)
-                check_fresh(spec, obj, state)
-                surround.restrict_estimate(token, proof)
-                measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
-                measured["restriction"] = proof
         require(store["attempted"] == credit and not store.get("active") and snapshot(spec, obj)[1] == state
                 and native.file_hash(original) == spec["expected_input_sha256"], "colour_surround_live_state_changed")
         if measured["status"] == "measured" and not measured["cache_hit"]:

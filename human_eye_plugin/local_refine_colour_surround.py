@@ -162,52 +162,6 @@ def _assessment_frames(spec, token, items, frames, worker):
     return result
 
 
-def screen_forecast(token, supports, measured):
-    """Drop entire texels near observed regressions once. Never add a texel."""
-    if measured["status"] != "measured":
-        return None
-    witnesses = {view: row["regressions_xy"] for view, row in measured["views"].items()}
-    if not all(rows is not None for rows in witnesses.values()) or not any(witnesses.values()):
-        return None
-    margin = token["footprint"]["photo_border_guard_px"]
-    excluded = []
-    unmatched = []
-    for view, rows in witnesses.items():
-        for x, y in rows:
-            near = []
-            for key, bounds in supports.items():
-                (x0, x1), (y0, y1) = bounds[view]
-                if x0 - margin <= x + .5 <= x1 + margin and y0 - margin <= y + .5 <= y1 + margin:
-                    near.append(key)
-            if not near:
-                unmatched.append([view, x, y])
-            excluded.extend(near)
-    dropped = sorted(set(excluded))
-    if not dropped or len(dropped) >= token["texel_count"]:
-        return None
-    return {"initial_views": measured["views"], "initial_texels": token["texel_count"],
-            "initial_render_process": measured["render_process"], "initial_renders": measured["renders_completed"],
-            "unassigned_pixels": unmatched, "drop_xy": dropped,
-            "basis": "Exclude overlapping projected support once. Recheck both complete views including indirect effects."}
-
-
-def restrict_estimate(token, proof):
-    """Apply the same subset when revalidating cached photographic evidence."""
-    fp = token["footprint"]
-    excluded = set(proof["drop_xy"])
-    if token["texel_count"] != proof["initial_texels"] or not excluded < {
-            tuple(row["texel_top_left"]) for row in fp["proposed"]}:
-        raise ValueError("photo_restriction_identity_mismatch")
-    rows = [row for row in fp["proposed"] if tuple(row["texel_top_left"]) not in excluded]
-    for x, y in sorted(excluded):
-        token["after"][-1-y, x] = token["before"][-1-y, x]
-        fp["retained"].append({"texel_top_left": [x, y], "reason": "photo_regression_support"})
-    fp["reasons"]["photo_regression_support"] = len(excluded)
-    fp["estimates_not_applied"] += len(excluded)
-    fp.update(proposed=rows, proposed_texels=len(rows))
-    token.update(texel_count=len(rows), faces=sorted({face for row in rows for face in row["native_faces"]}))
-
-
 def repeat(spec, token, items, cached):
     """Revalidate each returned original without opening or mutating the scene."""
     from . import local_refine_visual as visual
