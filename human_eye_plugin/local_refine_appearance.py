@@ -396,7 +396,14 @@ def assess(spec, store, original, root):
                 require(patch.halve(token, replay, data) and replay == measured["uniform_half"],
                         "photo_cached_uniform_step_unverified")
         else:
-            measured, rows = surround.predict(spec, obj, scene, current, token, items, visual._visual_root(root))
+            folder = visual._visual_root(root)
+            capture = {} if photographic else None
+            measured, rows = surround.predict(spec, obj, scene, current, token, items, folder, capture=capture)
+            if photographic and measured["status"] == "measured":
+                from . import local_refine_photo_direction
+                result["photo_direction_research"] = local_refine_photo_direction.observe(
+                    spec, scene, obj, current, by_view, token, data, capture, measured, folder)
+            del capture
             if photographic and (initial := patch.halving_evidence(measured)):
                 initial["initial_binding"] = measured["response_binding"]
                 if patch.halve(token, initial, data):

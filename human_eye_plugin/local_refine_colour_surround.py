@@ -102,7 +102,7 @@ def channel_evidence(before, candidate, reference, scores):
             "regressions_xy": np.argwhere(pixels)[:, ::-1].tolist() if n <= 256 else None}
 
 
-def _assessment_frames(spec, token, items, frames, worker):
+def _assessment_frames(spec, token, items, frames, worker, capture=None):
     from . import local_refine_colour_render as rendering
     from .local_refine_native import fingerprint
 
@@ -123,6 +123,8 @@ def _assessment_frames(spec, token, items, frames, worker):
         decoded_bytes = max(decoded_bytes, sum(array.nbytes for array in (pinned, before, candidate, reference)))
         if not np.array_equal(pinned, before):
             return _unknown("original_light_baseline_pixels_not_reproduced", items, worker, len(frames) * len(STATES))
+        if capture is not None:
+            capture[view] = (before, candidate, reference)
         scores = {"whole": compare_arrays(before, candidate, reference)}
         change = np.any(before != candidate, axis=2)
         if view == main:
@@ -197,7 +199,7 @@ def repeat(spec, token, items, cached):
     return {**measured, "cache_hit": True, "renders_completed": 0}, rows
 
 
-def predict(spec, obj, scene, current, token, items, folder):
+def predict(spec, obj, scene, current, token, items, folder, *, capture=None):
     """Use one owned cold render worker. Only the worker substitutes materials."""
     from . import local_refine_appearance_edit as edit
     from . import local_refine_colour_render as rendering
@@ -234,7 +236,7 @@ def predict(spec, obj, scene, current, token, items, folder):
                 if pin["sha256"] != old["file"]["sha256"]:
                     raise ValueError("local_refine_registered_photo_changed")
                 frames[role]["registered_reference"] = {**pin, "camera": {**old["camera"], "crop": None}}
-        measured, images = _assessment_frames(spec, token, items, frames, worker)
+        measured, images = _assessment_frames(spec, token, items, frames, worker, capture)
         return {**measured, "cache_hit": False}, images
     except (OSError, ValueError, RuntimeError) as error:
         return _unknown(str(error), items, worker)
