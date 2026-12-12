@@ -1,4 +1,4 @@
-"""Closed nearest-texel support, registered photo bounds and native visibility."""
+"""Closed single-level texel support, registered photo bounds and native visibility."""
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
@@ -20,6 +20,15 @@ _PHOTO_GUARD = Q(1, 1_000_000)
 _MAX_FOOTPRINTS = 180_000
 _MAX_SELECTED = 12_000
 _SIMPLEX = ((Q(1), Q(0), Q(0)), (Q(0), Q(1), Q(0)), (Q(0), Q(0), Q(1)))
+
+
+def linear_taps(uv, width, height):
+    """Nonzero CLIP taps, addressed in native bottom-up order. No edge renormalisation."""
+    u, v = float(uv[0]) * width - .5, float(uv[1]) * height - .5
+    x, y = floor(u), floor(v)
+    return {(j, i): (1 - abs(u-i)) * (1 - abs(v-j))
+            for j in (y, y+1) for i in (x, x+1)
+            if 0 <= i < width and 0 <= j < height and abs(u-i) < 1 and abs(v-j) < 1}
 
 
 def _rational(values):
@@ -158,7 +167,14 @@ def _selection(current, changed_mask, using_faces, writable_faces, cameras, main
     if len(low) != 2 or len(high) != 2 or any(not 0 <= a < b <= projections[main_view].size for a, b in zip(low, high, strict=True)):
         raise ValueError("selected_photo_rectangle_unverified")
     height, width = changed_mask.shape
-    guard = (width * _UV_GUARD, height * _UV_GUARD)
+    mode = current.get("texel_interpolation", "Closest")
+    if mode not in {"Closest", "Linear"}:
+        raise ValueError("texel_filter_support_unverified")
+    # The clipper starts with [x,x+1] in edge coordinates. A linear tap
+    # at x+.5 contributes out to x-.5 and x+1.5. Expand BOTH the broad
+    # bounds and the exact clip, including users outside the editable set.
+    extra = Q(1, 2) if mode == "Linear" else Q(0)
+    guard = (width * _UV_GUARD + extra, height * _UV_GUARD + extra)
     uv_scaled = uv.astype(np.float64) * (width, height)
     touched = defaultdict(list)
     rejected = {}
@@ -213,6 +229,17 @@ def _selection(current, changed_mask, using_faces, writable_faces, cameras, main
                 key = (y, x)
                 piece, overlaps, reason = _usage(face, polygon, projections, main_view, low, high, face in writable, world,
                                                  photo_guard)
+                if piece is not None and extra:
+                    # Prove visibility over the whole guarded piece. For the
+                    # native rays choose a point strictly inside positive support.
+                    inner = _face_weights(triangle, x, y, (extra, extra))
+                    if not _area(inner):
+                        reason = "linear_guard_only_tap_unverified"
+                    else:
+                        bary = tuple(sum(row[i] for row in inner) / len(inner) for i in (2, 3, 4))
+                        point = _interpolate(world.triangle("subject", face), bary)
+                        piece.update(ray_barycentric=bary, ray_world=list(map(float, point)),
+                                     pixels={k: list(map(float, c.pixels(point))) for k, c in projections.items()})
                 if dense:
                     exact_ns += perf_counter_ns() - started
                 touched[key].append(face)

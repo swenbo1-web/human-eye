@@ -180,6 +180,7 @@ def predict(spec, obj, scene, current, token, items, folder):
         worker_identity = rendering.render_identity(scene)
         worker_identity[0]["threads"] = visual.RENDER_WORKER_THREADS
         settings["registered_colour_surround"] = {"candidate": {"path": str(eligible), "sha256": digest},
+            "texel_interpolation": token["texel_interpolation"],
             "reference": registration["reference"]["texture"], "material_slot": registration["material_slot"],
             "uv_map": registration["uv_map"], "old_sha256": registration["current_texture_sha256"],
             "before_rgb8_sha256": _digest(token["before"]), "after_rgb8_sha256": _digest(token["after"]),
@@ -224,6 +225,7 @@ def worker_render(scene, obj, folder, config, roles, guard):
     output = {}
     before, after = source.pixels(texture.image), source.archived_pixels(job["candidate"])
     source.require(obj.data.users == 1 and source.packed_sha(texture.image) == job["old_sha256"]
+                   and texture.interpolation == job["texel_interpolation"]
                    and before.shape == after.shape and _digest(before) == job["before_rgb8_sha256"]
                    and _digest(after) == job["after_rgb8_sha256"]
                    and np.count_nonzero(np.any(before != after, axis=2)) == job["texel_count"]
@@ -232,6 +234,7 @@ def worker_render(scene, obj, folder, config, roles, guard):
     working = folder / "candidate"
     working.mkdir()
     bound = edit.install(job, obj, {"before": before, "after": after, "faces": job["faces"],
+                         "texel_interpolation": job["texel_interpolation"],
                          "materials": current["materials"], "original_tex": texture.image.name,
                          "geometry": current["protected"], "keys": current["shape_keys"]}, working)
     try:
@@ -250,6 +253,7 @@ def worker_render(scene, obj, folder, config, roles, guard):
         material = original.copy()
         _, route, _ = source.route(material, uv_map)
         route.image = image
+        source.require(route.interpolation == job["texel_interpolation"], "surround_reference_sampler_changed")
         obj.data.materials[slot] = material
         bpy.context.view_layer.update()
         active = source.surface(obj, uv_map)

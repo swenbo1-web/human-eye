@@ -94,6 +94,11 @@ def read_state(pin, current):
                 and len({m.filename for m in members}) == len(members), "native_archive_layout_unverified")
     with np.load(path, allow_pickle=False) as rows:
         require(set(required) <= set(rows.files), "native_archive_fields_unverified")
+        # Registrations predating sampler-aware inspection supported only Closest.
+        # A new filter needs an explicit pin on both the subject and its reference.
+        mode = rows["texel_interpolation"] if "texel_interpolation" in rows.files else np.array("Closest")
+        require(mode.shape == () and mode.dtype.kind == "U" and mode.item() == current["texel_interpolation"],
+                "registered_sampler_mismatch")
         archived = {key: rows[key] for key in required}
     for key, expected in archived.items():
         if key == "materials" and expected.shape == (len(current[key]), 1):
@@ -130,11 +135,18 @@ def route(material, uv_name):
     require([socket.name for socket in shader.inputs if socket.is_linked] == ["Base Color"]
             and shader.inputs["Alpha"].default_value == 1, "material_base_colour_path_not_direct")
     texture = incoming(shader.inputs["Base Color"], "TEX_IMAGE", "Color")
-    require(texture.interpolation == "Closest" and texture.extension == "CLIP" and texture.projection == "FLAT"
+    require(texture.interpolation in {"Closest", "Linear"} and texture.extension == "CLIP" and texture.projection == "FLAT"
             and len(texture.inputs["Vector"].links) == 1, "sampler_footprint_unverified")
     uv_node = incoming(texture.inputs["Vector"], "UVMAP", "UV")
     require(uv_node.uv_map == uv_name and not uv_node.from_instancer and texture.image is not None,
             "connected_uv_map_unverified")
+    if texture.interpolation == "Linear":
+        # The measured single-level filter is specific to this Cycles CPU route.
+        scene = bpy.context.scene
+        require(bpy.app.version[:2] == (5, 2) and scene.render.engine == "CYCLES"
+                and scene.cycles.device == "CPU" and not scene.cycles.shading_system
+                and not scene.render.use_simplify and not scene.render.use_motion_blur
+                and texture.image.alpha_mode == "STRAIGHT", "linear_filter_support_unverified")
     return shader, texture, uv_node
 
 
@@ -223,11 +235,12 @@ def visibility(spec, obj, current, by_view, faces):
     return patches
 
 
-def footprint(triangle, width, height):
-    """Closed texel squares that meet this triangle's nearest-sample UV support."""
+def footprint(triangle, width, height, interpolation="Closest"):
+    """Diagnostic face coverage only. Write permission requires exact clipped uses."""
     coords = triangle.astype(np.float64) * (width, height)
-    lower = np.maximum(0, np.floor(coords.min(axis=0) - 1e-9).astype(int))
-    upper = np.minimum((width - 1, height - 1), np.floor(coords.max(axis=0) + 1e-9).astype(int))
+    extra = .5 if interpolation == "Linear" else 0.
+    lower = np.maximum(0, np.floor(coords.min(axis=0) - extra - 1e-9).astype(int))
+    upper = np.minimum((width - 1, height - 1), np.floor(coords.max(axis=0) + extra + 1e-9).astype(int))
     require(int(np.prod(upper - lower + 1)) <= 40_000, "single_face_texel_budget_unverified")
     x, y = np.meshgrid(np.arange(lower[0], upper[0] + 1), np.arange(lower[1], upper[1] + 1))
     centres = np.column_stack((x.ravel() + .5, y.ravel() + .5))
@@ -236,7 +249,7 @@ def footprint(triangle, width, height):
     require(abs(np.linalg.det(edges[:2])) > 1e-8, "degenerate_uv_face")
     projection = coords @ axes.T
     origin = centres @ axes.T
-    half = .5 * np.abs(axes).sum(axis=1)
+    half = (.5 + extra) * np.abs(axes).sum(axis=1)
     hit = ((origin + half >= projection.min(axis=0) - 1e-9)
            & (origin - half <= projection.max(axis=0) + 1e-9)).all(axis=1)
     return y.ravel()[hit], x.ravel()[hit]
@@ -249,7 +262,7 @@ def texels_for_owners(spec, current, faces, before, reference):
     footprints = 0
     for face in faces:
         native.guard_deadline(spec)
-        y, x = footprint(current["uv"][current["loops"][face]], width, height)
+        y, x = footprint(current["uv"][current["loops"][face]], width, height, current["texel_interpolation"])
         footprints += len(y)
         require(footprints <= 180_000, "total_texel_budget_unverified")
         different = np.any(before[y, x] != reference[y, x], axis=1)

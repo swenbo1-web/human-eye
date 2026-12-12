@@ -1,6 +1,8 @@
 """Link complete texel footprints to the current material and two real photos."""
 
 from collections import Counter
+from hashlib import sha256
+import json
 from time import perf_counter_ns
 
 import bpy
@@ -74,6 +76,14 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
                 considered_material_faces=scan["using_faces"], photo_border_guard_px=scan["photo_border_guard_px"],
                 uv_guard_normalized=scan["uv_guard_normalized"],
                 candidate_cell_face_tests=scan["candidate_cell_face_tests"])
+    linear = current["texel_interpolation"] == "Linear"
+    if linear:
+        pairs = scan["owner_rows"]
+        checks = {"filter": "Linear", "half_width_texels": 1, "owners": sum(map(len, pairs.values())),
+                  "native_faces": len({f for faces in pairs.values() for f in faces}),
+                  "ray_hits": 0, "example": None}
+        digest = sha256()
+        info["linear_sampling"] = checks
     rejected, visible = dict(scan["rejected"]), {}
     clip_start = perf_counter_ns()
     if pieces:
@@ -108,6 +118,13 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
                                              width, height, tolerance, slot, guard)) is not None:
                     rejected[y, x] = failure
                     break
+                if linear:
+                    witness = {"texel_top_left": [x, height-1-y], "face": piece["face"],
+                               "rays": piece["tap_rays"]}
+                    digest.update(json.dumps(witness, sort_keys=True, allow_nan=False).encode())
+                    checks["ray_hits"] += len(piece["tap_rays"])
+                    if checks["example"] is None:
+                        checks["example"] = witness
             else:
                 selected[y, x] = True
         if "dense_scan" in info:
@@ -121,6 +138,8 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
             faces.update(used)
             accepted.append({"texel_top_left": [x, height - 1 - y], "native_faces": used})
     counts = Counter(row["reason"] for row in rejected.values())
+    if linear:
+        checks["paired_rays_sha256"] = digest.hexdigest()
     unresolved = {key for key, row in rejected.items() if any(
         fragment in row["reason"] for fragment in ("ambig", "unverified", "visibility", "first_layer", "occlud"))}
     extra = [{"texel_top_left": [x, height - 1 - y], **value} for (y, x), value in sorted(rejected.items())
@@ -133,16 +152,29 @@ def select(spec, scene, obj, current, cameras, main, low, high, before, referenc
 
 
 def _point_receipt(scene, graph, obj, current, cameras, piece, x, y, width, height, tolerance, slot, guard):
+    linear = current["texel_interpolation"] == "Linear"
+    if linear:
+        piece["tap_rays"] = {}
+        intended = np.asarray(piece["ray_barycentric"], dtype=float) @ current["uv"][current["loops"][piece["face"]]]
     for view, cam in cameras.items():
         guard()
         hit = source.at_pixel(scene, graph, cam, piece["pixels"][view], obj, current, slot)
         same = (hit["status"] == "registered_skin" and hit["source_polygon"] == piece["face"]
-                and np.linalg.norm(np.asarray(hit["position_world"]) - piece["ray_world"]) <= tolerance
-                and np.floor(np.asarray(hit["uv"]) * (width, height)).tolist() == [x, y])
+                and np.linalg.norm(np.asarray(hit["position_world"]) - piece["ray_world"]) <= tolerance)
+        if same and linear:
+            taps = footprint.linear_taps(hit["uv"], width, height)
+            drift = float(np.max(np.abs(intended - hit["uv"])))
+            same = (y, x) in taps and drift <= float(footprint._UV_GUARD)
+            piece["tap_rays"][view] = {"barycentric": hit["barycentric"], "uv": hit["uv"],
+                                       "uv_error": drift, "weight": taps.get((y, x), 0.)}
+        elif same:
+            same = np.floor(np.asarray(hit["uv"]) * (width, height)).tolist() == [x, y]
         if not same:
             issue = {"reason": "first_layer_texel_reidentification_unverified", "view": view,
                      "face": int(piece["face"]), "ray_status": hit["status"]}
-            if max(width, height) > 2048 and hit["status"] == "registered_skin":
+            if linear and view in piece["tap_rays"]:
+                issue["actual"] = piece["tap_rays"][view]
+            elif not linear and max(width, height) > 2048 and hit["status"] == "registered_skin":
                 u, v = np.floor(np.asarray(hit["uv"]) * (width, height)).astype(int)
                 issue.update(hit_face=int(hit["source_polygon"]), hit_texel_top_left=[int(u), height - 1 - int(v)])
             return issue

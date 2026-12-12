@@ -111,6 +111,14 @@ def _layer_readings(config, current, archive, scope, summary, active_rgba, clean
     for row in samples:
         a = row["source"]
         if a["status"] == "registered_skin" and row["alternate"] and row["alternate"]["status"] == "registered_skin":
+            if current["texel_interpolation"] == "Linear":
+                for point in (a, row["alternate"]):
+                    taps = selection.footprint.linear_taps(point["uv"], width, height)
+                    point["linear_taps"] = [
+                        {"texel_top_left": [x, height-1-y], "weight": weight,
+                         "current_srgb": active_rgba[y, x, :3].tolist(),
+                         "reference_srgb": clean_rgba[y, x, :3].tolist()} for (y, x), weight in taps.items()]
+                continue
             x, y = np.floor(np.array(a["uv"]) * [width, height]).astype(int)
             if 0 <= x < width and 0 <= y < height:
                 a["texel_top_left"] = [int(x), int(height - 1 - y)]
@@ -133,7 +141,9 @@ def _layer_readings(config, current, archive, scope, summary, active_rgba, clean
                        "available_face_texels_differing": int(assessed.sum()),
                        "proposed_texels": summary["proposed_texels"],
                        "remaining_unassigned_texels": summary["unchanged_atlas_difference_texels"],
-                       "basis": "active named UV, direct sRGB base-colour Map, nearest CLIP footprint"},
+                       "basis": ("active named UV, direct sRGB base-colour Map, bilinear CLIP footprint"
+                                 if current["texel_interpolation"] == "Linear" else
+                                 "active named UV, direct sRGB base-colour Map, nearest CLIP footprint")},
         "geometry": {"status": "changed" if geometry_changed else "same_ordered_positions",
                      "measured_selected_vertices": len(vertex_rows), "max_local_mm": float(displacement_mm.max(initial=0.))},
         "corner_normals": {"status": "also_changed_geometry_contributes" if normal_changed and geometry_changed
@@ -217,10 +227,11 @@ def assess(spec, store, original, root):
     config = spec["skin_appearance"]
     obj, scene = environment(spec, original)
     current, state = snapshot(spec, obj)
-    require(source.exact_source(current, source.read_state(config["current_native"], current)),
-            "live_surface_no_longer_matches_registered_photo")
     material = obj.material_slots[config["material_slot"]].material
     _, texture, _ = source.route(material, config["uv_map"])
+    current["texel_interpolation"] = texture.interpolation
+    require(source.exact_source(current, source.read_state(config["current_native"], current)),
+            "live_surface_no_longer_matches_registered_photo")
     old_sha = source.packed_sha(texture.image)
     require(old_sha == config["current_texture_sha256"], "active_texture_no_longer_matches_registered_photo")
     items = photos(spec)
@@ -229,6 +240,7 @@ def assess(spec, store, original, root):
     if "picture_ref" not in spec:
         store["gallery_identity"] = state
         return {"status": "appearance_gallery", "read_only": True, "writes": 0,
+                "texel_interpolation": texture.interpolation,
                 "next_assessment": "Select one of these original pictures, a box and a registered reference. "
                                    "Set compare_surround_reference=true, omitting protection fields to compare "
                                    "material preservation and exact photo preservation before any choice.",
@@ -259,6 +271,7 @@ def assess(spec, store, original, root):
                             "box": spec["box"], "native_probe_samples": samples},
               "coverage": {"paired": cover, "attempted": len(samples)},
               "identity": {"object": obj.name, "material_slot": config["material_slot"], "uv_map": config["uv_map"],
+                           "texel_interpolation": texture.interpolation,
                            "current_texture_sha256": old_sha, "frame": config["frame"]},
               "interpretation": "Observed changes relative to this reference. A spot or makeup can be intentional.",
               "strict_photo_constraint": bool(strict)}
@@ -302,6 +315,7 @@ def assess(spec, store, original, root):
     after = before.copy()
     after[changed] = clean[changed]
     token = {"obj_uid": str(obj.session_uid), "state": state, "before": before, "after": after,
+             "texel_interpolation": texture.interpolation,
              "faces": owners, "original_tex": texture.image.name, "reference": ref["id"],
              "texel_count": int(changed.sum()), "geometry": current["protected"], "keys": current["shape_keys"],
              "materials": current["materials"].copy(), "footprint": footprint, "main_view": main,
@@ -400,6 +414,10 @@ def preview(spec, store, obj, root):
     require(strict is None or token["selection_binding"] == strict and token["strict_photo_constraint"],
             "strict_photo_assessment_rebind_required")
     check_fresh(spec, obj, token["state"])
+    registration = spec["skin_appearance"]
+    original = obj.material_slots[registration["material_slot"]].material
+    _, current_texture, _ = source.route(original, registration["uv_map"])
+    require(current_texture.interpolation == token["texel_interpolation"], "trial_sampler_changed")
     policy = spec.get("protection")
     options = token.get("protection_options")
     if options is not None:
@@ -447,6 +465,7 @@ def preview(spec, store, obj, root):
     store["active"] = {"ref": ref, "bound": bound, "source": token, "identity": identity, "root": folder,
                        "before": before, "after": after, "rendered_fit": measure, "review": None}
     return {"status": "previewed", "preview_ref": ref, "protection": policy, "rendered_fit": measure,
+            "texel_interpolation": bound["texel_interpolation"],
             "changed_texels": token["texel_count"], "skin_polygons": token["faces"],
             "actually_restored": token["footprint"]["proposed"], "atlas_difference_texels_preserved": token["footprint"]["unchanged_atlas_difference_texels"],
             "geometry_and_corner_normals_preserved": True, "before_render_process": before_worker,
