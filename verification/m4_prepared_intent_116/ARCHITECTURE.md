@@ -38,5 +38,6 @@
 3. 在同一个受信 Python 进程内，用本次登记和目标兑现一次选择。核当前任务和预选一致，由原 M4 观察入口领新照片与菜单。检查照片字节、原范围和布局后，只把选定标签绑定到新菜单。模型不会收到主机路径、端口、旧票、会话号或变形参数。
 4. M4 重新验证现场。仅采证成功时，M6 对测量主站及四个邻站分别独立领图并复量。主站仍是索引 2。选中位置无法复证时保留未知。旧菜单、预选收据与对话记录都不能代替本次首交。
 5. `review_brief` 沿用原 `review_region` 和 `numbers`。若展示首包后偶尔需要细节，宿主可从同一不可变快照取 `stations`、`reference` 或 `limits`。若每次都要全部数据，直接用原数值接口更省。历史试算需要独立的配对、目标和范围。任何数值都不授予写权限。
+6. r2 可选 `pending.summary()`，给旧的首包增加一项 `focus`。用 `focus.outcome` 解释选择与取证阶段，用 M6 的 `status`、`reason`、`estimate` 解释实际测量与是否存在试算。测不到时可以说明缺了哪一步，禁止自动补另一个位置。[已核验示例和边界](OUTCOMES.md)
 
 [宿主接线和调用示例](../m4_m6_current_point_113/KIT.md) · [原图选择实测](../m4_grounded_choice_116/REPORT.md) · [M6 的摘要与反向参照独核](https://github.com/swenbo1-web/human-eye/blob/7ef9614b58e8ab7e8dd12b7f651f728d495b27e7/verification/m6_evidence_brief_116/REPORT.md)
