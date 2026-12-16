@@ -2,7 +2,7 @@
 
 给定已登记的正脸照片和一个连续坐标，M4 现在能通过原有的 `human_eye_scene_observe` 读取双稿的同侧表面。M6 可在同一 Blender 中复核这次读数的来源。每个已证区间都给出当前稿和旧稿的材料对应、完整投影范围、两稿正斜四路首层可见性和位移界。两端不全、受挡或不可区分时，M4 保留未知，位移界为空。观察不能授予编辑权限。
 
-[使用与复核](USAGE.md) · [分项数据](RESULT.json) · [原几何方法与合同](../m4_m6_reference_observation_112/REPORT.md) · [前一版姿态观察](../m4_pose_visible_sampling_001/REPORT.md)
+[使用与复核](USAGE.md) · [分项数据](RESULT.json) · [原几何方法与合同](../m4_m6_reference_observation_112/REPORT.md)
 
 ## 交付和应用范围
 
