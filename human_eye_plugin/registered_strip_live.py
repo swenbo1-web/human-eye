@@ -83,17 +83,11 @@ def enable_schema(tool):
     })
 
 
-class RegisteredStripSession:
-    """Bound to exactly one MCP server. Lifetime is private to that connection."""
+class RegisteredPhotoSession:
+    """Common photo lifetime, live checks and one private receipt per server."""
 
-    def __init__(self, registration, *, pair_sha256, intent, request, current_file):
-        _request(request)
-        require(type(intent) is ReferenceIntent and intent.provenance == pair_sha256 and
-                intent.correspondence == "same_index_from_owned_copy", "registration_mismatch")
+    def __init__(self, registration, current_file):
         self._registration = deepcopy(registration)
-        self._template = deepcopy(request)
-        self._pair_sha = pair_sha256
-        self._intent = intent
         self._path_hash = sha256(os.fsencode(os.path.normcase(str(
             Path(current_file).resolve(strict=True))))).hexdigest()
         self._lock = RLock()
@@ -112,6 +106,138 @@ class RegisteredStripSession:
             self._photo = self._receipt = None
             self._last_binding = None
             self._server = False
+
+    def _fresh(self, service, cap, src):
+        from .live_service import RequestBudgetError
+        try:
+            deadline = service._native_appearance_deadline("before_registered_strip_recheck")
+            state = service.host.capture_registered_strip_state(self._path_hash, deadline)
+            service._check_request_budget("after_registered_strip_recheck")
+            ident = state["identity"]
+            require(ident["schema_version"] == "1.0"
+                    and ident["capture_scope"] == "complete_scene_meshes"
+                    and len(ident["object_instances"]) == 1
+                    and all(type(v) is str and v for v in ident["object_instances"].values())
+                    and re.fullmatch("[0-9a-f]{64}", ident["document_epoch"])
+                    and re.fullmatch("[0-9a-f]{64}", state["display"])
+                    and type(state["mesh_instance"]) is int and state["mesh_instance"] > 0, _STALE)
+            require(state["schema"] == "m4.live_registration.v1" and state["read_only"] is True
+                    and state["execution_authority"] is False, _STALE)
+            require(state["source_sha256"] == src["source"]["sha256"]
+                    and state["source_bytes"] == src["source"]["bytes"], _STALE)
+            require(all(state[k] == cap[k] for k in (
+                "frame","units_m","object_name","object_matrix","arrays","edges","materials",
+                "resolution","scene","active_layer","cameras")), _STALE)
+            require(any(cam["name"] == state["active_camera"] and
+                        cam["scale"] == src["views"]["front"]["scale"] and
+                        cam["world_camera"] == src["views"]["front"]["world_camera"]
+                        for cam in state["cameras"]), _STALE)
+            self._last_binding = deepcopy(state)
+            return _digest(state)
+        except RequestBudgetError:
+            self._photo = self._receipt = None
+            raise
+        except Exception:
+            self._photo = self._receipt = None
+            raise Unproved(_STALE) from None
+
+    def _context(self, service):
+        require(self._server and self._server.service is service, "registered_strip_expired")
+        if not service.config.get("enabled", True):
+            self._photo = self._receipt = None
+            raise Unproved("registered_strip_disabled")
+        rejected, _ = service._read_source_identity()
+        if rejected is not None:
+            self._photo = self._receipt = None
+            raise Unproved(_STALE)
+
+    def _check_frame(self, sid, ref, state):
+        if self._photo and self._photo[2] != state:
+            self._photo = self._receipt = None
+        require(self._photo == (sid,ref,state), "registered_strip_photo_expired")
+
+    def handle(self, service, arguments, default_session):
+        from .live_service import RequestBudgetError
+        sid, photo, origin = self._parse(arguments, default_session, self._size)
+        with self._lock, service._request_budget(), service._read_context.lock, service._observation_scope():
+            self._context(service)
+            try:
+                cap, src, files = self._bound(verify_files=photo is None)
+                before = self._fresh(service, cap, src)
+                if photo is None:
+                    public, raw = self._image(src, files)
+                else:
+                    self._check_frame(sid, photo, before)
+                    public, full = self._select(origin, photo, service)
+                    raw = None
+                public.update(result_kind=self.mode, read_only=True, execution_authority=False,
+                              geometry_edit_authorized=False, writes=0)
+                text = json.dumps(public,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+                blocks = [{"type":"text","text":text}]
+                if raw is not None:
+                    blocks.append({"type":"image","mimeType":"image/png",
+                                   "data":b64encode(raw).decode("ascii")})
+                after = self._fresh(service,cap,src)
+                require(before == after, _STALE)
+                service._check_request_budget("before_registered_strip_publication",publication=True)
+            except Unproved as exc:
+                if str(exc) != "registered_strip_photo_expired":
+                    self._photo = self._receipt = None
+                raise
+            except RequestBudgetError:
+                self._photo = self._receipt = None
+                raise
+            except Exception:
+                self._photo = self._receipt = None
+                raise Unproved(_STALE) from None
+            if photo is None:
+                self._photo = (sid,public["photo_ref"],after)
+                self._receipt = None
+            elif "evidence_ref" in public:
+                self._receipt = (public["evidence_ref"],self._photo,origin,full)
+            else:
+                self._receipt = None
+            return {"content":blocks,"isError":False}
+
+    def _handoff(self, evidence_ref, session_id, xy):
+        with self._lock:
+            require(self._receipt is not None, "registered_strip_evidence_expired")
+            ref, frame, selected, data = self._receipt
+            require((ref,frame[0],selected) == (evidence_ref,session_id,xy),
+                    "registered_strip_evidence_expired")
+            service = self._server.service
+            with service._request_budget(), service._read_context.lock, service._observation_scope():
+                self._context(service)
+                try:
+                    cap, src, _ = self._bound(verify_files=True)
+                    state = self._fresh(service,cap,src)
+                    self._check_frame(session_id,frame[1],state)
+                except Exception:
+                    self._photo = self._receipt = None
+                    raise
+                require(self._photo == frame, "registered_strip_evidence_expired")
+                result = dict(observation=deepcopy(data), evidence_sha256=_digest(data),
+                              binding=deepcopy(self._last_binding), binding_sha256=state,
+                              read_only=True, geometry_edit_authorized=False, writes=0)
+                service._check_request_budget("before_registered_strip_handoff", publication=True)
+                return result
+
+
+class RegisteredStripSession(RegisteredPhotoSession):
+    """Bound to exactly one MCP server. Lifetime is private to that connection."""
+
+    mode = MODE
+    _parse = staticmethod(_arguments)
+    update_schema = staticmethod(enable_schema)
+
+    def __init__(self, registration, *, pair_sha256, intent, request, current_file):
+        _request(request)
+        require(type(intent) is ReferenceIntent and intent.provenance == pair_sha256 and
+                intent.correspondence == "same_index_from_owned_copy", "registration_mismatch")
+        self._template = deepcopy(request)
+        self._pair_sha = pair_sha256
+        self._intent = intent
+        super().__init__(registration, current_file)
 
     def _bound(self, *, verify_files=False):
         reg = json.loads(_read(self._registration))
@@ -145,54 +271,6 @@ class RegisteredStripSession:
                 _load_side(entry, info["files"][side], capture, closed)
         return cap, source, files
 
-    def _fresh(self, service, cap, src):
-        from .live_service import RequestBudgetError
-        try:
-            deadline = service._native_appearance_deadline("before_registered_strip_recheck")
-            state = service.host.capture_registered_strip_state(self._path_hash, deadline)
-            service._check_request_budget("after_registered_strip_recheck")
-            ident = state["identity"]
-            require(ident["schema_version"] == "1.0"
-                    and ident["capture_scope"] == "complete_scene_meshes"
-                    and len(ident["object_instances"]) == 1
-                    and all(type(v) is str and v for v in ident["object_instances"].values())
-                    and re.fullmatch("[0-9a-f]{64}", ident["document_epoch"])
-                    and re.fullmatch("[0-9a-f]{64}", state["display"])
-                    and type(state["mesh_instance"]) is int and state["mesh_instance"] > 0, _STALE)
-            require(state["schema"] == "m4.live_registration.v1" and state["read_only"] is True
-                    and state["execution_authority"] is False, _STALE)
-            require(state["source_sha256"] == src["source"]["sha256"]
-                    and state["source_bytes"] == src["source"]["bytes"], _STALE)
-            require(all(state[k] == cap[k] for k in (
-                "frame","units_m","object_name","object_matrix","arrays","edges","materials",
-                "resolution","scene","active_layer","cameras")), _STALE)
-            require(any(cam["name"] == state["active_camera"] and
-                        cam["world_camera"] == src["views"]["front"]["world_camera"]
-                        for cam in state["cameras"]), _STALE)
-            self._last_binding = deepcopy(state)
-            return _digest(state)
-        except RequestBudgetError:
-            self._photo = self._receipt = None
-            raise
-        except Exception:
-            self._photo = self._receipt = None
-            raise Unproved(_STALE) from None
-
-    def _context(self, service):
-        require(self._server and self._server.service is service, "registered_strip_expired")
-        if not service.config.get("enabled", True):
-            self._photo = self._receipt = None
-            raise Unproved("registered_strip_disabled")
-        rejected, _ = service._read_source_identity()
-        if rejected is not None:
-            self._photo = self._receipt = None
-            raise Unproved(_STALE)
-
-    def _check_frame(self, sid, ref, state):
-        if self._photo and self._photo[2] != state:
-            self._photo = self._receipt = None
-        require(self._photo == (sid,ref,state), "registered_strip_photo_expired")
-
     def _image(self, source, files):
         view = source["views"]["front"]
         copy = files["views"]["front"]
@@ -224,49 +302,6 @@ class RegisteredStripSession:
                            evidence_sha256=_digest(full))
         return summary, full
 
-    def handle(self, service, arguments, default_session):
-        from .live_service import RequestBudgetError
-        sid, photo, origin = _arguments(arguments, default_session, self._size)
-        with self._lock, service._request_budget(), service._read_context.lock, service._observation_scope():
-            self._context(service)
-            try:
-                cap, src, files = self._bound(verify_files=photo is None)
-                before = self._fresh(service, cap, src)
-                if photo is None:
-                    public, raw = self._image(src, files)
-                else:
-                    self._check_frame(sid, photo, before)
-                    public, full = self._select(origin, photo, service)
-                    raw = None
-                public.update(result_kind=MODE, read_only=True, execution_authority=False,
-                              geometry_edit_authorized=False, writes=0)
-                text = json.dumps(public,ensure_ascii=False,allow_nan=False,separators=(",",":"))
-                blocks = [{"type":"text","text":text}]
-                if raw is not None:
-                    blocks.append({"type":"image","mimeType":"image/png",
-                                   "data":b64encode(raw).decode("ascii")})
-                after = self._fresh(service,cap,src)
-                require(before == after, _STALE)
-                service._check_request_budget("before_registered_strip_publication",publication=True)
-            except Unproved as exc:
-                if str(exc) != "registered_strip_photo_expired":
-                    self._photo = self._receipt = None
-                raise
-            except RequestBudgetError:
-                self._photo = self._receipt = None
-                raise
-            except Exception:
-                self._photo = self._receipt = None
-                raise Unproved(_STALE) from None
-            if photo is None:
-                self._photo = (sid,public["photo_ref"],after)
-                self._receipt = None
-            elif "evidence_ref" in public:
-                self._receipt = (public["evidence_ref"],self._photo,origin,full)
-            else:
-                self._receipt = None
-            return {"content":blocks,"isError":False}
-
     def evidence(self, evidence_ref, *, session_id, origin_xy_px):
         """Private owner readback. Available only for the newest matching point."""
         return self.handoff(evidence_ref, session_id=session_id,
@@ -279,24 +314,4 @@ class RegisteredStripSession:
         must still recheck its own current scene before relying on the result.
         """
         xy = _pixel(origin_xy_px, self._size)
-        with self._lock:
-            require(self._receipt is not None, "registered_strip_evidence_expired")
-            ref, frame, selected, data = self._receipt
-            require((ref,frame[0],selected) == (evidence_ref,session_id,xy),
-                    "registered_strip_evidence_expired")
-            service = self._server.service
-            with service._request_budget(), service._read_context.lock, service._observation_scope():
-                self._context(service)
-                try:
-                    cap, src, _ = self._bound(verify_files=True)
-                    state = self._fresh(service,cap,src)
-                    self._check_frame(session_id,frame[1],state)
-                except Exception:
-                    self._photo = self._receipt = None
-                    raise
-                require(self._photo == frame, "registered_strip_evidence_expired")
-                result = dict(observation=deepcopy(data), evidence_sha256=_digest(data),
-                              binding=deepcopy(self._last_binding), binding_sha256=state,
-                              read_only=True, geometry_edit_authorized=False, writes=0)
-                service._check_request_budget("before_registered_strip_handoff", publication=True)
-                return result
+        return self._handoff(evidence_ref, session_id, xy)
