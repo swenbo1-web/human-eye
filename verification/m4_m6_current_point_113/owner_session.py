@@ -77,6 +77,23 @@ def _site(spec):
     return info
 
 
+def registered_preview(binding_pin, region_xyxy_px):
+    """Verify a static v4 registration without opening a socket or issuing a ticket."""
+    need(sys.flags.isolated and sys.dont_write_bytecode, "use_isolated_python")
+    spec, source = joint._method(binding_pin, region_xyxy_px, assisted=True)
+    _site(spec)
+    from human_eye_plugin.assisted_focus import GRID_POLICY
+    from human_eye_plugin.current_surface_focus import CurrentSurfaceFocus
+    focus = CurrentSurfaceFocus(spec["registration"], source_sha256=spec["source_sha256"],
+                                current_file=source["source"]["path"])
+    try:
+        _, current, _, _, policy = focus._load(verify_files=True)
+        need(policy == GRID_POLICY and current == source, "prepared_grid_required")
+        return current, joint._read(current["views"]["front"]["file"], limit=4_194_304)
+    finally:
+        focus.close()
+
+
 def _configuration(root, current, info, box, port, session):
     source = _copy(root, "input.blend", current["source"])
     delivery = root/"delivery"

@@ -134,7 +134,8 @@ def _load_side(source, files, capture, closed):
     return mesh, views
 
 
-def _observe(registration, pair_sha256, intent, request, deadline):
+def _registered_pair(registration, pair_sha256, intent):
+    """Resolve the same two pinned captures for strip and grid observations."""
     require(type(intent) is ReferenceIntent and intent.correspondence == "same_index_from_owned_copy"
             and intent.provenance == pair_sha256, BAD)
     meta = json.loads(_read(registration))
@@ -165,6 +166,11 @@ def _observe(registration, pair_sha256, intent, request, deadline):
             and cameras[a]["front"]["scale"] == cameras[b]["front"]["scale"]
             and sources[a]["views"]["front"]["full_resolution"]
             == sources[b]["views"]["front"]["full_resolution"], "projection_mismatch")
+    return meta, info, meshes, sources, cameras
+
+
+def _observe(registration, pair_sha256, intent, request, deadline):
+    meta, info, meshes, sources, cameras = _registered_pair(registration, pair_sha256, intent)
     anchor, segments, work = _measure(meshes, sources, cameras, request, deadline=deadline)
     return dict(schema="m4.reference_strip.v1", case=meta["case"], request=request,
                 sources=sources, anchor=anchor, segments=segments,

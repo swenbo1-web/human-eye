@@ -121,3 +121,24 @@ stations = brief.detail("stations")
 ```
 
 `detail` 仅接受 `stations`、`reference`、`limits`。这些读取均返回同一时刻记录的副本，场景变化后只能用作历史记录。要检查新的当前稿，需在新工作目录重新登记和复量。站点索引 2 是本次五站测量的主站，区域试算的依据站可能不同。两者不能交换。主站缺少试算时保留空值。
+
+## 先决定要看哪里，再打开现场
+
+仅 v4 支持下列方式。宿主先核验安装，按上节用绝对路径导入同一份安装和本包的 owner_session。把登记、目标描述和范围保留在可信侧。ask 沿用上面的单次图文回调。它在打开 Blender 之前运行，模型可选一格或跳过。回调超时仍由调用方管理。
+
+```python
+from human_eye_plugin.prepared_review import prepare_review
+
+target = dict(binding_pin=binding, region_xyxy_px=box, intent=intent)
+pending = prepare_review(owner_session=owner_session, ask=ask, **target)
+# 此时还没有现场凭据。宿主在这里按前文准备副本并启动私有 Blender。
+# 实测时从当前任务重取 target，并在原 Python 进程内立即使用。
+brief = pending.review_brief(workspace=private_workspace, host_port=port, **target)
+print(brief.summary())
+```
+
+用户已指定同姿态、同拓扑参照时，可在 target 中加 `designated=dict(registration=pair_registration, intent=reference_intent)`。其中 registration 为可信侧签发的 m4.reference_registration.v1 文件凭据。ReferenceIntent 以 PAIR 原文件的 SHA-256、当前对象名和 same_index_from_owned_copy 构造。两端须在同一正交图表中逐顶点重合，两个视角均核原面。每个格子只比较中心处现深减参照深。回调只会额外拿到一个建议标签，可以覆盖或跳过。仅当宿主明确选择比较任务时，才可用 `strategy="largest_registered_change"` 取代 ask 参数。该策略在无可比点、绝对值未超过 0.008 mm 或最高值并列时跳过。跳过不表示表面正常。
+
+比较位置和 M6 的区域试算相互独立。上例无区域试算。若另有可信范围，调用 pending.review_brief 时才可附 `paired=dict(**target["designated"], scope=scope, scope_sha256=scope_digest)`。scope 的 pair_sha256 等于 PAIR 文件摘要，scope_digest 为范围本身的规范摘要。两者不能互换。M6 会另核完整范围和条件。
+
+预选默认 900 秒内有效，含模型等待、宿主启动及领图时间，第一次尝试即消耗。摘要相同的照片不允许跨登记复用。现场须取新菜单并核同一照片、原框、原目标及同一布局。换稿、换目标、超时或异常需重新预选。私有 INTENT.json 记录预选和查询成本，REVIEWED.json 绑定本次确认。两者均不能作为输入凭据。只给助手发送脱离宿主的摘要和需要的详情。
