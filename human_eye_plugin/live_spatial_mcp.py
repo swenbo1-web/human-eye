@@ -2744,7 +2744,8 @@ class LiveSpatialMCPServer:
         operation = operations.get(name, 'mcp.invalid') if isinstance(name, str) else 'mcp.invalid'
         with factory(operation,
                      session_id=args.get('session_id', self.default_session_id)) as trace:
-            set_image_request(False if name in {'human_eye_spatial_relations', 'human_eye_surface_nearest', 'human_eye_arm_twist_observe'} else
+            # Trace malformed names without hashing a list or dict before RPC validation.
+            set_image_request(False if name in ('human_eye_spatial_relations', 'human_eye_surface_nearest', 'human_eye_arm_twist_observe') else
                               args.get('include_image', False) if name == 'human_eye_clearance_segment' else
                               args.get('include_image', not scan) if name == 'human_eye_scene_observe' else
                               True if name == 'human_eye_transform' else None,

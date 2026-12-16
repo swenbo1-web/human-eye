@@ -174,7 +174,9 @@ class SurfaceNearestEntryTests(unittest.TestCase):
         self.assertIn('surface_nearest', live_spatial_mcp._QUERY_SCHEMA['properties']['mode']['enum'])
         self.assertEqual(live_spatial_mcp._QUERY_SCHEMA['properties']['objects']['items'],
             task_query.SELECTOR_SCHEMA)
-        nearest_schema = live_spatial_mcp._QUERY_SCHEMA['allOf'][0]['then']
+        nearest_schema, = (clause['then'] for clause in live_spatial_mcp._QUERY_SCHEMA['allOf']
+                           if clause['if'].get('properties', {}).get('mode', {}).get('const')
+                           == 'surface_nearest')
         self.assertEqual(set(nearest_schema['properties']), {'mode', 'objects'})
         self.assertEqual(nearest_schema['properties']['objects']['maxItems'], 1)
         self.assertFalse(nearest_schema['additionalProperties'])
@@ -233,9 +235,8 @@ class SurfaceNearestEntryTests(unittest.TestCase):
             'distance_valid': 1, 'strictly_excluded': 1, 'unresolved': 0})
         self.assertEqual(result['unresolved'], [])
         self.assertFalse(result['execution_authority'])
-        state = json.loads(self.service.state_path.read_text(encoding='utf8'))['runtime']
-        self.assertEqual(state['sessions'], [])
-        self.assertEqual(state['router']['scene_memory']['frames'], [])
+        # Current-only observations have their own in-memory read context.
+        self.assertFalse(self.service.state_path.exists())
         self.assert_only_candidate_capture()
         EVIDENCE['route'] = {'work': self.audit_work(), 'coverage': result['coverage'],
             'host_work': self.host.last_packet['work'], 'history_frames': 0}
