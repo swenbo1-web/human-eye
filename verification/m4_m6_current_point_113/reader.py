@@ -1,4 +1,4 @@
-"""Private launcher. Only the box can come from a consumer. No point input."""
+"""Private launcher. v3 accepts one menu-bound label after the actual photograph."""
 import argparse
 import base64
 import hashlib
@@ -127,7 +127,16 @@ def call(server, root, n, args, want_png=None):
     return body, wait
 
 
-def observe(parts, current, port, out, box):
+def _read_choice(out, menu):
+    print(json.dumps(dict(photo_rpc=pin(out / "RPC_01.json"))), flush=True)
+    raw = sys.stdin.buffer.readline(4097)
+    need(0 < len(raw) <= 4096 and raw.endswith(b"\n"), "invalid_choice_frame")
+    reply = json.loads(raw.decode("utf8"), object_pairs_hook=unique)
+    from human_eye_plugin.assisted_focus import selection
+    return reply, selection(menu, reply)
+
+
+def observe(parts, current, port, out, box, *, assisted=False):
     spec, src, _, _ = parts
     source = pin(current)
     svc, channel = open_channel(parts, current, port, out)
@@ -141,11 +150,20 @@ def observe(parts, current, port, out, box):
              photo["size_px"] == front["full_resolution"], "wrong_photo")
         ref = photo["photo_ref"]
         query = dict(mode=MODE, photo_ref=ref, region_xyxy_px=box)
+        need(assisted == ("menu" in photo), "wrong_focus_registration")
+        choice = {}
+        if assisted:
+            started = time.perf_counter_ns()
+            menu = photo["menu"]
+            need(canonical(menu["region_xyxy_px"]) == canonical(box), "wrong_menu_box")
+            choice, pick = _read_choice(out, menu)
+            wait_ns = time.perf_counter_ns() - started
+            query.update(choice)
         body, t2 = call(server, out, 2, dict(include_image=False, query=query))
         need(body["region_xyxy_px"] == box and body["photo_ref"] == ref, "wrong_request")
         if body["status"] == "observed":
             start = time.perf_counter_ns()
-            live = channel.handoff(body["evidence_ref"], session_id=session, region_xyxy_px=box)
+            live = channel.handoff(body["evidence_ref"], session_id=session, region_xyxy_px=box, **choice)
             t3 = time.perf_counter_ns() - start
             obs = live.pop("observation")
             need(digest(canonical(obs)) == live["evidence_sha256"] == body["evidence_sha256"]
@@ -163,6 +181,13 @@ def observe(parts, current, port, out, box):
             live = dict(binding=None, binding_sha256=None, evidence_sha256=None,
                         read_only=True, writes=0, geometry_edit_authorized=False)
             t3 = 0
+            if assisted:
+                obs["work"] = body["work"]
+        if assisted:
+            from human_eye_plugin.assisted_focus import check_line
+            need(body["selection"] == pick, "different_assisted_selection")
+            check_line(menu, pick, obs)
+            live.update(selection_receipt=pick, decision_wait_ns=wait_ns)
         need(pin(current) == source and not (out/"state.json").exists(), "unexpected_change")
         live.update(source=source, host_port=port, registered_photo=front["file"],
                     elapsed_ns=dict(photo=t1, observation=t2, handoff=t3), selection=box,
@@ -182,16 +207,22 @@ def main():
     parser.add_argument("--port", required=True, type=int)
     parser.add_argument("--current-file", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--assisted", action="store_true")
     args = parser.parse_args()
     started = time.perf_counter()
     need(1 <= args.port <= 65535 and args.current_file.is_absolute() and
          args.out.is_absolute(), "invalid_owner_arguments")
     parts = check_binding(args.binding_sha256)
-    box = region(sys.stdin.buffer.read(4097), parts[1]["views"]["front"]["full_resolution"])
+    raw = sys.stdin.buffer.readline(4097) if args.assisted else sys.stdin.buffer.read(4097)
+    box = region(raw, parts[1]["views"]["front"]["full_resolution"])
+    reg = json.loads(check(parts[0]["registration"]))
+    need(args.assisted == (reg["schema"] == "m4.current_registration.v3") and
+         (not args.assisted or canonical(reg["region_xyxy_px"]) == canonical(box)), "wrong_focus_registration")
     out = args.out.resolve()
     out.mkdir(exist_ok=False)
     try:
-        obs, live = observe(parts, args.current_file.resolve(strict=True), args.port, out, box)
+        obs, live = observe(parts, args.current_file.resolve(strict=True), args.port, out, box,
+                            assisted=args.assisted)
         check_binding(args.binding_sha256)
         observation = put(out / "OBSERVATION.json", obs)
         active = put(out / "LIVE.json", live)

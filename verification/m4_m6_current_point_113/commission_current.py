@@ -39,8 +39,16 @@ def preflight_current_mesh(vertex_count, triangles):
     return dict(vertex_count=vertex_count, triangle_count=len(faces))
 
 
-def commission(directory, source, *, capture, closed, installation, focus_policy=None):
-    need(focus_policy is None or (type(focus_policy) is str and focus_policy == "horizontal_center"), "invalid_owner_policy")
+def commission(directory, source, *, capture, closed, installation, focus_policy=None, region_xyxy_px=None):
+    need(focus_policy is None or (type(focus_policy) is str and
+         focus_policy in ("horizontal_center", "assisted_horizontal")), "invalid_owner_policy")
+    if focus_policy == "assisted_horizontal":
+        box = region_xyxy_px
+        need(type(box) is list and len(box) == 4 and all(type(n) is int for n in box)
+             and all(0 <= box[k] < box[k+2] <= source["views"]["front"]["full_resolution"][k]
+                     for k in (0, 1)), "invalid_assisted_region")
+    else:
+        need(region_xyxy_px is None, "unexpected_assisted_region")
     check(installation)
     cap = json.loads(check(capture))
     end = json.loads(check(closed))
@@ -59,7 +67,10 @@ def commission(directory, source, *, capture, closed, installation, focus_policy
     shutil.copyfile(HERE/"reader.py", entry)
     reg = dict(schema="m4.current_registration.v1", current=deepcopy(source),
                files=files, capture=capture, closed=closed)
-    if focus_policy is not None:
+    if focus_policy == "assisted_horizontal":
+        reg.update(schema="m4.current_registration.v3", focus_policy=focus_policy,
+                   region_xyxy_px=list(box))
+    elif focus_policy is not None:
         reg.update(schema="m4.current_registration.v2", focus_policy=focus_policy)
     manifest = put(directory/"CURRENT.json", reg)
     return put(directory/"BINDING.json", dict(schema="m4.current_focus_owner.v1", reader=pin(entry),

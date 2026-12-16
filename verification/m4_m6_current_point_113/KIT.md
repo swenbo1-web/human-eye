@@ -1,6 +1,6 @@
-# Human Eye 114 · 当前稿区域量测与复查
+# Human Eye 115 · 当前稿区域量测与复查
 
-本包用于独占 Blender 副本上的只读复查。宿主负责登记、原件、安装、进程和输出目录。外部只提供登记正脸图的区域框。程序最多返回一个主点，也可以明确返回未知。它不会判断历史目标、正常与否、修形量或修改许可。没有已登记来源时请先做登记。
+本包用于独占 Blender 副本上的只读复查。宿主负责登记、原件、安装、进程和输出目录。程序最多返回一个主点，也可以明确返回未知。当前稿量测本身无法判定正常与否、修形量或修改许可。没有已登记来源时请先做登记。
 
 ## 隔离安装
 
@@ -15,10 +15,11 @@ python -IB setup_owner.py $kitSha256 $newDirectory
 
 ## 选择量测方式
 
-宿主登记时可选以下方式。模型只交区域框，不能指定策略、文件、坐标、角色或凭据。
+宿主决定量测方式。v1、v2 的外部输入只有区域框。v3 在登记时固定框，允许查看原图后选择一条水平截线。模型不能指定策略、文件、坐标、角色或凭据。
 
 - 想测框中央时，登记时使用 `focus_policy="horizontal_center"`。可信登记版本为 v2，程序只核正脸水平中线的五个位置。它们的横坐标是框中心加上框宽的 −2/13、−1/13、0、1/13、2/13，纵坐标为框中心。中心为主点。平坦表面同样可以测量。若主点或正脸连续性未证实，程序保留未知，不会移向邻位。
 - 想查框内另一处起伏时，登记时省略 `focus_policy`，保持原 v1 的 13×13 采样和排序。一次请求只走一种方式。另开一次要另计用量。
+- 想让助手看图选位时，登记时同时传入 `focus_policy="assisted_horizontal"` 和 `region_xyxy_px=box`。v3 选择区覆盖框内九处，中心的两个坐标分别位于相应边长的 9/26、13/26 或 17/26。左右各两站，站距为框宽的 1/13。边缘目标可能超出这些位置，允许选择 `skip`。
 
 每种方式中，M4 检查正脸连续截线与主点双视。M6 按实际请求独立复量主点或五个站点。五个站点的双视成立，仍不能推断整片区域在两图都没有遮挡。
 
@@ -47,3 +48,22 @@ answer = review(binding_pin=binding, workspace=private_workspace,
 单点模式 M4 读取两次，有主点时 M6 再读取两次。五站模式的 M6 读取上限为十次。M4 未给主点时不创建 M6 服务、不替补。若已有独立运行的 M6 只读服务，可使用 `joint.review_current` 并传入受信的 `call_tool`，它须返回真实工具调用的完整 result。M4 图票不可用作 M6 图票。
 
 复查结果和本次记录留在私有工作目录的 `PROFILE.json`、`M6.json`、`m4_actual/`。原件和凭据不要上传。若发生换文档、实景变化、遮挡、错票、超限或协议错误，请保留未知或失败并重新核查来源。调用结束后由宿主关闭自己拥有的 Blender。
+
+## v3 选位
+
+可信宿主绑定一个本地回调函数。回调接收本次原图的 PNG 字节和位置表。位置表的 `rows` 从上到下、从左到右排列，`columns_x_px` 和 `rows_y_px` 对应原图的连续坐标。每张图随机分配 A 至 I。先向助手给出图和表，再把本次回复原样交回。不能把上次的字母单独套到新的位置表上。回调上限 60 秒。
+
+```python
+import owner_session
+
+def choose(menu, png_bytes):
+    # ask_once 是宿主自己的交互。只向助手提供意图、原图和本次位置表。
+    # 回复恰含 menu_id 和 choice。后者为一个字母或 "skip"。
+    return ask_once(intent, png_bytes, menu)
+
+owner = owner_session.assisted(choose)
+answer = owner.review(binding_pin=binding, workspace=private_workspace,
+                      host_port=port, region_xyxy_px=box, include_profile=True)
+```
+
+此处须使用上文的 v3 登记和新工作目录。助手没有端口、文件或服务凭据。宿主在交互结束后复核现场和图票，只测所选位置。拒选或无法确认时，不会自动回退到中线，也不会发起 M6 复量。选择记录在 `OBSERVATION.json` 的 `work.selection` 和 `LIVE.json` 的 `selection_receipt` 中。

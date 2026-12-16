@@ -1,6 +1,7 @@
 """Operator-only current review on a caller-owned, already open Blender copy.
 
-The only external input accepted by review() is a half-open image rectangle.
+The legacy review() accepts a half-open image rectangle. assisted() binds a
+trusted local callback to choose a single label on an owner-pinned rectangle.
 The caller chooses the optional additional inspection and owns all paths,
 registration, port, process lifetime and service credentials.
 """
@@ -27,7 +28,10 @@ def _inputs(binding_pin):
     opt_in = (reg.get("schema") == "m4.current_registration.v2"
               and set(reg) == fields | {"focus_policy"}
               and reg["focus_policy"] == "horizontal_center")
-    need(spec["schema"] == "m4.current_focus_owner.v1" and (legacy or opt_in),
+    guided = (reg.get("schema") == "m4.current_registration.v3"
+              and set(reg) == fields | {"focus_policy", "region_xyxy_px"}
+              and reg["focus_policy"] == "assisted_horizontal")
+    need(spec["schema"] == "m4.current_focus_owner.v1" and (legacy or opt_in or guided),
          "invalid_registered_owner")
     current = reg["current"]
     need(current["source"]["sha256"] == spec["source_sha256"], "different_registration")
@@ -96,6 +100,25 @@ def _configuration(root, current, info, box, port, session):
 
 def review(*, binding_pin, workspace, host_port, region_xyxy_px, include_profile=False, session_id=None):
     """One selection and zero, two or at most ten independent current-tool calls."""
+    return _review(binding_pin=binding_pin, workspace=workspace, host_port=host_port, session_id=session_id,
+                   region_xyxy_px=region_xyxy_px, include_profile=include_profile, choose=None)
+
+
+def assisted(choose):
+    """Adapt a trusted choose(menu, original_png_bytes) callback to review_region."""
+    need(callable(choose), "missing_selector")
+
+    class AssistedOwner:
+        @staticmethod
+        def review(*, binding_pin, workspace, host_port, region_xyxy_px, include_profile=False, session_id=None):
+            return _review(binding_pin=binding_pin, workspace=workspace, host_port=host_port,
+                           session_id=session_id, region_xyxy_px=region_xyxy_px,
+                           include_profile=include_profile, choose=choose)
+
+    return AssistedOwner()
+
+
+def _review(*, binding_pin, workspace, host_port, region_xyxy_px, include_profile, session_id, choose):
     need(sys.flags.isolated and sys.dont_write_bytecode, "use_isolated_python")
     need(type(host_port) is int and 0 < host_port < 65536 and type(include_profile) is bool,
          "invalid_owner_settings")
@@ -105,7 +128,7 @@ def review(*, binding_pin, workspace, host_port, region_xyxy_px, include_profile
     need(root.is_absolute() and root.resolve(strict=True) == root and root.is_dir(), "private_workspace")
     for child in ("OWNER.json", "STATE.json", "AUDIT.jsonl", "M6.json", "PROFILE.json", "m4_actual"):
         need(not (root/child).exists() and not (root/child).is_symlink(), "fresh_workspace_required")
-    spec, source = joint._method(binding_pin, region_xyxy_px)
+    spec, source = joint._method(binding_pin, region_xyxy_px, assisted=choose is not None)
     info = _site(spec)
     box = list(region_xyxy_px)
     config = _configuration(root, source, info, box, host_port, session)
@@ -159,7 +182,7 @@ def review(*, binding_pin, workspace, host_port, region_xyxy_px, include_profile
     try:
         result = joint.review_current(binding_pin=binding_pin, current_file=root/"input.blend",
                     host_port=host_port, session_id=session, call_tool=call_tool, out=root/"m4_actual",
-                    region_xyxy_px=box, include_profile=include_profile)
+                    region_xyxy_px=box, include_profile=include_profile, choose=choose)
     finally:
         if service is not None:
             service.host.close()
