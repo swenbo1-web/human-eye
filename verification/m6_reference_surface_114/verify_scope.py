@@ -100,13 +100,13 @@ def project(xyz, tri, view, scope, touched, moving):
                 projected_mm2=float(total),outside_mm2=float(outside),fraction_outside=float(outside/total))
 
 
-def trace(tri, xyz, old, scope, study):
+def trace(tri, xyz, old, scope, study, direction=1):
     # Determine the active vertices from the approved limits, not the proposed list.
     change = 1000*(old-xyz)
     geom.check(not np.any(change[:,:2]), "nonaxial")
     ids = [p for p in scope["licensed"] if abs(change[p,2])>scope["repeat_mm"]]
     geom.check(not set(scope["held"]) & set(ids), "protected")
-    geom.check(min(change[ids,2])>0, "unexpected sign")
+    geom.check(direction in (-1,1) and min(direction*change[ids,2])>0, "unexpected sign")
     touched = np.flatnonzero(np.isin(tri,ids).any(axis=1)).tolist()
     report = study["report"]
     geom.check(ids == report["vertices"] and touched == report["affected_faces"], "extent")

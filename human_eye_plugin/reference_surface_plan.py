@@ -16,6 +16,7 @@ from .current_point_handoff import _Reject
 from .reference_footprint import (Scope, choose_seed, footprint, pair_delta,
                                   projected_extent, visible_faces)
 from .reference_snapshot import INVALID, Surface, VIEWS, digest, open_snapshot
+from .reference_residual import assess_residual
 from .registered_strip import _load_side, _read
 from .surface_reference import ReferenceIntent
 
@@ -112,7 +113,9 @@ def _simulate(current, old, delta, moving, ids, exterior, sides, scope, deadline
             continue
         simulated = Surface(dict(current.mesh, world=world), current.source, current.cameras)
         # Check the actual proposed discrete level. Visibility failure is a stop.
+        report["stage"] = "estimated_visibility"
         report["proof"]["estimated"] = visible_faces(simulated, ids, deadline)
+        report["stage"] = "residual"
         residual = (simulated.front.depth-old.front.depth)*1000
         before = _rms_mm(areas, delta[triangles])
         after = _rms_mm(areas, residual[triangles])
@@ -120,7 +123,10 @@ def _simulate(current, old, delta, moving, ids, exterior, sides, scope, deadline
         require(after < before and moved.sum() <= scope.total_mm+1e-9
                 and max(moved) <= scope.peak_mm+1e-9
                 and np.all(np.abs(residual) <= np.abs(delta)+1e-9), "invalid_estimate")
+        quality = assess_residual(before=delta, remaining=residual, moving=moving,
+                                  faces=triangles, historical_areas_mm2=areas*1e6, scope=scope)
         return dict(type="fraction_of_registered_axial_difference", numerator=k, denominator=64,
+                    reference_residual=quality,
                     fraction=t, peak_mm=float(max(moved)), total_mm=float(sum(moved)),
                     max_added_bend_deg=increase, edge_faces=list(sides[largest]),
                     orientation_retained=True, after_rms_mm=after, rms_reduction_mm=before-after,
@@ -130,14 +136,21 @@ def _simulate(current, old, delta, moving, ids, exterior, sides, scope, deadline
 
 
 def _study(current, old, points, scope, region, deadline, report):
+    report["stage"] = "material_correspondence"
     scope.check(scope.pair_sha256, current, old, region)
     delta = pair_delta(current, old)
+    report["stage"] = "measured_anchor"
     seed, anchors = choose_seed(current, old, points, delta, scope, report)
+    report["stage"] = "material_boundary"
     moving, ids, exterior, sides = footprint(current, points, delta, scope, report, seed, anchors)
+    report["stage"] = "selection_extent"
     projected_extent(current, ids, moving, scope, report)
     proof = report["proof"] = {}
+    report["stage"] = "current_visibility"
     proof["current"] = visible_faces(current, ids, deadline)
+    report["stage"] = "historical_visibility"
     proof["historical"] = visible_faces(old, ids, deadline)
+    report["stage"] = "strength"
     return _simulate(current, old, delta, moving, ids, exterior, sides, scope, deadline, report)
 
 
@@ -148,15 +161,18 @@ def study_registered_surface(*, snapshot, registration, intent, scope, scope_sha
     target and the given limits. It carries no saved state, usable ticket,
     surface-normal correction or Blender execution privileges.
     """
-    report = {}
+    report = {"stage":"owner_limits"}
     try:
         require(type(scope) is Scope and digest(asdict(scope)) == scope_sha256, "missing_or_changed_scope")
         require(type(deadline) in (int, float) and math.isfinite(deadline)
                 and time.perf_counter() < deadline, "budget_exceeded")
+        report["stage"] = "current_snapshot"
         current, points = open_snapshot(**snapshot)
+        report["stage"] = "historical_registration"
         old = _previous(registration, intent, scope, current, json.loads(snapshot["live"]))
         level = _study(current, old, points, scope, snapshot["region_xyxy_px"], deadline, report)
         require(time.perf_counter() < deadline, "budget_exceeded")
+        report["stage"] = "complete"
         return dict(BASE, status="bounded_estimate", candidate=level, report=report,
                     source_scope_sha256=scope_sha256, binding_sha256=snapshot["binding_sha256"])
     except INVALID + (OSError,) as error:
@@ -167,10 +183,11 @@ def study_registered_surface(*, snapshot, registration, intent, scope, scope_sha
 def compact_study(result):
     """Summary without private hashes, geometry arrays, filenames or credentials."""
     report = result["report"]
-    safe = {k: report[k] for k in ("stations", "anchor", "boundary_mm", "max_boundary_change_mm",
+    safe = {k: report[k] for k in ("stage", "stations", "anchor", "boundary_mm", "max_boundary_change_mm",
             "projected_mm2", "outside_mm2", "extent", "comparison_area_mm2", "before_rms_mm") if k in report}
     safe.update({k: len(report[k]) for k in ("vertices", "affected_faces", "fixed_boundary",
                          "outside_vertices", "extended_faces") if k in report})
+    reference = "owner_designated_same_pose" if result["status"] == "bounded_estimate" else "unconfirmed"
     return dict(BASE, status=result["status"], reason=result.get("reason"), report=safe,
-                candidate=result["candidate"], reference="owner_designated_same_pose",
+                candidate=result["candidate"], reference=reference,
                 limitation="Mathematical comparison only. Outside projection and remaining differences are explicit.")
