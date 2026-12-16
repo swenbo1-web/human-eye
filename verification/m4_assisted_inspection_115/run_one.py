@@ -47,7 +47,8 @@ def one_choice(folder, mode):
     return choose
 
 
-def execute(args, *, assisted_policy="assisted_horizontal", chooser=None, read_region=None):
+def execute(args, *, assisted_policy="assisted_horizontal", chooser=None, read_region=None,
+            before_open=None):
     bundle = args.bundle.resolve(strict=True)
     kit = bundle/"kit"
     package = json.loads((bundle/"PACKAGE.json").read_bytes())
@@ -74,8 +75,8 @@ def execute(args, *, assisted_policy="assisted_horizontal", chooser=None, read_r
     readback = pin(plan)
     run(plan, readback["sha256"], kit, package["kit_sha256"], install, root/"cold", "profile",
         context=True, expect_empty=True if args.mode in ("empty", "decline") else None,
-        choose=(chooser or one_choice(root/"interaction", args.mode)) if guided else None,
-        numbers=args.numbers, read_region=read_region)
+        choose=(chooser or one_choice(root/"interaction", args.mode)) if guided and before_open is None else None,
+        numbers=args.numbers, read_region=read_region, before_open=before_open)
 
 
 if __name__ == "__main__":

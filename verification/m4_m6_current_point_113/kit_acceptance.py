@@ -52,7 +52,7 @@ def templates(site, root, work, spec):
 
 
 def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, context=False,
-        expect_empty=False, choose=None, numbers=False, read_region=None):
+        expect_empty=False, choose=None, numbers=False, read_region=None, before_open=None):
     started = time.perf_counter_ns()
     raw = plan_file.read_bytes()
     need(sha(raw) == plan_sha and mode in ("primary", "profile") and root.is_absolute(), "bad_plan")
@@ -66,7 +66,11 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
     guided = ((registration.get("schema"), registration.get("focus_policy")) in
               (("m4.current_registration.v3", "assisted_horizontal"), ("m4.current_registration.v4", "assisted_grid"))
               and registration.get("region_xyxy_px") == plan["region"])
-    need((legacy or fixed or guided) and guided == callable(choose), "invalid_owner_policy")
+    need((legacy or fixed or guided) and guided == (callable(choose) or callable(before_open)),
+         "invalid_owner_policy")
+    if before_open is not None:
+        need(guided and choose is None and read_region is None and context and numbers and mode == "profile",
+             "unexpected_preparation")
     need(not numbers or context, "missing_context")
     current = registration["current"]
     bundle, _, _ = check_kit(kit_root, kit_sha)
@@ -102,11 +106,15 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
                                fixture=fixture, example=pin(kit_root/"joint.py"),
                                entrypoint=pin(kit_root/"owner_session.py"),
                                templates=templates(site, root, work, spec)))
+    if before_open is not None:
+        read_region = before_open(owner_session=owner_session, binding_pin=method, region_xyxy_px=region)
+        need(callable(read_region), "missing_preparation")
+    before_host = time.perf_counter_ns()
     with blender(root, plan["blender"], fixture) as port:
         opened = time.perf_counter_ns()
         args = dict(binding_pin=method, workspace=folder, host_port=port,
                     region_xyxy_px=region, session_id=session, include_profile=mode == "profile")
-        operator = owner_session.assisted(choose) if guided else owner_session
+        operator = owner_session.assisted(choose) if choose is not None else owner_session
         if context:
             from human_eye_plugin.reference_owner import review_region
             if numbers:
@@ -120,7 +128,8 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
         else:
             answer = operator.review(**args)
         measured = time.perf_counter_ns()-opened
-    elapsed = time.perf_counter_ns()-started
+    closed_at = time.perf_counter_ns()
+    elapsed = closed_at-started
     checked(work)
     process = json.loads((root/"BLENDER_CLOSED.json").read_bytes())
     before = json.loads((root/"BEFORE.json").read_bytes())
@@ -152,6 +161,9 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
     if context:
         summary.update(context=pin(folder/"CONTEXT.json"), region=pin(folder/"REGION.json"),
                        expect_empty=expect_empty)
+    if before_open is not None:
+        summary.update(before_host_seconds=(before_host-started)*1.e-9,
+                       host_window_seconds=(closed_at-before_host)*1.e-9)
     put(root/"RESULT.json", summary)
     print(json.dumps(summary))
 

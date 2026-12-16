@@ -45,6 +45,10 @@ def read_once(*, include_numbers, **args):
     root = args["workspace"]
     need(include_numbers is True and args["paired"] is None, "scope")
     snapshot = review_brief(**args)
+    return save_pages(root, snapshot)
+
+
+def save_pages(root, snapshot):
     region = root/"REGION.json"
     original = pin(region)
     value = json.loads(checked(original))
