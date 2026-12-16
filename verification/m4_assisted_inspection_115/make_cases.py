@@ -37,23 +37,25 @@ def develop():
     return cases
 
 
-def prepare(home, binary, install):
+def prepare(home, binary, install, *, cases=None, generator=None, supporting=()):
     home.mkdir()
     started = time.perf_counter()
-    cases = develop()
+    cases = develop() if cases is None else cases
+    app = HERE/"make_cases.py" if generator is None else generator
     draw = put(home/"EVALUATOR_ONLY.json", cases)
     # The selected-region study never passes draw or this plan to either tool.
     spec = put(home/"GENERATION.json", dict(draw=draw, names=list(cases), install=pin(install),
         binary=pin(binary), method=pin(__file__), fixture=pin(TOOLS/"make_sources.py"),
+        **(dict(generator=pin(app), dependencies=list(supporting)) if generator else {}),
         input_box=[144,144,496,496], no_user_files=True))
     log = home/"BLENDER.log"
     with log.open("xb") as stream:
         proc = subprocess.Popen([str(binary), "--background", "--factory-startup", "--disable-autoexec",
-               "--python-exit-code", "17", "--python", str(HERE/"make_cases.py"),
+               "--python-exit-code", "17", "--python", str(app),
                "--", str(home), spec["sha256"]], cwd=home, stdout=stream, stderr=subprocess.STDOUT,
                stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         try:
-            code = proc.wait(timeout=210)
+            code = proc.wait(timeout=max(210, 18*len(cases)))
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
@@ -72,10 +74,14 @@ def prepare(home, binary, install):
     print(json.dumps(put(home/"CASES.json", files)))
 
 
-def capture(home, expected):
+def capture(home, expected, *, generator=None, build_mesh=None):
     cfg = pin(home/"GENERATION.json")
     need(cfg["sha256"] == expected, "generator_drift")
     plan = json.loads(check(cfg))
+    if generator is not None:
+        need(plan["generator"] == pin(generator), "wrong_generator")
+        for item in plan["dependencies"]:
+            check(item)
     need(plan["method"] == pin(__file__) and plan["fixture"] == pin(TOOLS/"make_sources.py"), "wrong_method")
     installed = json.loads(check(plan["install"]))
     base = Path(installed["installation"])
@@ -88,7 +94,7 @@ def capture(home, expected):
     from make_sources import acquire
     draw = json.loads(check(plan["draw"]))
     for name in plan["names"]:
-        acquire(home/name, draw[name], local_refine_native, local_refine_visual)
+        acquire(home/name, draw[name], local_refine_native, local_refine_visual, build_mesh=build_mesh)
 
 
 if __name__ == "__main__":

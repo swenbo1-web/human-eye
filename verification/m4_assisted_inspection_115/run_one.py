@@ -47,7 +47,7 @@ def one_choice(folder, mode):
     return choose
 
 
-def execute(args):
+def execute(args, *, assisted_policy="assisted_horizontal", chooser=None, read_region=None):
     bundle = args.bundle.resolve(strict=True)
     kit = bundle/"kit"
     package = json.loads((bundle/"PACKAGE.json").read_bytes())
@@ -65,7 +65,7 @@ def execute(args):
     import commission_current
     guided = args.mode not in ("v2", "v1")
     box = [0,0,32,32] if args.mode == "empty" else [144,144,496,496]
-    focus = "assisted_horizontal" if guided else ("horizontal_center" if args.mode == "v2" else None)
+    focus = assisted_policy if guided else ("horizontal_center" if args.mode == "v2" else None)
     original = commission_current.commission(root/"method", source, capture=files["capture"],
         closed=files["closed"], installation=install, focus_policy=focus, region_xyxy_px=box if guided else None)
     plan = root/"ACCEPTANCE.json"
@@ -74,7 +74,8 @@ def execute(args):
     readback = pin(plan)
     run(plan, readback["sha256"], kit, package["kit_sha256"], install, root/"cold", "profile",
         context=True, expect_empty=True if args.mode in ("empty", "decline") else None,
-        choose=one_choice(root/"interaction", args.mode) if guided else None, numbers=args.numbers)
+        choose=(chooser or one_choice(root/"interaction", args.mode)) if guided else None,
+        numbers=args.numbers, read_region=read_region)
 
 
 if __name__ == "__main__":

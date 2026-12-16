@@ -56,7 +56,7 @@ def generate(shape):
     return points, faces
 
 
-def new_scene(shape, folder):
+def new_scene(shape, folder, build_mesh=None):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.context.preferences.filepaths.use_auto_save_temporary_files = False
     sc = bpy.context.scene
@@ -80,7 +80,7 @@ def new_scene(shape, folder):
     sc.display.shading.show_shadows = True
     sc.display.shading.show_cavity = False
     sc.view_settings.view_transform = "Standard"
-    pts, faces = generate(shape)
+    pts, faces = (generate if build_mesh is None else build_mesh)(shape)
     model = bpy.data.meshes.new("Sample")
     model.from_pydata(pts, [], faces)
     model.update()
@@ -108,9 +108,9 @@ def new_scene(shape, folder):
     return pin(path)
 
 
-def acquire(folder, shape, native, visual):
+def acquire(folder, shape, native, visual, *, build_mesh=None):
     folder.mkdir()
-    file = new_scene(shape, folder)
+    file = new_scene(shape, folder, build_mesh)
     path = verified(file)
     bpy.ops.wm.open_mainfile(filepath=str(path), load_ui=False, use_scripts=False)
     sc = bpy.context.scene

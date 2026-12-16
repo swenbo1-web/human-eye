@@ -52,7 +52,7 @@ def templates(site, root, work, spec):
 
 
 def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, context=False,
-        expect_empty=False, choose=None, numbers=False):
+        expect_empty=False, choose=None, numbers=False, read_region=None):
     started = time.perf_counter_ns()
     raw = plan_file.read_bytes()
     need(sha(raw) == plan_sha and mode in ("primary", "profile") and root.is_absolute(), "bad_plan")
@@ -111,7 +111,8 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
             from human_eye_plugin.reference_owner import review_region
             if numbers:
                 args["include_numbers"] = True
-            value = review_region(owner_session=operator, paired=None, **args)
+            read = review_region if read_region is None else read_region
+            value = read(owner_session=operator, paired=None, **args)
             need(value["read_only"] and value["writes"] == 0 and not value["geometry_edit_authorized"]
                  and value["reference"] is None and not (folder/"STUDY.json").exists(),
                  "unexpected_history_or_write")
