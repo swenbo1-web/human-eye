@@ -1,0 +1,123 @@
+"""Exercise the relocated operator kit using an owner-provided development plan.
+
+This program never accepts a point. It reads the current registration and
+launches the private two-command Blender fixture from this source checkout.
+"""
+import json
+from pathlib import Path
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from setup_owner import check_kit
+from joint_fixture import CAPTURE, REFINE, MEASURE, checked, decode, encode, path_hash, put, need, sha
+
+
+def pin(path):
+    raw = path.read_bytes()
+    return dict(path=str(path.resolve(strict=True)), bytes=len(raw), sha256=sha(raw))
+
+
+def templates(site, root, work, spec):
+    from human_eye_plugin.blender_mcp_host import BlenderMCPHost
+
+    host = BlenderMCPHost(site, port=12345)
+    batches = []
+    try:
+        host.enable_local_refine(current_reference=True)
+        for index in (1, 2, 6, 7):
+            warm = index in (2, 7)
+            command = CAPTURE if index <= 5 else REFINE
+            host._resident_ready = host._local_refine_ready = warm
+            deadline = time.perf_counter_ns() + 10_000_000_000
+            params = dict(document_path_sha256=path_hash(work["path"]), deadline_ns=deadline)
+            if command == REFINE:
+                xy = spec["current_reference"]["region_xyxy_px"][:2] if warm else None
+                params = dict(spec=dict(spec, pixel=xy, deadline_ns=deadline))
+            code = host._code(command, params, "a"*32)
+            text = code.split("\n")
+            text[1] = "_request = _owner_request"
+            raw = "\n".join(text).encode()
+            compile(raw, "<verified-host>", "exec", dont_inherit=True)
+            target = root/("template-%02d.txt" % index)
+            with target.open("xb") as out:
+                out.write(raw)
+            check = encode(dict(type="execute_code", params=dict(code=code)))
+            need(decode(check, spec, {sha(raw): (command, warm)}, index)[0] == sha(raw), "template")
+            batches.append(dict(command=command, warm=warm, pin=pin(target)))
+    finally:
+        host.close()
+    return batches
+
+
+def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode):
+    started = time.perf_counter_ns()
+    raw = plan_file.read_bytes()
+    need(sha(raw) == plan_sha and mode in ("primary", "profile") and root.is_absolute(), "bad_plan")
+    plan = json.loads(raw)
+    owner = json.loads(checked(plan["binding"]))
+    registration = json.loads(checked(owner["registration"]))
+    current = registration["current"]
+    bundle, _, _ = check_kit(kit_root, kit_sha)
+    for filename in ("reader.py", "joint.py", "owner_session.py", "commission_current.py"):
+        need((kit_root/filename).read_bytes() == (HERE/filename).read_bytes(), "unexpected_kit_code")
+    installed = json.loads(checked(install_pin))
+    need(installed["kit_sha256"] == kit_sha and installed["source_sha256"] == bundle["source_sha256"],
+         "different_installation")
+    sys.path.insert(0, str(kit_root))
+    import commission_current
+    import owner_session
+    import joint
+    import reader
+    for module in (commission_current, owner_session, joint, reader):
+        need(Path(module.__file__).resolve().parent == kit_root, "did_not_load_relocated_code")
+    from joint_acceptance import blender
+    root.mkdir(exist_ok=False)
+    method = commission_current.commission(root/"registration", current,
+        capture=registration["capture"], closed=registration["closed"], installation=install_pin)
+    folder = root/"workspace"
+    work = owner_session.stage_workspace(method, folder)
+    site = Path(installed["installation"]).resolve(strict=True)
+    sys.path.insert(0, str(site))
+    session = "owner-"+mode
+    region = plan["region"]
+    spec = dict(session_id=session, registration={}, output_root=str(folder/"delivery"),
+                armed_input=work["path"], expected_input_sha256=work["sha256"],
+                op=MEASURE, current_reference=owner_session._configuration(
+                    folder, current, installed, region, 12345, session)["local_refine"]["current_reference"])
+    fixture = pin(HERE/"joint_fixture.py")
+    put(root/"PLAN.json", dict(current=work, owner=method, spec=spec, launcher=pin(Path(__file__)),
+                               fixture=fixture, example=pin(kit_root/"joint.py"),
+                               entrypoint=pin(kit_root/"owner_session.py"),
+                               templates=templates(site, root, work, spec)))
+    with blender(root, plan["blender"], fixture) as port:
+        opened = time.perf_counter_ns()
+        answer = owner_session.review(binding_pin=method, workspace=folder, host_port=port,
+                    region_xyxy_px=region, session_id=session, include_profile=mode == "profile")
+        measured = time.perf_counter_ns()-opened
+    elapsed = time.perf_counter_ns()-started
+    checked(work)
+    process = json.loads((root/"BLENDER_CLOSED.json").read_bytes())
+    before = json.loads((root/"BEFORE.json").read_bytes())
+    after = json.loads((root/"AFTER.json").read_bytes())
+    m6 = json.loads((folder/"M6.json").read_bytes())
+    m4 = json.loads((folder/"m4_actual"/"LIVE.json").read_bytes())
+    need(m4["tool_calls"] == 2 and m6["calls"] == (10 if mode == "profile" else 2)
+         and answer["status"] == "confirmed_current_point" and answer["writes"] == 0
+         and (("profile" in answer) == (mode == "profile")), "different_counts")
+    need(process["exit_code"] == 0 and not process["forced"] and before["pid"] == process["pid"]
+         and after == dict(before, requests=5+m6["calls"]), "closing")
+    summary = dict(mode=mode, installed=installed["source_sha256"], calls=[2, m6["calls"]],
+                   host_calls=after["requests"], review_seconds=measured*1e-9, seconds=elapsed*1e-9,
+                   response=pin(folder/"PROFILE.json"), closed=process, writes=answer["writes"])
+    put(root/"RESULT.json", summary)
+    print(json.dumps(summary))
+
+
+if __name__ == "__main__":
+    need(sys.flags.isolated and sys.dont_write_bytecode and len(sys.argv) == 9, "owner_arguments")
+    install_receipt = Path(sys.argv[5]).read_bytes()
+    need(sha(install_receipt) == sys.argv[6], "untrusted_installation")
+    run(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]).resolve(strict=True),
+        sys.argv[4], json.loads(install_receipt), Path(sys.argv[7]), sys.argv[8])

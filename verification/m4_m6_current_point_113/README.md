@@ -1,5 +1,7 @@
 # 113 · 从当前登记图的区域找到一个可复查点
 
+**当前交付请看 [R3 集成验收](INTEGRATION.md) 和 [离线安装与调用](KIT.md)。** 以下保留选点方法、最初开发件与受控样本的原成绩。
+
 M4 接收一个区域框，返回一个经正脸、斜视首层核验的连续主点，或带原因的未知。M6 独立领取自己的当前图，按原坐标复量。M4 不判断需要改动的方向、幅度或历史对应。默认运行方式不变。
 
 [实测数表](RESULT.json) · [工具入口](../../human_eye_plugin/current_surface_focus.py) · [选择与可见性](../../human_eye_plugin/_focus_geometry.py) · [只读调用器](reader.py) · [原件审核](audit.py)

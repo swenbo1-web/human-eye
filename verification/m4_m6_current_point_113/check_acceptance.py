@@ -39,10 +39,10 @@ def transport(root, site):
     return pairs
 
 
-def verify_host(root, plan, binding, wire):
+def verify_host(root, plan, binding, wire, *, expected=15):
     templates = {r["pin"]["sha256"]: fetch(r["pin"]).decode() for r in plan["templates"]}
     seen = set()
-    for i in range(1, 16):
+    for i in range(1, expected+1):
         dest = root/("%02d" % i)
         req = read(dest/"REQUEST.json")
         record = read(dest/"SENT.json")
@@ -90,7 +90,12 @@ def check(root):
         require(digest((Path(installation["installation"])/row["path"]).read_bytes()) == row["sha256"],
                 "installed_member_changed")
     wire = transport(root, installation)
-    home = root/"m4_actual"
+    return check_evidence(root, root, plan, before, installation, wire, profile=True)
+
+
+def check_evidence(root, workspace, plan, before, installation, wire, *, profile):
+    calls = 10 if profile else 2
+    home = workspace/"m4_actual"
     pins = read(home/"OWNER_STDOUT.json")
     require(fetch(pins["seal"]) == (home/"SEAL.json").read_bytes(), "stdout_seal")
     seal = unpack(pins["seal"])
@@ -101,7 +106,7 @@ def check(root):
             and binding["mesh_instance"] == before["mesh"]
             and list(binding["identity"]["object_instances"].values()) == [str(before["obj"])],
             "wrong_scene")
-    verify_host(root, plan, binding, wire)
+    verify_host(root, plan, binding, wire, expected=5+calls)
     current = obs["current"]
     with np.load(BytesIO(fetch(current["native"])), allow_pickle=False) as data:
         arrays = {k: data[k] for k in data.files}
@@ -109,21 +114,27 @@ def check(root):
         require(binding["arrays"][k] == dict(shape=list(v.shape), dtype=v.dtype.str,
                                              sha256=digest(v.tobytes())), "wrong_array")
     optics = audit(obs, current, arrays, binding["cameras"])
-    answer = read(root/"PROFILE.json")
+    answer = read(workspace/"PROFILE.json")
     no_authority(answer)
     require(answer["status"] == "confirmed_current_point"
             and answer["binding_sha256"] == live["binding_sha256"] == digest(as_bytes(binding))
             and answer["repair_direction"] == answer["historical_correspondence"] == "unknown"
-            and answer["point"] == answer["profile"]["stations"][2]["point"], "wrong_handoff")
+            and ("profile" in answer) == profile
+            and (not profile or answer["point"] == answer["profile"]["stations"][2]["point"]),
+            "wrong_handoff")
     ray = {}
     for role, view in current["views"].items():
         cam, = [c for c in binding["cameras"] if c["world_camera"] == view["world_camera"]]
         ray[role] = Rays(arrays, view, cam["clip"])
     errors, native = [], []
-    stations = answer["profile"]["stations"]
-    require(len(stations) == 5 and len({tuple(s["point"]["pixel"]) for s in stations}) == 5,
-            "distinct_stations")
-    for index, row in enumerate(stations):
+    if profile:
+        stations = answer["profile"]["stations"]
+        require(len(stations) == 5 and len({tuple(s["point"]["pixel"]) for s in stations}) == 5,
+                "distinct_stations")
+        indexed = enumerate(stations)
+    else:
+        indexed = [(2, dict(origin="primary", point=answer["point"]))]
+    for index, row in indexed:
         n = (4, 6, 2, 8, 10)[index]
         t1, photo = wire[n+1]
         t2, actual = wire[n+2]
@@ -156,7 +167,7 @@ def check(root):
     require(max(errors+native) <= .008, "point_error")
     stable = {k: v for k, v in answer.items() if k != "binding_sha256"}
     return dict(installed=installation["installed"], source=installation["source_sha256"],
-                m4_calls=2, m6_calls=10, host_calls=15, complete_images=5, first_layers=len(errors),
+                m4_calls=2, m6_calls=calls, host_calls=5+calls, complete_images=calls//2, first_layers=len(errors),
                 independent_peak_mm=max(errors), host_peak_mm=max(native), primary_mm=answer["delta_mm"],
                 optical_audit=optics, writes=0, observation=pins["observation"]["sha256"],
                 normalized_profile_sha256=digest(as_bytes(stable)))
