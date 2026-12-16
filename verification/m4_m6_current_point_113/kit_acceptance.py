@@ -51,7 +51,8 @@ def templates(site, root, work, spec):
     return batches
 
 
-def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, context=False, expect_empty=False):
+def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, context=False,
+        expect_empty=False, choose=None, numbers=False):
     started = time.perf_counter_ns()
     raw = plan_file.read_bytes()
     need(sha(raw) == plan_sha and mode in ("primary", "profile") and root.is_absolute(), "bad_plan")
@@ -62,7 +63,11 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
     legacy = registration.get("schema") == "m4.current_registration.v1" and "focus_policy" not in registration
     fixed = (registration.get("schema") == "m4.current_registration.v2" and
              registration.get("focus_policy") == "horizontal_center")
-    need(legacy or fixed, "invalid_owner_policy")
+    guided = (registration.get("schema") == "m4.current_registration.v3"
+              and registration.get("focus_policy") == "assisted_horizontal"
+              and registration.get("region_xyxy_px") == plan["region"])
+    need((legacy or fixed or guided) and guided == callable(choose), "invalid_owner_policy")
+    need(not numbers or context, "missing_context")
     current = registration["current"]
     bundle, _, _ = check_kit(kit_root, kit_sha)
     for filename in ("reader.py", "joint.py", "owner_session.py", "commission_current.py"):
@@ -81,7 +86,7 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
     root.mkdir(exist_ok=False)
     method = commission_current.commission(root/"registration", current,
         capture=registration["capture"], closed=registration["closed"], installation=install_pin,
-        focus_policy=registration.get("focus_policy"))
+        focus_policy=registration.get("focus_policy"), region_xyxy_px=registration.get("region_xyxy_px"))
     folder = root/"workspace"
     work = owner_session.stage_workspace(method, folder)
     site = Path(installed["installation"]).resolve(strict=True)
@@ -101,15 +106,18 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
         opened = time.perf_counter_ns()
         args = dict(binding_pin=method, workspace=folder, host_port=port,
                     region_xyxy_px=region, session_id=session, include_profile=mode == "profile")
+        operator = owner_session.assisted(choose) if guided else owner_session
         if context:
             from human_eye_plugin.reference_owner import review_region
-            value = review_region(owner_session=owner_session, paired=None, **args)
+            if numbers:
+                args["include_numbers"] = True
+            value = review_region(owner_session=operator, paired=None, **args)
             need(value["read_only"] and value["writes"] == 0 and not value["geometry_edit_authorized"]
                  and value["reference"] is None and not (folder/"STUDY.json").exists(),
                  "unexpected_history_or_write")
             answer = json.loads((folder/"PROFILE.json").read_bytes())
         else:
-            answer = owner_session.review(**args)
+            answer = operator.review(**args)
         measured = time.perf_counter_ns()-opened
     elapsed = time.perf_counter_ns()-started
     checked(work)
@@ -118,7 +126,17 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
     after = json.loads((root/"AFTER.json").read_bytes())
     m6 = json.loads((folder/"M6.json").read_bytes())
     m4 = json.loads((folder/"m4_actual"/"LIVE.json").read_bytes())
+    if expect_empty is None and context:
+        obs = json.loads((folder/"m4_actual"/"OBSERVATION.json").read_bytes())
+        expect_empty = obs["status"] == "unknown"
     expected_calls = 0 if expect_empty else (10 if mode == "profile" else 2)
+    if numbers:
+        report = value["numbers"]
+        need(report["schema"] == "m6.surface_numbers.v1" and report["read_only"] is True
+             and report["trial_authorized"] is report["geometry_edit_authorized"] is False
+             and report["reference"] is report["estimate"] is None and report["writes"] == 0
+             and (report["current"] is None) == expect_empty
+             and report["status"] == ("unknown" if expect_empty else "measured"), "number_scope")
     if context:
         need(value["calls"] == {"m4": 2, "m6": expected_calls} and
              len(value["current"]["stations"]) == expected_calls // 2, "different_context")

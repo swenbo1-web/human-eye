@@ -69,12 +69,12 @@ class Rays:
         return dict(face=i, w=w, depth=float(depth[i]), world=point, pixel=list(pixel))
 
 
-def grid_and_scores(ray, arrays, box, skin, *, fixed=False):
+def grid_and_scores(ray, arrays, box, skin, *, fixed=False, center=(6, 6)):
     """Recompute the grid and chord distances using binary64 world rays."""
     left, top, right, bottom = map(Fraction, box)
     hits = {}
-    for j in ((6,) if fixed else range(13)):
-        for i in (range(4,9) if fixed else range(13)):
+    for j in ((center[1],) if fixed else range(13)):
+        for i in (range(center[0]-2, center[0]+3) if fixed else range(13)):
             x = (left * (25 - 2*i) + right * (1 + 2*i)) / 26
             y = (top * (25 - 2*j) + bottom * (1 + 2*j)) / 26
             h = ray.hit((float(x), float(y)))
@@ -122,9 +122,14 @@ def audit(opt, source, arrays, cameras, shape=None):
                 and c["scale"] == view["scale"]]
         rays[name] = Rays(arrays, view, cam["clip"])
     front = rays["front"]
-    fixed = opt.get("work", {}).get("policy") == "horizontal_center"
+    policy = opt.get("work", {}).get("policy")
+    fixed = policy in ("horizontal_center", "assisted_horizontal")
+    center = (6, 6)
+    if policy == "assisted_horizontal":
+        center = opt["work"]["selection"]["grid_xy"]
+        require(len(center) == 2 and all(n in (4, 6, 8) for n in center), "wrong_anchor")
     hits, scores = grid_and_scores(front, arrays, opt["request"]["region_xyxy_px"],
-                                  source["skin_material_slots"], fixed=fixed)
+                                  source["skin_material_slots"], fixed=fixed, center=center)
     report = dict(status=opt["status"], eligible=len(hits), profiles=len(scores),
                   faces=len(arrays["triangles"]), vertices=len(arrays["world"]))
     point = opt["point"]
