@@ -134,7 +134,7 @@ pending = prepare_review(owner_session=owner_session, ask=ask, **target)
 # 此时还没有现场凭据。宿主在这里按前文准备副本并启动私有 Blender。
 # 实测时从当前任务重取 target，并在原 Python 进程内立即使用。
 brief = pending.review_brief(workspace=private_workspace, host_port=port, **target)
-print(brief.summary())
+print(pending.summary())
 ```
 
 用户已指定同姿态、同拓扑参照时，可在 target 中加 `designated=dict(registration=pair_registration, intent=reference_intent)`。其中 registration 为可信侧签发的 m4.reference_registration.v1 文件凭据。ReferenceIntent 以 PAIR 原文件的 SHA-256、当前对象名和 same_index_from_owned_copy 构造。两端须在同一正交图表中逐顶点重合，两个视角均核原面。每个格子只比较中心处现深减参照深。回调只会额外拿到一个建议标签，可以覆盖或跳过。仅当宿主明确选择比较任务时，才可用 `strategy="largest_registered_change"` 取代 ask 参数。该策略在无可比点、绝对值未超过 0.008 mm 或最高值并列时跳过。跳过不表示表面正常。
@@ -142,3 +142,22 @@ print(brief.summary())
 比较位置和 M6 的区域试算相互独立。上例无区域试算。若另有可信范围，调用 pending.review_brief 时才可附 `paired=dict(**target["designated"], scope=scope, scope_sha256=scope_digest)`。scope 的 pair_sha256 等于 PAIR 文件摘要，scope_digest 为范围本身的规范摘要。两者不能互换。M6 会另核完整范围和条件。
 
 预选默认 900 秒内有效，含模型等待、宿主启动及领图时间，第一次尝试即消耗。摘要相同的照片不允许跨登记复用。现场须取新菜单并核同一照片、原框、原目标及同一布局。换稿、换目标、超时或异常需重新预选。私有 INTENT.json 记录预选和查询成本，REVIEWED.json 绑定本次确认。两者均不能作为输入凭据。只给助手发送脱离宿主的摘要和需要的详情。
+
+### 让助手分清为何停下
+
+从 `9.7.2+m4m6prepared116.r2` 开始，上例的 `pending.summary()` 在原 `brief.summary()` 之外附一个 `focus` 对象。两个接口都从同次内存快照读取。旧程序可继续只用后者的原字段。原三页仍从 `brief.detail(...)` 按需领取。没有额外现场请求。提前调用、复核未完成或原收据不一致时不给摘要。
+
+`focus.selected_by` 为 `callback` 时位置由回调选择（可能是助手或测试程序），为 `registered_comparison` 时由明确指定的自动比较选择。`choice` 仅用于解释本次决策，不可作为下一次调用的凭据。可选的 `focus.comparison` 只报告定位时可比中心数、总数和原因。若回调覆盖了建议，以实际的 `choice` 和 `outcome` 为准。
+
+| focus.outcome | 可向用户说明的事实 |
+| --- | --- |
+| choice_skipped | 选择回调跳过本次测量 |
+| within_recheck_resolution | 有据的格心差异都没超过复量界，格间及被遮区域仍未知 |
+| no_correspondence 或 tied_peak | 缺可比格心，或最高值并列，本次未自动选位 |
+| no_eligible_front 或 no_supported_profile | 未取得可用首层或完整测线 |
+| profile_occlusion | 连续截线遇到遮挡，不能用两端点补证 |
+| no_verified_two_view_profile | 双视或测线核验未完成 |
+| recheck_unconfirmed | M4 已给点，M6 还未复认 |
+| measured | 本次位置已复量。目标、区域试算和剩余量另看 M6 事实字段 |
+
+上层 `status`、`reason` 和 `estimate` 延用 M6 原值。比如 `focus.outcome=measured` 与 `reason=no_designated_reference` 可以同时成立。该参照可以仅供定位，没有交给 M6 作区域试算。任何结果都不证明表面正常，不授予编辑或试笔权限。

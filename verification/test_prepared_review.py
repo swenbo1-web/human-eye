@@ -136,11 +136,22 @@ class Preparation(unittest.TestCase):
         self.calls.append(answer)
         pick = selection(self.menu, answer)
         (self.root/"m4_actual").mkdir()
-        (self.root/"m4_actual"/"OBSERVATION.json").write_text(json.dumps(dict(work=dict(selection=pick))))
+        path = self.root/"m4_actual"/"OBSERVATION.json"
+        decline = pick["choice"]=="skip"
+        data = dict(work=dict(selection=pick), status="unknown" if decline else "observed")
+        if decline:
+            data["reason"] = "agent_declined"
+        raw = json.dumps(data).encode()
+        path.write_bytes(raw)
+        ref = dict(path=str(path),bytes=len(raw),sha256=sha256(raw).hexdigest())
+        (path.parent/"OWNER_STDOUT.json").write_text(json.dumps(dict(observation=ref)))
         return self
 
     def summary(self):
-        return dict(calls=dict(m4=2, m6=0 if self.calls[0]["choice"] == "skip" else 10))
+        decline = self.calls[0]["choice"] == "skip"
+        return dict(calls=dict(m4=2, m6=0 if decline else 10), estimate=None,
+                    status="unknown" if decline else "measured",
+                    primary=None if decline else dict(index=2))
 
     def prepare(self, **kw):
         return pr.prepare_review(**self.args, owner_session=self, **kw)
@@ -173,6 +184,80 @@ class Preparation(unittest.TestCase):
         p = self.prepare(ask=lambda q:q.answer("skip"), structured=False, format="mcp")
         self.execute(p)
         self.assertEqual(self.summary()["calls"]["m6"], 0)
+        self.assertEqual(p.summary()["focus"],dict(choice="skip", selected_by="callback",
+                                                   outcome="choice_skipped"))
+
+    def test_context_only_after_closure_and_copied(self):
+        p = self.ready()
+        with self.assertRaisesRegex(Unproved, "review_not_completed"):
+            p.summary()
+        self.execute(p)
+        item = p.summary()
+        focus = item.pop("focus")
+        self.assertEqual(focus, dict(choice="C2",selected_by="callback",outcome="measured"))
+        self.assertEqual(item,self.summary())
+        item["calls"]["m6"] = 800
+        focus["choice"] = "E5"
+        record = json.loads((self.root/"REVIEWED.json").read_bytes())
+        self.assertEqual(record["summary_sha256"],pr.digest(p.summary()))
+        self.assertEqual(p.summary()["focus"]["choice"],"C2")
+        with patch.object(pr.os, "getpid", return_value=-1), self.assertRaisesRegex(Unproved, "different_owner"):
+            p.summary()
+        self.assertEqual(len(self.calls),1)
+
+    def test_declined_by_registered_comparison(self):
+        with patch.object(pr,"load_designated",return_value=pair(dz=0.)):
+            p=self.prepare(strategy="largest_registered_change",designated=self.pair)
+            self.execute(p,designated=self.pair)
+        note = p.summary()["focus"]
+        self.assertEqual(note["outcome"],"within_recheck_resolution")
+        self.assertEqual(note["selected_by"],"registered_comparison")
+        self.assertEqual(note["choice"],"skip")
+        self.assertNotIn("sha256",str(note))
+        self.assertNotIn("triangle",str(note))
+
+    def test_changed_observation_produces_no_summary(self):
+        p = self.ready()
+        def wrong_file(**kw):
+            value = self.fake_live(**kw)
+            f = self.root/"m4_actual"/"OBSERVATION.json"
+            f.write_bytes(f.read_bytes().replace(b"observed", b"observeD"))
+            return value
+        with patch.object(pr, "review_brief",wrong_file), self.assertRaises(Unproved):
+            p.review_brief(**self.args, **self.live)
+        with self.assertRaisesRegex(Unproved,"review_not_completed"):
+            p.summary()
+        self.assertFalse((self.root/"REVIEWED.json").exists())
+
+    def test_different_stops_and_suppressed_internal_text(self):
+        m = dict(method="ask",choice="C3",comparison=None)
+        o = dict(status="unknown",reason="no_verified_two_view_profile",
+                 work=dict(selection=dict(choice="C3"),profile_rejections={"profile_occlusion":1}))
+        h = dict(calls=dict(m4=2,m6=0),status="unknown",primary=None,estimate=None)
+        for reason,expected in [("profile_occlusion","profile_occlusion"),
+                                ("private/path","no_verified_two_view_profile")]:
+            o["work"]["profile_rejections"] = {reason: 1}
+            note = pr._contextual_summary(m,o,h)["focus"]
+            self.assertEqual(note["outcome"],expected)
+            self.assertNotIn("private",str(note))
+        o["status"]="observed"
+        self.assertEqual(pr._contextual_summary(m,o,h)["focus"]["outcome"],"recheck_unconfirmed")
+        with self.assertRaisesRegex(Unproved,"different_observation_choice"):
+            pr._contextual_summary(dict(m,choice="C4"),o,h)
+
+    def test_decline_contradictions_are_not_summarised(self):
+        m = dict(method="largest_registered_change",choice="skip",
+                 comparison=dict(reason="tied_peak",eligible=10,suggested="skip"))
+        o = dict(status="unknown",reason="agent_declined",work=dict(selection=dict(choice="skip")))
+        h = dict(calls=dict(m4=2,m6=0),status="unknown",primary=None,estimate=None)
+        for reason,n in (("tied_peak",10),("no_correspondence",0)):
+            m["comparison"].update(reason=reason,eligible=n)
+            self.assertEqual(pr._contextual_summary(m,o,h)["focus"]["outcome"],reason)
+        with self.assertRaisesRegex(Unproved,"unexpected_measurement"):
+            pr._contextual_summary(m,o,dict(h,calls=dict(m4=2,m6=10)))
+        m["comparison"]["suggested"]="B2"
+        with self.assertRaisesRegex(Unproved,"inconsistent_comparison"):
+            pr._contextual_summary(m,o,h)
 
     def test_identity_burned_on_error(self):
         for changed in [dict(binding_pin=dict(self.args["binding_pin"], path="elsewhere")),
@@ -238,6 +323,8 @@ class Preparation(unittest.TestCase):
             self.assertNotEqual(p.receipt()["comparison"]["suggested"], "skip")
             self.execute(p, designated=self.pair)
         self.assertEqual(self.calls[0]["choice"], "skip")
+        self.assertEqual(p.summary()["focus"]["outcome"],"choice_skipped")
+        self.assertEqual(p.summary()["focus"]["comparison"]["reason"],"remeasure")
 
     def test_single_dispatch_even_concurrently(self):
         p = self.ready()
