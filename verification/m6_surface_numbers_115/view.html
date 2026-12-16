@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; connect-src 'none'">
+<title>M6 · 曲面复量与参照试算</title>
+<style>
+:root{color-scheme:light;--ink:#133333;--dim:#536b69;--line:#ccd8d4;--green:#007466;--rust:#ac4c29;--base:#f5f6f1;--mono:Consolas,'SFMono-Regular',monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--base);color:var(--ink);font:15px/1.6 'Segoe UI','Microsoft YaHei UI','PingFang SC',sans-serif}
+main{width:min(1180px,94%);margin:0 auto 52px}
+header,nav,.title,.flags,footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+header{padding:17px 0 13px;border-bottom:1px solid var(--line);font-size:13px;color:var(--dim)}
+header strong{color:var(--ink);letter-spacing:.12em}
+header b{background:var(--ink);padding:3px 8px 4px;color:white;margin-right:12px}
+h1{font-size:clamp(24px,3vw,36px);letter-spacing:-.035em;line-height:1.25;margin:21px 0 8px}
+h2,h3,p{margin:0} h2{font-size:16px} h3{font-size:14px}
+.lead{color:var(--dim);max-width:100%}
+button,select,a{color:inherit;font:inherit}
+button,select{cursor:pointer;background:transparent;border:1px solid var(--line);padding:7px 15px;border-radius:5px;font-size:14px;max-width:100%}
+button:hover,select:hover{background:#e5efeb}
+button:focus-visible,select:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ca703e;outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+nav{margin:20px 0 14px}nav div{display:flex;gap:7px;flex-wrap:wrap}
+select{background:white;min-width:238px}
+section{border:1px solid var(--line);background:#fff;border-radius:10px;overflow:hidden}
+#verdict{background:#dfeee8;padding:12px 18px;color:#144b44;border-radius:7px;margin-bottom:14px;display:flex;align-items:baseline;gap:13px}
+#verdict b{white-space:nowrap}#verdict[data-missing=true]{background:#f4eada;color:#744425}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border-bottom:1px solid var(--line)}
+.stats>div{padding:14px 20px;border-left:1px solid var(--line)}
+.stats>div:first-child{border:0}
+.stats strong{display:block;font:600 clamp(22px,2vw,29px)/1.35 var(--mono);margin:3px 0;color:var(--ink)}
+.stats>div:nth-child(3) strong{color:var(--rust)}
+small,.note,.flags{font-size:13px;color:var(--dim)}
+.stats small{display:block}
+.visual{display:grid;grid-template-columns:minmax(240px,31%) minmax(0,1fr)}
+aside,article{padding:17px 20px;min-width:0}aside{border-right:1px solid var(--line);background:#fbfcfa}
+#photo{position:relative;margin:12px auto;max-width:290px;aspect-ratio:1;background:#29363c;overflow:hidden;border-radius:6px}
+#photo img,#pins{width:100%;height:100%;position:absolute;inset:0}
+#pins text{font-family:var(--mono);font-size:21px;fill:white;text-anchor:middle;font-weight:700;stroke:#294040;stroke-width:4;paint-order:stroke}
+#views{display:flex;margin-top:11px;gap:5px;flex-wrap:wrap}#views button{font-size:12px;padding:3px 9px}
+#views #zoom{margin-left:auto}#photo.big img,#photo.big svg{transform:scale(2.1);transform-origin:50% 50%}
+#meta,#limits,.readout{font-variant-numeric:tabular-nums}
+#meta{text-align:center}
+#chart{width:100%;display:block;max-height:325px;overflow:visible;margin-top:8px}
+#chart text{font:14px var(--mono);fill:var(--dim);font-variant-numeric:tabular-nums}
+#chart [data-pick],#pins [data-pick]{cursor:pointer}
+.legend{display:flex;flex-wrap:wrap;gap:5px 17px;align-items:center}
+.legend span{white-space:nowrap;font-size:13px;color:var(--dim)}
+.legend i{display:inline-block;width:18px;vertical-align:middle;margin-right:5px;border-top:3px solid}
+#focus{margin-top:8px;padding:10px 13px;background:#f1f5f4;color:#2c5251;border-radius:5px}
+#limits{color:var(--dim);border-top:1px solid var(--line);padding:13px 19px;font-size:14px}
+.table{margin-top:15px;padding:16px 20px 12px}
+table{border-collapse:collapse;width:100%;margin-top:10px}
+th,td{border-top:1px solid #d9e2df;padding:8px;text-align:right;white-space:nowrap}
+th{font-size:13px;color:var(--dim);font-weight:500}
+td{font:14px var(--mono)}
+td:first-child,th:first-child{text-align:left}td button{font:13px 'Microsoft YaHei',sans-serif;padding:4px 9px}
+tbody tr{cursor:pointer}tbody tr:hover{background:#f2f7f6}
+tbody tr.on{background:#e6f3ee}
+.table .note{margin-top:7px}
+details{margin-top:15px;border-top:1px solid var(--line);padding:12px 0}
+summary{cursor:pointer;font-weight:600}
+details p,footer{color:var(--dim);font-size:13px}
+pre{font:12px/1.55 var(--mono);overflow:auto;max-height:300px;background:#123336;color:#f1faf6;padding:15px;border-radius:6px}
+footer{border-top:1px solid var(--line);padding:10px 0}a{color:var(--green);text-underline-offset:3px;font-size:14px}
+@media(max-width:900px){
+.stats>div{padding:12px}
+.visual{grid-template-columns:29% minmax(0,1fr)}
+aside,article,.table{padding:14px}
+td,th{padding:6px;font-size:12px}}
+@media(max-width:760px){
+body{font-size:14px}header{gap:8px}.stats{grid-template-columns:1fr 1fr}.stats>div:nth-child(n+3){border-top:1px solid var(--line)}.stats>div:nth-child(3){border-left:0}
+.visual{display:flex;flex-direction:column-reverse}
+aside{border:0;border-top:1px solid var(--line)}article,aside,.table{padding:13px}
+#verdict{align-items:flex-start;flex-direction:column;gap:3px;padding:10px 12px}
+nav div,select{width:100%}nav button{flex:auto;padding:7px 6px}select{min-width:0}
+.table .title .note{display:none}
+table,tbody{display:block} thead{display:none}
+tbody tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;padding:9px 5px;border-top:1px solid var(--line)}
+td{padding:1px;border:0;display:flex;justify-content:space-between;align-items:center;font-size:13px}
+td:before{content:attr(data-field);font:12px 'Microsoft YaHei',sans-serif;color:var(--dim)}
+td:first-child,td:nth-child(2){grid-column:1/-1}td:first-child:before{display:none}
+#chart text{font-size:16px}.stats small{font-size:12px}#focus{padding:9px}
+}
+@media(max-width:420px){#chart text{font-size:18px}.stats>div{padding:9px}.stats strong{font-size:20px}td{font-size:12px}td:before{font-size:11px}}
+</style>
+<main>
+<header><strong><b>M6</b> SURFACE REVIEW　/　115</strong><span>静态受控曲面　·　只读验证　·　写入 0</span></header>
+<h1>同一处起伏，该往哪边调？</h1>
+<p class="lead">切换参照，观察主点的深度差怎样改变。预计变化为正时远离镜头，为负时朝向镜头。</p>
+<nav aria-label="选择已完成的实验">
+<div id="quick"><button data-case="current">只看当前</button><button data-case="toward">较浅参照</button><button data-case="away">较深参照</button></div>
+<select id="examples" aria-label="全部实验"></select>
+</nav>
+<div id="verdict" role="status"></div>
+<section>
+<div class="stats" id="stats"></div>
+<div class="visual">
+<aside>
+<div class="title"><h2>登记原图</h2><small id="resolution"></small></div>
+<div id="views" aria-label="切换相机"><button data-view="front" aria-pressed="true">正面</button><button data-view="oblique" aria-pressed="false">斜视</button><button id="zoom" aria-pressed="false">放大</button></div>
+<div id="photo"><img id="raw" alt="Blender 受控网格正面登记图"><svg id="pins" viewBox="0 0 640 640" aria-label="原观察框与站位"></svg></div>
+<p id="meta" class="note"></p>
+</aside>
+<article>
+<div class="title"><h2 id="chartTitle">相机深度 · mm</h2><div id="legend" class="legend"></div></div>
+<svg id="chart" viewBox="0 0 670 286" aria-label="各测点的正面相机深度"></svg>
+<div id="focus" aria-live="polite"></div>
+</article>
+</div>
+<div id="limits"></div>
+</section>
+<section class="table">
+<div class="title"><h2>逐站核对 · mm</h2><span class="note">点选站号查看原始像素和复点偏差</span><a id="download" download>下载本次 JSON</a></div>
+<table><thead><tr id="cols"></tr></thead><tbody id="body"></tbody></table>
+<p class="note">深度沿镜头朝向增加。当前减目标为正，表示当前更深。预计变化为负，表示向镜头移动。横线代表没有结论。表内显示值经四舍五入。</p>
+</section>
+<details><summary>计算边界与精度</summary>
+<p>弦差用各站深度减去两端点连线在同一位置的深度。换一条截线，弦差可以改变。图中连线只帮助比较离散站位。参照来自同源同序的登记曲面，目标由宿主指定。</p>
+<p>0.008 mm 是同点复核上限，0.016 mm 是两次弦差的比较带，绝对测量精度未知。0.105 mm 是这批测试对指定参照的残差界。预计变化仅覆盖通过许可和可见性核对的受影响面。固定角点保持原位。</p>
+<p>助手选择的主点和区域试算采用的参照站可能不同。改选下笔位置必须重新核对。全部结果没有试笔权限，不能证明角色健康或原始形貌。</p>
+</details>
+<details><summary>查看本次 M6 数值回包</summary><pre id="report"></pre></details>
+<footer><span id="calls"></span><span>本地离线复核 · 五站从 0 编号 · 无实时连接</span></footer>
+</main>
+<script type="application/json" id="evidence">__PUBLIC_DATA__</script>
+<script>
+"use strict";
+const $ = id=>document.getElementById(id);
+const data=JSON.parse($("evidence").textContent);
+const labels={
+ current:["只看当前","方向未定","只知道当前位置和曲面走势。缺少指定参照时，弦差无法给出修形量。"],
+ toward:["指定较浅的参照","预计向镜头移动","在原限制内只能部分接近目标。切换到较深参照，当前测量保持不变。"],
+ away:["指定较深的参照","预计远离镜头","同一片当前曲面得到相反方向。目标由参照决定，当前形状本身不能指定方向。"],
+ mild:["小幅变化","试算进入容差","仅本次受影响面在计算中进入指定容差。固定角点保留，因此部分站位仍有微小残差。"],
+ strict:["窄框 · 仅允许框内","范围不足","有受影响的面超出指定框。M6 保留测量，停止试算。"],
+ material:["窄框 · 单独指定材料范围","按登记范围试算","这一独立对照允许计算覆盖整片已登记材料。范围超出画框，实际编辑仍须另行授权。"],
+ front:["微挡片 · 当前稿前方","当前稿有遮挡","五个站位都有读数，站间存在局部遮挡。整片无法验证。"],
+ old_front:["微挡片 · 参照稿前方","参照稿有遮挡","目标面没有完整可见性。当前站位有读数，预计变化留空。"],
+ rear:["微挡片 · 后方","后方对照","同一挡片移到曲面后方，试算与无遮挡的较浅参照一致。"],
+ same:["两份几何相同","没有足够差异","五站都没有支持试算的偏差。局部起伏仍存在。"],
+ tiny_limit:["单点预算不足","停止试算","即使采用最小一级比例，也会超过本次设置的单点上限。"],
+ stale:["范围凭据不匹配","范围待核","当前测量有效，无法确认参照计算所需的范围。"],
+ single:["只测一个点","单点复核","单点没有截线跨度或弦差。已指定参照和范围，独立核对整片后可以给出条件试算。"],
+ v1:["原版选位 · 纵向截线","纵向测量","当前截线方向为图像纵向。没有指定参照，不提供修复方向。"],
+ offset:["联合包 · 选择右上格","复量新位置","在原框内选择另一格后，M6 对新的五个位置分别复核。"],
+ empty:["空白框 · 无可用主点","没有可复量的表面","画面左上角的小框未发现符合条件的前层。未替换为附近位置，未向 M6 下发任何点。"],
+ skip:["联合包 · 明确跳过","未下发 M6","M4 接到跳过选择。没有测量主点，未替换为框中心，未进行任何试算。"]
+};
+const fields=["站位","连续像素 (x, y)","深度","弦差","当前−目标","预计变化","预计剩余"];
+$("cols").innerHTML=fields.map(h=>"<th>"+h+"</th>").join("");
+for(const [key,info] of Object.entries(labels)) if(Object.hasOwn(data.items,key)) $("examples").add(new Option(info[0],key));
+const fmt=(v,p=4,sign=true)=>v==null?"—":((sign && v>0 && v.toFixed(p)>0)?"+":"")+v.toFixed(p).replace("-","−");
+const pointText=row=>row.pixel.map(x=>fmt(x,3,false)).join(", ");
+const colors=["#123b3c","#007466","#b04e26","#869d9c"];
+let current, chosen, view="front";
+function choose(k){
+ current=k;
+ $("examples").value=k;
+ const record=data.items[k], result=JSON.parse(record.payload);
+ chosen=result.current?.primary_index;
+ document.querySelectorAll("#quick button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.case===k)));
+ const [name,status,reason]=labels[k];
+ $("verdict").dataset.missing=String(!result.estimate);
+ $("verdict").innerHTML="<b>"+status+"</b><span>"+reason+"</span>";
+
+ $("resolution").textContent="640 × 640";
+ $("calls").textContent="实收请求　M4 "+record.calls.m4+" 次　 /　 M6 "+record.calls.m6+" 次　 ·　 "+record.payload.length+" B";
+ $("report").textContent=JSON.stringify(result,null,2);
+ $("download").download="M6-115-"+k+".json";
+ $("download").href="data:application/json;charset=utf-8,"+encodeURIComponent(record.payload);
+ const {current:c,reference:r,estimate:e}=result,i=c?.primary_index;
+ const cards=[
+   ["主点弦差", c?.stations[i].minus_chord_mm,"相对两端连线"],
+   ["当前减目标",r?.stations?.[i]?.current_minus_target_mm,"相对指定参照"],
+   ["预计深度变化",e?.station_depth_change_mm[i],"按实际参与的角点计算"],
+   ["预计剩余",e?.station_remaining_mm[i],"仅指主点"]
+ ];
+ $("stats").innerHTML=cards.map(([label,v,caption])=>'<div><small>'+label+' · mm</small><strong>'+fmt(v)+'</strong><small>'+caption+'</small></div>').join("");
+ const notes=[];
+ if(e){
+   notes.push("试算涉及 "+e.moving_vertices+" 个顶点、"+e.affected_faces+" 张面，固定边界 "+e.fixed_boundary_vertices+" 点。");
+   notes.push("单点峰值 "+fmt(e.peak_mm,4,false)+" / "+e.limits.peak_mm+" mm，总位移 "+fmt(e.total_mm,3,false)+" / "+e.limits.total_mm+" mm。");
+   notes.push("受影响面相对参照的均方根误差由 "+fmt(e.before_rms_mm,4,false)+" 降至 "+fmt(e.after_rms_mm,4,false)+" mm。");
+   if(e.insufficient_limits.length) notes.push("进入容差的必要下界约为单点 "+fmt(e.necessary_minimum.peak_mm,4,false)+" mm、总量 "+fmt(e.necessary_minimum.total_mm,4,false)+" mm。达到下界也不保证能修复。");
+ }
+ if(r?.projection?.outside_mm2>0) notes.push("框外涉及 "+r.projection.extended_faces+" 张面，投影超出 "+fmt(r.projection.outside_mm2,3,false)+" mm²。");
+ if(!notes.length && c) notes.push("主点相对周围拟合面的深度差 "+fmt(c.primary_fit.minus_local_fit_mm)+" mm。拟合仅作局部形状描述。");
+ $("limits").hidden=notes.length===0;
+ $("limits").textContent=notes.join(" ");
+ draw();
+}
+function draw(){
+ const rec=data.items[current], {current:c,reference:r,estimate:e}=JSON.parse(rec.payload), rows=c?.stations||[];
+ const i=c?.primary_index, j=r?.anchor_index;
+ const picture=data.photos[rec.photo[view]];
+ $("raw").style.transformOrigin=$("pins").style.transformOrigin=current==="empty"?"0% 0%":"50% 50%";
+ if($("raw").getAttribute("src")!==picture)$("raw").src=picture;
+ $("raw").alt="Blender 受控网格"+(view==="front"?"正面":"斜视")+"登记图";
+ document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===view)));
+ const [x,y,x1,y1]=rec.box, coords=rec.pixels[view], points=coords.map(p=>p.join(",")).join(" ");
+ $("pins").innerHTML=(view==="front"?'<rect x="'+x+'" y="'+y+'" width="'+(x1-x)+'" height="'+(y1-y)+'" stroke="#f9f4da" stroke-dasharray="10 6" stroke-width="3" fill="none"/>':"")+
+ (rows.length?'<polyline points="'+points+'" stroke="#fff" stroke-width="3" fill="none"/>':"")+
+ coords.map(([u,v],k)=>{
+  const cx=c.image_axis==="y"?u-26:u,cy=c.image_axis==="y"?v+8:v-18;
+  return '<g data-pick="'+k+'"><circle cx="'+u+'" cy="'+v+'" r="'+(chosen===k?10:7)+'" fill="'+(chosen===k?"#ffb279":"#095456")+'" stroke="white" stroke-width="3"/><text x="'+cx+'" y="'+cy+'">'+k+'</text></g>';
+ }).join("");
+ $("meta").textContent=c?(rows.length>1?(c.image_axis==="x"?"横向":"纵向")+"跨度 "+fmt(c.span_mm,3,false)+" mm":"单站测量")+"　·　主点 "+i+(j==null?"":"　·　参照站 "+j):current==="empty"?"左上角 24 × 24 像素 · 无主点":"未选择站位";
+ if(view==="oblique")$("meta").textContent="斜视复点 · 观察框仅在正面显示";
+ $("body").innerHTML=rows.map((p,k)=>{
+   const tag=k===i?"主点":k===j?"参照站":"邻站";
+   const values=['<button aria-pressed="'+(chosen===k)+'" data-station="'+k+'">'+k+"　"+tag+"</button>",pointText(p),fmt(p.depth_mm,4,false),fmt(p.minus_chord_mm),fmt(r?.stations?.[k]?.current_minus_target_mm),fmt(e?.station_depth_change_mm[k]),fmt(e?.station_remaining_mm[k])];
+   return '<tr data-pick="'+k+'" class="'+(chosen===k?"on":"")+'">'+values.map((val,m)=>'<td data-field="'+fields[m].replace("预计","拟")+'">'+val+'</td>').join("")+'</tr>';
+ }).join("");
+ const z=rows[chosen];
+ $("focus").textContent=z?"站 "+chosen+"　·　面 "+z.triangle+"　·　"+(view==="front"?"正面":"斜视")+"像素 ("+coords[chosen].map(v=>fmt(v,3,false)).join(", ")+")　·　双视最大复点偏差 "+fmt(z.native_gap_mm,8,false)+" mm"+(e&&e.station_depth_change_mm[chosen]==null?"。该站未进入受影响面。":""):"本次没有测量值。";
+ plot(rows,c,r,e);
+}
+function plot(rows,c,r,e){
+ const chart=$("chart");
+ const mobile=window.innerWidth<610, W=mobile?435:670,H=mobile?292:286;
+ chart.setAttribute("viewBox","0 0 "+W+" "+H);
+ if(!rows.length){
+  chart.innerHTML='<text x="50%" y="50%" text-anchor="middle">未选择复量位置</text>';
+  $("legend").innerHTML="";
+  return;
+ }
+ const depth=rows.map(p=>p.depth_mm);
+ const lines=[depth,rows.map((p,i)=>{
+  const v=r?.stations?.[i]?.current_minus_target_mm;
+  return v==null?null:p.depth_mm-v;
+ }),rows.map((p,i)=>{
+  const d=e?.station_depth_change_mm[i];
+  return d==null?null:p.depth_mm+d;
+ }),rows.map((p,i)=>p.minus_chord_mm==null?null:p.depth_mm-p.minus_chord_mm)];
+ const names=["当前","指定参照","预计位置","端点连线"];
+ const values=lines.flat().filter(v=>v!=null);
+ if(["current","toward","away"].includes(current))values.push(249.75,252.25);
+ const lo=Math.floor(Math.min(...values)*4-.1)/4;
+ const hi=Math.ceil(Math.max(...values)*4+.1)/4;
+ const top=25,base=H-44,left=mobile?85:75,right=W-28;
+ const y=v=>top+(v-lo)/(hi-lo)*(base-top);
+ const x=i=>left+(rows.length>1?(rows[i].offset_mm-rows[0].offset_mm)/c.span_mm:.5)*(right-left);
+ let s='',lg="";
+ const ticks=(hi-lo)*4;
+ const step=Math.max(1,Math.ceil(ticks/5));
+ for(let i=0;i<=ticks;i+=step){
+  const v=lo+i/4;
+  s+='<path d="M'+left+' '+y(v)+'H'+right+'" stroke="#d7e1de"/><text x="'+(left-11)+'" y="'+(y(v)+5)+'" text-anchor="end">'+v.toFixed(2)+'</text>';
+ }
+ s+='<path d="M'+x(chosen)+' '+(top-8)+'V'+(base+6)+'" stroke="#e8edea" stroke-width="18"/>';
+ const active=lines.map(a=>a.some(v=>v!=null));
+ for(const j of [3,1,0,2]){
+  if(!active[j])continue;
+  const colour=colors[j],a=lines[j];
+  let d="";
+  for(let k=0;k<a.length;k++){
+   if(a[k]==null)continue;
+   d+=(a[k-1]==null?"M":"L")+x(k)+" "+y(a[k]);
+  }
+  s+='<path d="'+d+'" fill="none" stroke="'+colour+'" stroke-width="'+(j===3?1.6:2.5)+'" stroke-linejoin="round" '+(j===3?'stroke-dasharray="3 4"':j===2?'stroke-dasharray="8 5"':'')+'/>';
+  if(j!==3) a.forEach((v,i)=>{
+   if(v==null)return;
+   const X=x(i),Y=y(v);
+   if(j===1)s+='<rect x="'+(X-5)+'" y="'+(Y-5)+'" width="10" height="10" fill="'+colour+'"/>';
+   if(j===0)s+='<circle cx="'+X+'" cy="'+Y+'" r="5" fill="white" stroke="'+colour+'" stroke-width="3"/>';
+   if(j===2)s+='<path d="M'+X+' '+(Y-6)+'l6 6 -6 6 -6 -6z" fill="'+colour+'" stroke="white"/>';
+  });
+ }
+ for(let j=0;j<4;j++)if(active[j])lg+='<span><i style="border-color:'+colors[j]+';border-top-style:'+(j>1?"dashed":"solid")+'"></i>'+names[j]+'</span>';
+ rows.forEach((p,k)=>{
+   s+='<text x="'+x(k)+'" y="'+(base+30)+'" text-anchor="middle">站 '+k+'</text>';
+   const width=rows.length>1?(right-left)/(rows.length-1):60;
+   s+='<rect data-pick="'+k+'" x="'+(x(k)-width/2)+'" y="0" width="'+width+'" height="'+H+'" fill="transparent"><title>站 '+k+'　'+p.depth_mm.toFixed(5)+' mm</title></rect>';
+ });
+ chart.innerHTML=s;
+ $("legend").innerHTML=lg;
+}
+document.addEventListener("click",event=>{
+ const button=event.target.closest("[data-case]"), row=event.target.closest("[data-pick]");
+ if(event.target.dataset.view){view=event.target.dataset.view;draw();}
+ if(event.target.id==="zoom"){
+  const state=$("photo").classList.toggle("big");
+  $("zoom").textContent=state?"全图":"放大";$("zoom").setAttribute("aria-pressed",String(state));
+ }
+ if(button){view="front";choose(button.dataset.case);}
+ if(row){
+   const focused=event.target.closest("button");
+   chosen=Number(row.dataset.pick);draw();
+   if(focused)document.querySelector('[data-station="'+chosen+'"]').focus({preventScroll:true});
+ }
+});
+$("examples").onchange=()=>choose($("examples").value);
+window.addEventListener("resize",draw);
+choose("toward");
+</script>
+</html>
