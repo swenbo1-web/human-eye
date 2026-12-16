@@ -144,10 +144,14 @@ def independent_counterexample(path):
     need(len(paired) == 2 and deltas[0] < 0 < deltas[1]
          and all(r["residual"]["status"] == "partial_only_under_limits" for r in paired)
          and len({r["residual"]["direction_toward_reference"] for r in paired}) == 2
+         and all(r["fraction"] == 12/64 and r["vertices"] == 132
+                 and r["faces"] == 310 and r["boundary"] == 48 for r in paired)
          and "residual" not in runs["none"], "unverified_contrast")
     return dict(sessions=3, same_current=True, independent_bindings=3,
                 hypothetical_primary_depth_changes_mm=deltas, partial_only=2,
-                edits=0, evidence_sha256=expected)
+                edits=0, trial_fraction_of_axial_difference=12/64,
+                max_native_error_mm=max(r["peak_mm"] for r in runs.values()),
+                evidence_sha256=expected)
 
 
 def verify(directory, receiver=None):
