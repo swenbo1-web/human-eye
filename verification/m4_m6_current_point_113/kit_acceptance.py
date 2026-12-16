@@ -51,10 +51,11 @@ def templates(site, root, work, spec):
     return batches
 
 
-def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode):
+def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, context=False, expect_empty=False):
     started = time.perf_counter_ns()
     raw = plan_file.read_bytes()
     need(sha(raw) == plan_sha and mode in ("primary", "profile") and root.is_absolute(), "bad_plan")
+    need(not expect_empty or context, "expected_context")
     plan = json.loads(raw)
     owner = json.loads(checked(plan["binding"]))
     registration = json.loads(checked(owner["registration"]))
@@ -98,8 +99,17 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode):
                                templates=templates(site, root, work, spec)))
     with blender(root, plan["blender"], fixture) as port:
         opened = time.perf_counter_ns()
-        answer = owner_session.review(binding_pin=method, workspace=folder, host_port=port,
+        args = dict(binding_pin=method, workspace=folder, host_port=port,
                     region_xyxy_px=region, session_id=session, include_profile=mode == "profile")
+        if context:
+            from human_eye_plugin.reference_owner import review_region
+            value = review_region(owner_session=owner_session, paired=None, **args)
+            need(value["read_only"] and value["writes"] == 0 and not value["geometry_edit_authorized"]
+                 and value["reference"] is None and not (folder/"STUDY.json").exists(),
+                 "unexpected_history_or_write")
+            answer = json.loads((folder/"PROFILE.json").read_bytes())
+        else:
+            answer = owner_session.review(**args)
         measured = time.perf_counter_ns()-opened
     elapsed = time.perf_counter_ns()-started
     checked(work)
@@ -108,21 +118,30 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode):
     after = json.loads((root/"AFTER.json").read_bytes())
     m6 = json.loads((folder/"M6.json").read_bytes())
     m4 = json.loads((folder/"m4_actual"/"LIVE.json").read_bytes())
-    need(m4["tool_calls"] == 2 and m6["calls"] == (10 if mode == "profile" else 2)
-         and answer["status"] == "confirmed_current_point" and answer["writes"] == 0
-         and (("profile" in answer) == (mode == "profile")), "different_counts")
+    expected_calls = 0 if expect_empty else (10 if mode == "profile" else 2)
+    if context:
+        need(value["calls"] == {"m4": 2, "m6": expected_calls} and
+             len(value["current"]["stations"]) == expected_calls // 2, "different_context")
+    need(m4["tool_calls"] == 2 and m6["calls"] == expected_calls and
+         answer["status"] == ("unknown" if expect_empty else "confirmed_current_point")
+         and answer["writes"] == 0 and ("profile" in answer) == (expected_calls == 10), "different_counts")
     need(process["exit_code"] == 0 and not process["forced"] and before["pid"] == process["pid"]
-         and after == dict(before, requests=5+m6["calls"]), "closing")
+         and after == dict(before, requests=4 if expect_empty else 5+expected_calls), "closing")
     summary = dict(mode=mode, installed=installed["source_sha256"], calls=[2, m6["calls"]],
                    host_calls=after["requests"], review_seconds=measured*1e-9, seconds=elapsed*1e-9,
                    response=pin(folder/"PROFILE.json"), closed=process, writes=answer["writes"])
+    if context:
+        summary.update(context=pin(folder/"CONTEXT.json"), region=pin(folder/"REGION.json"),
+                       expect_empty=expect_empty)
     put(root/"RESULT.json", summary)
     print(json.dumps(summary))
 
 
 if __name__ == "__main__":
-    need(sys.flags.isolated and sys.dont_write_bytecode and len(sys.argv) == 9, "owner_arguments")
+    need(sys.flags.isolated and sys.dont_write_bytecode and sys.argv[9:] in ([], ["context"], ["empty"]),
+         "owner_arguments")
     install_receipt = Path(sys.argv[5]).read_bytes()
     need(sha(install_receipt) == sys.argv[6], "untrusted_installation")
     run(Path(sys.argv[1]), sys.argv[2], Path(sys.argv[3]).resolve(strict=True),
-        sys.argv[4], json.loads(install_receipt), Path(sys.argv[7]), sys.argv[8])
+        sys.argv[4], json.loads(install_receipt), Path(sys.argv[7]), sys.argv[8],
+        context=len(sys.argv) == 10, expect_empty=sys.argv[9:] == ["empty"])
