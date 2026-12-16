@@ -8,7 +8,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from reader import check, need, pin, put
+from reader import ASSISTED, check, need, pin, put
 
 FIELDS = ("object_name", "source", "native", "frame", "units_m", "geometry_sha256",
           "appearance_sha256", "rendered_meshes", "skin_material_slots")
@@ -41,8 +41,8 @@ def preflight_current_mesh(vertex_count, triangles):
 
 def commission(directory, source, *, capture, closed, installation, focus_policy=None, region_xyxy_px=None):
     need(focus_policy is None or (type(focus_policy) is str and
-         focus_policy in ("horizontal_center", "assisted_horizontal")), "invalid_owner_policy")
-    if focus_policy == "assisted_horizontal":
+                                  focus_policy in ("horizontal_center", *ASSISTED.values())), "invalid_owner_policy")
+    if focus_policy in ASSISTED.values():
         box = region_xyxy_px
         need(type(box) is list and len(box) == 4 and all(type(n) is int for n in box)
              and all(0 <= box[k] < box[k+2] <= source["views"]["front"]["full_resolution"][k]
@@ -67,8 +67,8 @@ def commission(directory, source, *, capture, closed, installation, focus_policy
     shutil.copyfile(HERE/"reader.py", entry)
     reg = dict(schema="m4.current_registration.v1", current=deepcopy(source),
                files=files, capture=capture, closed=closed)
-    if focus_policy == "assisted_horizontal":
-        reg.update(schema="m4.current_registration.v3", focus_policy=focus_policy,
+    if focus_policy in ASSISTED.values():
+        reg.update(schema=next(k for k, v in ASSISTED.items() if v == focus_policy), focus_policy=focus_policy,
                    region_xyxy_px=list(box))
     elif focus_policy is not None:
         reg.update(schema="m4.current_registration.v2", focus_policy=focus_policy)

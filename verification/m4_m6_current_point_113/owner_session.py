@@ -14,7 +14,7 @@ from uuid import uuid4
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import joint
-from reader import check, need, pin, put, digest, canonical
+from reader import ASSISTED, check, need, pin, put, digest, canonical
 
 OP = "measure_current_reference_point"
 TOOL = "human_eye_local_refine"
@@ -28,9 +28,9 @@ def _inputs(binding_pin):
     opt_in = (reg.get("schema") == "m4.current_registration.v2"
               and set(reg) == fields | {"focus_policy"}
               and reg["focus_policy"] == "horizontal_center")
-    guided = (reg.get("schema") == "m4.current_registration.v3"
+    guided = (reg.get("schema") in ASSISTED
               and set(reg) == fields | {"focus_policy", "region_xyxy_px"}
-              and reg["focus_policy"] == "assisted_horizontal")
+              and reg["focus_policy"] == ASSISTED[reg["schema"]])
     need(spec["schema"] == "m4.current_focus_owner.v1" and (legacy or opt_in or guided),
          "invalid_registered_owner")
     current = reg["current"]

@@ -123,11 +123,12 @@ def audit(opt, source, arrays, cameras, shape=None):
         rays[name] = Rays(arrays, view, cam["clip"])
     front = rays["front"]
     policy = opt.get("work", {}).get("policy")
-    fixed = policy in ("horizontal_center", "assisted_horizontal")
+    fixed = policy in ("horizontal_center", "assisted_horizontal", "assisted_grid")
     center = (6, 6)
-    if policy == "assisted_horizontal":
+    if policy in ("assisted_horizontal", "assisted_grid"):
         center = opt["work"]["selection"]["grid_xy"]
-        require(len(center) == 2 and all(n in (4, 6, 8) for n in center), "wrong_anchor")
+        steps = (2, 4, 6, 8, 10) if policy == "assisted_grid" else (4, 6, 8)
+        require(len(center) == 2 and all(type(n) is int and n in steps for n in center), "wrong_anchor")
     hits, scores = grid_and_scores(front, arrays, opt["request"]["region_xyxy_px"],
                                   source["skin_material_slots"], fixed=fixed, center=center)
     report = dict(status=opt["status"], eligible=len(hits), profiles=len(scores),

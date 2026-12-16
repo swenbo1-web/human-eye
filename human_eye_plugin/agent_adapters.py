@@ -154,14 +154,20 @@ def build_agent_observation(
     # JSON containment preserves scene strings as data. No target action or
     # benchmark answer is synthesized here, and no original task is replaced.
     text = json.dumps(observation, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
+    message = _user_message(format, text, image if delivery["image_delivered"] else None)
+    return {"messages": [message], "content": copy.deepcopy(message.get("parts", message.get("content"))),
+            "delivery": delivery}
+
+
+def _user_message(format: str, text: str, verified_image: tuple[str, str] | None) -> dict[str, Any]:
+    """The same user-role envelope for router observations and bounded photo questions."""
     if format == "gemini":
         content = [{"text": text}]
     else:
         content = [{"type": "input_text" if format == "openai_responses" else "text", "text": text}]
-    if delivery["image_delivered"]:
-        content.append(_image_block(format, *image))
-    message = {"role": "user", "parts" if format == "gemini" else "content": content}
-    return {"messages": [message], "content": copy.deepcopy(content), "delivery": delivery}
+    if verified_image is not None:
+        content.append(_image_block(format, *verified_image))
+    return {"role": "user", "parts" if format == "gemini" else "content": content}
 
 
 class AgentRuntimeAdapter:

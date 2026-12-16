@@ -1,4 +1,4 @@
-# Human Eye 115 · M4 选位与 M6 数值复量
+# Human Eye 116 · M4 看图选位与 M6 数值复量
 
 本包用于独占 Blender 副本上的只读复查。宿主负责登记、原件、安装、进程和输出目录。程序最多返回一个主点，也可以明确返回未知。当前稿量测本身无法判定正常与否、修形量或修改许可。没有已登记来源时请先做登记。
 
@@ -15,11 +15,13 @@ python -IB setup_owner.py $kitSha256 $newDirectory
 
 ## 选择量测方式
 
-宿主决定量测方式。v1、v2 的外部输入只有区域框。v3 在登记时固定框，允许查看原图后选择一条水平截线。模型不能指定策略、文件、坐标、角色或凭据。
+宿主决定量测方式。v1、v2 的外部输入只有区域框。v3、v4 在登记时固定框，允许查看原图后选择一条水平截线。模型不能指定策略、文件、坐标、角色或凭据。
 
 - 想测框中央时，登记时使用 `focus_policy="horizontal_center"`。可信登记版本为 v2，程序只核正脸水平中线的五个位置。它们的横坐标是框中心加上框宽的 −2/13、−1/13、0、1/13、2/13，纵坐标为框中心。中心为主点。平坦表面同样可以测量。若主点或正脸连续性未证实，程序保留未知，不会移向邻位。
 - 想查框内另一处起伏时，登记时省略 `focus_policy`，保持原 v1 的 13×13 采样和排序。一次请求只走一种方式。另开一次要另计用量。
 - 想让助手看图选位时，登记时同时传入 `focus_policy="assisted_horizontal"` 和 `region_xyxy_px=box`。v3 选择区覆盖框内九处，中心的两个坐标分别位于相应边长的 9/26、13/26 或 17/26。左右各两站，站距为框宽的 1/13。边缘目标可能超出这些位置，允许选择 `skip`。
+
+- 需要覆盖更靠近框边的位置时，登记 `focus_policy="assisted_grid"` 和 `region_xyxy_px=box`。v4 的行 A 到 E 自上而下、列 1 到 5 自左向右。两轴的可选中心依次为 5/26、9/26、13/26、17/26、21/26。五站间距与 v3 相同。最外侧的站点仍在框内。
 
 每种方式中，M4 检查正脸连续截线与主点双视。M6 按实际请求独立复量主点或五个站点。五个站点的双视成立，仍不能推断整片区域在两图都没有遮挡。
 
@@ -67,6 +69,23 @@ answer = owner.review(binding_pin=binding, workspace=private_workspace,
 ```
 
 此处须使用上文的 v3 登记和新工作目录。助手没有端口、文件或服务凭据。宿主在交互结束后复核现场和图票，只测所选位置。拒选或无法确认时，不会自动回退到中线，也不会发起 M6 复量。选择记录在 `OBSERVATION.json` 的 `work.selection` 和 `LIVE.json` 的 `selection_receipt` 中。
+
+## 用已有模型通道传递一张原图
+
+v3、v4 都可用以下方式生成上例的 `choose`。由宿主传入任务意图和已有的模型通道。只把消息和可选的输出结构送给模型。内容包括登记原图和相对整张图的百分比提示。百分比只帮助看图，宿主始终使用原始位置计算。工具和服务的校验依然独立执行。
+
+```python
+from human_eye_plugin.photo_choice import photo_choice
+
+def ask(question):
+    # host_vision 是应用已有的单次图文调用，返回当前请求的已解析对象。
+    answer = host_vision(question.messages, question.output_schema)
+    return question.answer(answer)
+
+choose = photo_choice(ask, intent=intent, format="openai_responses")
+```
+
+格式可选 `openai_responses`、`openai_chat`、`anthropic`、`gemini`、`mcp`。MCP 可直接取 `question.content`。宿主按实际服务能力封装消息与结构，并自行关联请求和响应。结构化模式只接受一个字段 `choice`。无法约束输出结构时，用 `structured=False` 接收单一精确标签或 `skip`。不提取散文中的字母。宿主应拒绝重复 JSON 键、迟到、错路、无原图的答复。相同字母可出现在不同问题里，不能靠字母识别会话。每次复查新建选择器，回调需在 60 秒内返回。无图通道不可选位，可读已有测量，或按明确意图另用 v2。
 
 ## 单次取数
 

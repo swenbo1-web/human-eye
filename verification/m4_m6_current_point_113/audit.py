@@ -101,19 +101,29 @@ def check_seal(home, expected, box):
     require(issue["image_sha256"] == digest(picture) and live["registered_photo"] ==
             src["views"]["front"]["file"], "source_image")
     query = dict(mode=MODE, photo_ref=issue["photo_ref"], region_xyxy_px=box)
-    if reg["schema"] == "m4.current_registration.v3":
+    if reg["schema"] in ("m4.current_registration.v3", "m4.current_registration.v4"):
         menu = dict(issue["menu"])
         menu_id = menu.pop("menu_id")
-        ordered = sorted("ABCDEFGHI", key=lambda c: digest(as_bytes([issue["photo_ref"], c])))
+        wide = reg["schema"] == "m4.current_registration.v4"
+        side = 5 if wide else 3
+        first = 2 if wide else 4
+        ordered = ([c+d for c in "ABCDE" for d in "12345"] if wide else
+                   sorted("ABCDEFGHI", key=lambda c: digest(as_bytes([issue["photo_ref"], c]))))
+        def axis(k):
+            return [(26*box[k] + (2*first + 4*i + 1)*(box[k+2]-box[k]))/26 for i in range(side)]
         require(menu_id == digest(as_bytes([issue["photo_ref"], menu]))
                 and menu["region_xyxy_px"] == reg["region_xyxy_px"] == box
                 and menu["image_sha256"] == digest(picture)
-                and menu["rows"] == [ordered[:3], ordered[3:6], ordered[6:]], "invalid_menu")
+                and menu["schema"] == ("m4.profile_menu.v2" if wide else "m4.profile_menu.v1")
+                and menu["columns_x_px"] == axis(0) and menu["rows_y_px"] == axis(1)
+                and menu["rows"] == [ordered[i:i+side] for i in range(0,len(ordered),side)], "invalid_menu")
         pick = live["selection_receipt"]
         choice = pick["choice"]
-        grid = None if choice == "skip" else [4+2*(ordered.index(choice)%3), 4+2*(ordered.index(choice)//3)]
+        grid = None if choice == "skip" else [first+2*(ordered.index(choice)%side),
+                                               first+2*(ordered.index(choice)//side)]
         require(pick == observation["work"]["selection"] == dict(menu_id=menu_id, choice=choice, grid_xy=grid)
-                and reg["focus_policy"] == observation["work"]["policy"] == "assisted_horizontal"
+                and reg["focus_policy"] == observation["work"]["policy"] == (
+                    "assisted_grid" if wide else "assisted_horizontal")
                 and observation["work"]["front_probes"] == (0 if grid is None else 5)
                 and (grid is not None or observation["reason"] == "agent_declined"), "invalid_selection")
         query.update(menu_id=menu_id, choice=choice)

@@ -63,8 +63,8 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode, *, cont
     legacy = registration.get("schema") == "m4.current_registration.v1" and "focus_policy" not in registration
     fixed = (registration.get("schema") == "m4.current_registration.v2" and
              registration.get("focus_policy") == "horizontal_center")
-    guided = (registration.get("schema") == "m4.current_registration.v3"
-              and registration.get("focus_policy") == "assisted_horizontal"
+    guided = ((registration.get("schema"), registration.get("focus_policy")) in
+              (("m4.current_registration.v3", "assisted_horizontal"), ("m4.current_registration.v4", "assisted_grid"))
               and registration.get("region_xyxy_px") == plan["region"])
     need((legacy or fixed or guided) and guided == callable(choose), "invalid_owner_policy")
     need(not numbers or context, "missing_context")

@@ -42,6 +42,7 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
                 _SOURCE)
         self._source_sha = source_sha256
         self._assisted_box = None
+        self._assisted_policy = None
         self._spent = False
         super().__init__(registration, current_file)
 
@@ -52,7 +53,8 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
             return region
         require(all(type(v) is int for v in region) and region == self._assisted_box
                 and type(menu_id) is str and re.fullmatch("[0-9a-f]{64}", menu_id)
-                and type(choice) is str and choice in (*assisted.LABELS, assisted.DECLINE), _INVALID)
+                and type(choice) is str and choice in (*assisted.labels(self._assisted_policy), assisted.DECLINE),
+                _INVALID)
         return region, menu_id, choice
 
     def _parse(self, arguments, default, size):
@@ -105,14 +107,16 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
         })
 
         if self._assisted_box is not None:
+            term = ("one row-column label (A1 to E5)"
+                    if self._assisted_policy == assisted.GRID_POLICY else "one letter")
             tool["description"] = (
                 "Read the current registered image with query={mode:current_surface_focus} and "
                 "include_image=true. Menu rows run top to bottom, columns left to right, in original "
-                "image pixels. Choose one letter for a horizontal line through that location, or skip. "
+                f"image pixels. Choose {term} for a horizontal line through that location, or skip. "
                 "Use include_image=false and echo mode, photo_ref, region_xyxy_px and menu_id with choice. "
                 "The owner sets the box. A measurement gives no diagnosis or permission to edit.")
             query["properties"].update(menu_id={"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                                       choice={"enum": [*assisted.LABELS, assisted.DECLINE]},
+                                       choice={"enum": [*assisted.labels(self._assisted_policy), assisted.DECLINE]},
                                        region_xyxy_px={"type": "array", "const": list(self._assisted_box)})
             spec["allOf"][0]["then"]["oneOf"][1]["properties"]["query"]["required"].extend(
                 ("menu_id", "choice"))
@@ -126,12 +130,14 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
         fields = {"schema", "current", "files", "capture", "closed"}
         # The owner pins this policy as part of the registration. It is
         # never accepted via a tools/call argument or an unbound image.
-        if reg.get("schema") == assisted.REGISTRATION:
+        require(type(reg.get("schema")) is str, _SOURCE)
+        if reg["schema"] in assisted.REGISTRATIONS:
             require(set(reg) == fields | {"focus_policy", "region_xyxy_px"} and
-                    reg["focus_policy"] == assisted.POLICY and
+                    reg["focus_policy"] == assisted.REGISTRATIONS[reg["schema"]] and
                     type(reg["region_xyxy_px"]) is list and
                     all(type(v) is int for v in reg["region_xyxy_px"]), _SOURCE)
             self._assisted_box = _box(reg["region_xyxy_px"], reg["current"]["views"]["front"]["full_resolution"])
+            self._assisted_policy = reg["focus_policy"]
         elif reg.get("schema") == "m4.current_registration.v2":
             require(set(reg) == fields | {"focus_policy"} and
                     reg["focus_policy"] == "horizontal_center", _SOURCE)
@@ -165,17 +171,18 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
                     coordinates=view["coordinates"], image_source="registered_current_front",
                     new_render=False)
         if self._assisted_box is not None:
-            public["menu"] = assisted.menu_for(public["photo_ref"], public["image_sha256"], self._assisted_box)
+            public["menu"] = assisted.menu_for(public["photo_ref"], public["image_sha256"], self._assisted_box,
+                                               policy=self._assisted_policy)
         return public, raw
 
     def _select(self, region, photo, service):
         deadline = service._native_appearance_deadline("before_current_focus_measurement")
         _, src, _, (mesh, cameras), policy = self._load(True)
         pick = anchor = None
-        if policy == assisted.POLICY:
+        if policy in assisted.MENUS:
             require(not self._spent, "assisted_session_spent")
             region, menu_id, choice = region
-            menu = assisted.menu_for(photo, src["views"]["front"]["file"]["sha256"], region)
+            menu = assisted.menu_for(photo, src["views"]["front"]["file"]["sha256"], region, policy=policy)
             pick = assisted.selection(menu, dict(menu_id=menu_id, choice=choice))
             self._spent = True
             if pick["grid_xy"] is not None:

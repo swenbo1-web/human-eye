@@ -58,6 +58,10 @@ def _read_only(value):
 
 
 def _method(binding_pin, box, *, assisted=False):
+    if __package__:
+        from .reader import ASSISTED
+    else:
+        from reader import ASSISTED
     owner = Path(binding_pin["path"]).resolve(strict=True)
     _require(owner.name == "BINDING.json", "bad_owner")
     spec = _decode(_read(binding_pin, owner))
@@ -70,10 +74,10 @@ def _method(binding_pin, box, *, assisted=False):
     _require(type(box) is list and len(box) == 4 and all(type(x) is int for x in box)
              and 0 <= box[0] < box[2] <= size[0] and 0 <= box[1] < box[3] <= size[1],
              "bad_half_open_box")
-    _require(assisted == (registration.get("schema") == "m4.current_registration.v3"),
+    _require(assisted == (registration.get("schema") in ASSISTED),
              "selector_registration_mismatch")
     if assisted:
-        _require(registration["focus_policy"] == "assisted_horizontal"
+        _require(registration["focus_policy"] == ASSISTED[registration["schema"]]
                  and _encode(registration["region_xyxy_px"]) == _encode(box), "different_assisted_region")
     return spec, current
 
@@ -100,7 +104,7 @@ def _check_mcp_bytes(row, n, raw_photo=None):
     _require(_sha(_encode(envelope)) == row["canonical_reply_sha256"], "changed_mcp_bytes")
 
 
-def _choose(header, out, view, box, choose):
+def _choose(header, out, view, box, choose, policy="assisted_horizontal"):
     """Only the clean menu and actual registered PNG reach the callback."""
     from human_eye_plugin.assisted_focus import menu_for, selection
 
@@ -116,7 +120,7 @@ def _choose(header, out, view, box, choose):
     _read_only(body)
     raw = _read(view["file"], limit=4_194_304)
     _check_mcp_bytes(row, 1, raw)
-    menu = menu_for(body["photo_ref"], _sha(raw), box)
+    menu = menu_for(body["photo_ref"], _sha(raw), box, policy=policy)
     _require(body["status"] == "observed" and body["image_source"] == "registered_current_front"
              and body["read_only"] is True and body["execution_authority"] is False
              and body["new_render"] is False and body["size_px"] == view["full_resolution"]
@@ -142,7 +146,7 @@ def _bounded(callback, seconds):
     return future.result(timeout=seconds)
 
 
-def _guided_run(cmd, out, encoded, view, box, choose):
+def _guided_run(cmd, out, encoded, view, box, choose, policy):
     """Wait outside the live tool request. No implicit centre or second try."""
     with subprocess.Popen([*cmd, "--assisted"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE, cwd=out.parent,
@@ -152,7 +156,7 @@ def _guided_run(cmd, out, encoded, view, box, choose):
             process.stdin.flush()
             header = _bounded(lambda: process.stdout.readline(4097), 30)
             _require(0 < len(header) <= 4096 and header.endswith(b"\n"), "bad_reader_prompt")
-            decision = _bounded(lambda: _choose(header, out, view, box, choose), 60)
+            decision = _bounded(lambda: _choose(header, out, view, box, choose, policy), 60)
             stdout, _ = process.communicate(input=_encode(decision["reply"])+b"\n", timeout=45)
             _require(process.returncode == 0, "reader_failed")
             return stdout, decision
@@ -191,10 +195,10 @@ def _check_rpc(live, obs, out, box, decision=None):
                      "wrong_photo")
         else:
             if decision:
-                from human_eye_plugin.assisted_focus import check_line
+                from human_eye_plugin.assisted_focus import check_line, menu_policy
                 _check_mcp_bytes(row, 2)
                 _require(body["selection"] == live["selection_receipt"] == decision["pick"]
-                         and body["focus_policy"] == "assisted_horizontal"
+                         and body["focus_policy"] == menu_policy(decision["menu"])
                          and (obs["status"] == "observed" or body["work"] == obs["work"]),
                          "different_assisted_choice")
                 check_line(decision["menu"], decision["pick"], obs)
@@ -285,7 +289,8 @@ def review_current(*, binding_pin, current_file, host_port, session_id, call_too
         _require(done.returncode == 0, "reader_failed")
         stdout = done.stdout
     else:
-        stdout, decision = _guided_run(cmd, out, encoded, current["views"]["front"], box, choose)
+        policy = _decode(_read(spec["registration"]))["focus_policy"]
+        stdout, decision = _guided_run(cmd, out, encoded, current["views"]["front"], box, choose, policy)
     with (out / "OWNER_STDOUT.json").open("xb") as stream:
         stream.write(stdout)
     _read(expected, source, 256 * 1024 * 1024)

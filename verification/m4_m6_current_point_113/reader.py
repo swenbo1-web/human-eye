@@ -12,6 +12,7 @@ import uuid
 HERE = Path(__file__).resolve().parent
 RELEASE = HERE / "BINDING.json"
 MODE = "current_surface_focus"
+ASSISTED = {"m4.current_registration.v3": "assisted_horizontal", "m4.current_registration.v4": "assisted_grid"}
 
 
 def need(ok, reason):
@@ -216,8 +217,9 @@ def main():
     raw = sys.stdin.buffer.readline(4097) if args.assisted else sys.stdin.buffer.read(4097)
     box = region(raw, parts[1]["views"]["front"]["full_resolution"])
     reg = json.loads(check(parts[0]["registration"]))
-    need(args.assisted == (reg["schema"] == "m4.current_registration.v3") and
-         (not args.assisted or canonical(reg["region_xyxy_px"]) == canonical(box)), "wrong_focus_registration")
+    need(args.assisted == (reg["schema"] in ASSISTED) and
+         (not args.assisted or (ASSISTED[reg["schema"]] == reg["focus_policy"] and
+                               canonical(reg["region_xyxy_px"]) == canonical(box))), "wrong_focus_registration")
     out = args.out.resolve()
     out.mkdir(exist_ok=False)
     try:

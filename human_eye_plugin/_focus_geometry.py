@@ -196,9 +196,11 @@ def _certify(view, mesh, row):
 
 def focus_in_region(mesh, source, cameras, box, *, deadline=None, policy="chord", anchor=None):
     """Return at most one *location to review*, with no historical claim."""
-    if policy == "assisted_horizontal":
+    from . import assisted_focus
+    if policy in assisted_focus.MENUS:
         require(type(anchor) is tuple and len(anchor) == 2 and
-                all(type(k) is int and k in (4, 6, 8) for k in anchor), "invalid_assisted_anchor")
+                all(type(k) is int and k in assisted_focus.indices(policy) for k in anchor),
+                "invalid_assisted_anchor")
     else:
         require(policy in ("chord", "horizontal_center") and anchor is None, "unknown_focus_policy")
         if policy == "horizontal_center":
