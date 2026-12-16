@@ -36,7 +36,7 @@ def business(root, n):
     return wire
 
 
-def inspect_one(root, pin):
+def inspect_one(root, pin, *, verifier=check_evidence):
     initial, plan = unpack(pin), read(root/"PLAN.json")
     work = root/"workspace"
     result, before = read(root/"RESULT.json"), read(root/"BEFORE.json")
@@ -64,7 +64,7 @@ def inspect_one(root, pin):
         require(digest((Path(installation["installation"])/item["path"]).read_bytes()) == item["sha256"],
                 "source_changed")
     # Original R3 checker binds the M4 photo, all native requests, and two ray tests per station.
-    score = check_evidence(root, work, plan, before, installation, business(root, n), profile=n == 10)
+    score = verifier(root, work, plan, before, installation, business(root, n), profile=n == 10)
     region = read(work/"REGION.json")
     context = read(work/"CONTEXT.json")
     profile = read(work/"PROFILE.json")
@@ -95,9 +95,9 @@ def inspect_one(root, pin):
                 timing={k:t for k,t in region.items() if k.endswith("_seconds")})
 
 
-def inspect_all(parent):
+def inspect_all(parent, *, verifier=check_evidence):
     plans = read(parent/"PLAN_LOCK.json")["plans"]
-    audited = {name:inspect_one(parent/name, pin) for name,pin in plans.items()}
+    audited = {name:inspect_one(parent/name, pin, verifier=verifier) for name,pin in plans.items()}
     require(len({r["binding"] for r in audited.values()}) == len(audited), "binding_reused")
     return audited
 
