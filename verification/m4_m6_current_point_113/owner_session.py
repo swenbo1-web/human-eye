@@ -22,8 +22,13 @@ TOOL = "human_eye_local_refine"
 def _inputs(binding_pin):
     spec = joint._decode(joint._read(binding_pin))
     reg = joint._decode(joint._read(spec["registration"]))
-    need(spec["schema"] == "m4.current_focus_owner.v1" and
-         reg["schema"] == "m4.current_registration.v1", "invalid_registered_owner")
+    fields = {"schema", "current", "files", "capture", "closed"}
+    legacy = reg.get("schema") == "m4.current_registration.v1" and set(reg) == fields
+    opt_in = (reg.get("schema") == "m4.current_registration.v2"
+              and set(reg) == fields | {"focus_policy"}
+              and reg["focus_policy"] == "horizontal_center")
+    need(spec["schema"] == "m4.current_focus_owner.v1" and (legacy or opt_in),
+         "invalid_registered_owner")
     current = reg["current"]
     need(current["source"]["sha256"] == spec["source_sha256"], "different_registration")
     return spec, current

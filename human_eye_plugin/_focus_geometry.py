@@ -1,7 +1,8 @@
 """One local, current-only observation on two registered orthographic views.
 
 A box expresses attention, not a diagnosis. Rank departures from two local
-chords. Check the front profile continuously and the selected point in both
+chords, or measure the owner-selected horizontal centerline. Check the
+front profile continuously and the selected point in both
 views. Never turn a grid sample into a claim about another material point.
 """
 from collections import Counter
@@ -101,12 +102,15 @@ def _sample(front, xy, slots, allowed):
                 depth=blend(w, front.tri(i)[1]))
 
 
-def _field(front, box, mesh, allowed, rejected):
+def _field(front, box, mesh, allowed, rejected, *, fixed=False):
     # Keep the exact continuous double passed to another consumer. Never
     # round to an integer or add a half-pixel offset on reinspection.
     result = {}
-    for row in range(SIDE):
-        for col in range(SIDE):
+    mid = SIDE//2
+    rows = (mid,) if fixed else range(SIDE)
+    columns = range(mid-2, mid+3) if fixed else range(SIDE)
+    for row in rows:
+        for col in columns:
             xy = [float(Q(box[k]) + Q(2*j+1, 2*SIDE) * (Q(box[k+2])-Q(box[k])))
                   for k, j in enumerate((col, row))]
             try:
@@ -118,10 +122,12 @@ def _field(front, box, mesh, allowed, rejected):
     return result
 
 
-def _rank(samples):
+def _rank(samples, *, fixed=False):
     choices = []
     for (x, y), p in samples.items():
         for axis in (0, 1):
+            if fixed and (x, y, axis) != (SIDE//2, SIDE//2, 0):
+                continue
             dx, dy = 1-axis, axis
             probes = [samples.get((x+j*dx, y+j*dy)) for j in range(-2, 3)]
             if not all(q and q["slot"] == p["slot"] for q in probes):
@@ -137,7 +143,8 @@ def _rank(samples):
                 # Projection uses camera-up V, whereas box rows increase downwards.
                 numerator = v*za-u*zb if v > u else u*zb-v*za
                 departures.append(float(numerator) / math.hypot(float(v-u), float(zb-za)))
-            if min(map(abs, departures)) <= 1e-12 or departures[0] * departures[1] <= 0:
+            # A requested measurement is well-defined on a flat surface.
+            if not fixed and (min(map(abs, departures)) <= 1e-12 or departures[0]*departures[1] <= 0):
                 continue
             score = min(map(abs, departures))
             # Equal evidence prefers points further from the box boundary.
@@ -188,18 +195,22 @@ def _certify(view, mesh, row):
     return point, profile
 
 
-def focus_in_region(mesh, source, cameras, box, *, deadline=None):
+def focus_in_region(mesh, source, cameras, box, *, deadline=None, policy="chord"):
     """Return at most one *location to review*, with no historical claim."""
+    require(policy in ("chord", "horizontal_center"), "unknown_focus_policy")
+    fixed = policy == "horizontal_center"
     work = Work(deadline)
     rejected = Counter()
     views = {k: Projection(mesh["world"], mesh["triangles"], source["views"][k],
                            cameras[k]["clip"], work) for k in ("front", "oblique")}
-    samples = _field(views["front"], box, mesh, set(source["skin_material_slots"]), rejected)
-    ranked = _rank(samples)
-    counts = dict(front_probes=SIDE*SIDE, eligible_front=len(samples),
+    samples = _field(views["front"], box, mesh, set(source["skin_material_slots"]), rejected, fixed=fixed)
+    ranked = _rank(samples, fixed=fixed)
+    counts = dict(front_probes=len(samples)+sum(rejected.values()), eligible_front=len(samples),
                   ranked_profiles=len(ranked), checked_profiles=0,
                   sample_rejections=dict(rejected), profile_rejections={},
                   geometry=work.counts)
+    if fixed:
+        counts["policy"] = policy
     for row in ranked[:MAX_PROFILES]:
         counts["checked_profiles"] += 1
         try:

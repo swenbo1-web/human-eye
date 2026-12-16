@@ -14,7 +14,33 @@ FIELDS = ("object_name", "source", "native", "frame", "units_m", "geometry_sha25
           "appearance_sha256", "rendered_meshes", "skin_material_slots")
 
 
-def commission(directory, source, *, capture, closed, installation):
+def preflight_current_mesh(vertex_count, triangles):
+    """Run on evaluated, ordered mesh arrays before taking either photograph.
+
+    There is no repair here. Even opposite winding on the same vertex set
+    cannot identify a unique current face. Production validates again at use.
+    """
+    import numpy as np
+
+    need(type(vertex_count) is int and 3 <= vertex_count <= 16384, "current_vertex_limit")
+    if not isinstance(triangles, np.ndarray):
+        # Mixed booleans and integers would be coerced to one integer dtype.
+        need(type(triangles) in (list, tuple) and 1 <= len(triangles) <= 32768
+             and all(type(row) in (list, tuple) and len(row) == 3 and
+                     all(type(i) is int or isinstance(i, np.integer) for i in row)
+                     for row in triangles), "current_triangle_layout")
+    faces = np.asarray(triangles)
+    need(faces.ndim == 2 and faces.shape[1] == 3 and 1 <= len(faces) <= 32768
+         and faces.dtype.kind in "iu", "current_triangle_layout")
+    need(faces.min() >= 0 and faces.max() < vertex_count, "current_vertex_index")
+    keys = np.sort(faces, axis=1)
+    need(np.all(keys[:, 1:] > keys[:, :-1]) and
+         len(np.unique(keys, axis=0)) == len(faces), "topology_mismatch")
+    return dict(vertex_count=vertex_count, triangle_count=len(faces))
+
+
+def commission(directory, source, *, capture, closed, installation, focus_policy=None):
+    need(focus_policy is None or (type(focus_policy) is str and focus_policy == "horizontal_center"), "invalid_owner_policy")
     check(installation)
     cap = json.loads(check(capture))
     end = json.loads(check(closed))
@@ -31,7 +57,10 @@ def commission(directory, source, *, capture, closed, installation):
     directory.mkdir(exist_ok=False)
     entry = directory/"reader.py"
     shutil.copyfile(HERE/"reader.py", entry)
-    manifest = put(directory/"CURRENT.json", dict(schema="m4.current_registration.v1",
-                   current=deepcopy(source), files=files, capture=capture, closed=closed))
+    reg = dict(schema="m4.current_registration.v1", current=deepcopy(source),
+               files=files, capture=capture, closed=closed)
+    if focus_policy is not None:
+        reg.update(schema="m4.current_registration.v2", focus_policy=focus_policy)
+    manifest = put(directory/"CURRENT.json", reg)
     return put(directory/"BINDING.json", dict(schema="m4.current_focus_owner.v1", reader=pin(entry),
                installation=installation, registration=manifest, source_sha256=source["source"]["sha256"]))

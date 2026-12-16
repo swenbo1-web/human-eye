@@ -20,6 +20,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "m4_m6_reference_observation_112"))
 from capture import arrays, capture, matrix
 from stage import need, pin, save, verified
+sys.path.insert(0, str(HERE))
+from commission_current import preflight_current_mesh
 
 
 def generate(shape):
@@ -117,6 +119,7 @@ def acquire(folder, shape, native, visual):
     geometry = native.mesh_read(obj).geometry()
     appearance = visual.context(sc, obj, geometry)[1]
     mesh = arrays(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    preflight_current_mesh(len(mesh["world"]), mesh["triangles"])
     array_path = folder/"NATIVE.npz"
     np.savez_compressed(array_path, **mesh)
     source = dict(object_name=obj.name, source=file, native=pin(array_path), frame=[1,0.0],

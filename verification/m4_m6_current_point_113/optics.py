@@ -1,10 +1,16 @@
-"""Offline optical audit for the four registered 113 controls.
+"""Offline optical audit for registered profiles and fixed centerlines.
 
 No application imports, ranking callbacks, private labels or stored depth maps.
-World-space Moller-Trumbore intersections over every original triangle; paths
-are also checked by dense resampling, not used as the continuity proof.
+World-space Moller-Trumbore intersections over every original triangle.
+Front sections are independently split at triangle boundaries.
 """
 import math
+from fractions import Fraction
+
+if __package__:
+    from .profile_intervals import trace_profile
+else:
+    from profile_intervals import trace_profile
 
 import numpy as np
 
@@ -63,15 +69,15 @@ class Rays:
         return dict(face=i, w=w, depth=float(depth[i]), world=point, pixel=list(pixel))
 
 
-def grid_and_scores(ray, arrays, box, skin):
+def grid_and_scores(ray, arrays, box, skin, *, fixed=False):
     """Recompute the grid and chord distances using binary64 world rays."""
-    left, top, right, bottom = box
+    left, top, right, bottom = map(Fraction, box)
     hits = {}
-    for j in range(13):
-        for i in range(13):
+    for j in ((6,) if fixed else range(13)):
+        for i in (range(4,9) if fixed else range(13)):
             x = (left * (25 - 2*i) + right * (1 + 2*i)) / 26
             y = (top * (25 - 2*j) + bottom * (1 + 2*j)) / 26
-            h = ray.hit((x, y))
+            h = ray.hit((float(x), float(y)))
             if h and int(arrays["material_slots"][h["face"]]) in skin:
                 hits[i, j] = h
     scores = []
@@ -88,7 +94,7 @@ def grid_and_scores(ray, arrays, box, skin):
                 run = x1 - x0
                 estimate = a["depth"] + rise*(xc-x0)/run
                 distances.append((estimate-m["depth"]) * run / math.hypot(rise, run))
-            if min(map(abs, distances)) <= 1.e-12 or math.prod(distances) <= 0:
+            if not fixed and (min(map(abs, distances)) <= 1.e-12 or math.prod(distances) <= 0):
                 continue
             order = (-min(map(abs, distances)), (i-6)**2+(j-6)**2, j, i, dy)
             scores.append((order, distances, seq))
@@ -116,8 +122,9 @@ def audit(opt, source, arrays, cameras, shape=None):
                 and c["scale"] == view["scale"]]
         rays[name] = Rays(arrays, view, cam["clip"])
     front = rays["front"]
+    fixed = opt.get("work", {}).get("policy") == "horizontal_center"
     hits, scores = grid_and_scores(front, arrays, opt["request"]["region_xyxy_px"],
-                                  source["skin_material_slots"])
+                                  source["skin_material_slots"], fixed=fixed)
     report = dict(status=opt["status"], eligible=len(hits), profiles=len(scores),
                   faces=len(arrays["triangles"]), vertices=len(arrays["world"]))
     point = opt["point"]
@@ -128,8 +135,8 @@ def audit(opt, source, arrays, cameras, shape=None):
     else:
         work = opt["work"]
         require(len(hits) == work["eligible_front"] and len(scores) == work["ranked_profiles"]
-                and work["front_probes"] == 169, "different_grid")
-        require(1 <= work["checked_profiles"] <= 12, "profile_budget")
+                and work["front_probes"] == (5 if fixed else 169), "different_grid")
+        require(1 <= work["checked_profiles"] <= min(12, len(scores)), "profile_budget")
         profile = opt["profile"]
         key, distances, seq = scores[work["checked_profiles"]-1]
         require(len(seq) == len(profile["stations"]) == 5 and key[-1] == "xy".index(profile["image_axis"])
@@ -155,20 +162,14 @@ def audit(opt, source, arrays, cameras, shape=None):
                     and close(hit["w"], item["barycentric"]), "wrong_first_layer")
             errors.append(float(np.linalg.norm(hit["world"]-point["world_m"]))*1000)
         path = profile["front_path"]
-        seen = []
-        for px in np.linspace(seq[0]["pixel"], seq[-1]["pixel"], 513):
-            sample = front.hit(px)
-            require(sample and sample["face"] in path, "sample_not_on_path")
-            if not seen or sample["face"] != seen[-1]:
-                seen.append(sample["face"])
-        require(seen == path and all(int(arrays["material_slots"][f]) == point["material_slot"]
-                                     for f in path), "unsupported_path")
-        for x, y in zip(path, path[1:]):
-            a, b = arrays["triangles"][[x, y]]
-            edges = set(zip(a, np.roll(a, -1)))
-            require(len(edges.intersection(zip(np.roll(b, -1), b))) == 1, "no_oriented_shared_edge")
+        ends = [seq[k]["pixel"] for k in (0,4)]
+        probes = trace_profile(arrays, source["views"]["front"], (front.near,front.far),
+                               ends, point["material_slot"], path)
+        for face, pixel in probes:
+            sample = front.hit(pixel)
+            require(sample and sample["face"] == face, "profile_probe_mismatch")
         report.update(triangle=i, peak_error_mm=max(errors), path_faces=len(path),
-                      checked=work["checked_profiles"], path_samples=513)
+                      checked=work["checked_profiles"], path_samples=len(probes))
     if shape is not None:
         height = shape["height_m"]*1000
         delta = contribution(arrays, primary, shape)

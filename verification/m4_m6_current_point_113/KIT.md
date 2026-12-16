@@ -1,4 +1,4 @@
-# Human Eye 113 · 当前稿区域复查
+# Human Eye 114 · 当前稿区域量测与复查
 
 本包用于独占 Blender 副本上的只读复查。宿主负责登记、原件、安装、进程和输出目录。外部只提供登记正脸图的区域框。程序最多返回一个主点，也可以明确返回未知。它不会判断历史目标、正常与否、修形量或修改许可。没有已登记来源时请先做登记。
 
@@ -13,9 +13,19 @@ python -IB setup_owner.py $kitSha256 $newDirectory
 
 安装器只读包内的 wheel，断网安装到指定目录，核对运行源、附带文件和运行时身份。它不会注册桌面服务。安装后不要移动安装目录或删除解压目录中的 wheel。迁移到另一台机器时应重新安装并签发本机登记。不要复制旧会话引用。
 
+## 选择量测方式
+
+宿主登记时可选以下方式。模型只交区域框，不能指定策略、文件、坐标、角色或凭据。
+
+- 想测框中央时，登记时使用 `focus_policy="horizontal_center"`。可信登记版本为 v2，程序只核正脸水平中线的五个位置。它们的横坐标是框中心加上框宽的 −2/13、−1/13、0、1/13、2/13，纵坐标为框中心。中心为主点。平坦表面同样可以测量。若主点或正脸连续性未证实，程序保留未知，不会移向邻位。
+- 想查框内另一处起伏时，登记时省略 `focus_policy`，保持原 v1 的 13×13 采样和排序。一次请求只走一种方式。另开一次要另计用量。
+
+每种方式中，M4 检查正脸连续截线与主点双视。M6 按实际请求独立复量主点或五个站点。五个站点的双视成立，仍不能推断整片区域在两图都没有遮挡。
+
 ## 来源和会话
 
 - 登记必须是一个静态、可见、单用户、无修饰器、无动画的原生三角网格。上限为 16,384 个顶点、32,768 个三角形。工作场景保存为 Workbench，正脸相机激活。使用两台无移轴、无缩放的正交相机，原图为同尺寸的方形 PNG，边长至多 4,096 像素，每张至多 4 MiB。
+- 双视拍摄前可调用 `commission_current.preflight_current_mesh(len(world), triangles)` 初筛当前求值后的数组。输入为原序、零起始的三角索引。它检查容量、面角索引、重复顶点和重复面，包括反向重复。拒绝时保留原件，不能删面后沿用旧登记。运行时仍会核对完整场景。
 - 宿主通过 `commission_current.commission` 绑定登记源、独立采集收据、采集关闭收据及安装凭据。登记字段见该文件的 `FIELDS` 以及两视 `views.front` 和 `views.oblique`。来源和原生数组、照片、日志均按绝对路径、字节数和 SHA-256 核对。登记对象、帧、材质槽、相机、裁窗、单位和实际几何需与可信采集一致。仅凭一张截图无法建立登记。
 - 以下为宿主的 Python 调用顺序。请使用新的 `python -IB` 进程，先把**已核验的解压目录**加入该进程的模块路径。占位变量来自本机独立登记。宿主自有的 Blender 必须在调用期间独占副本，禁用自动保存、文件脚本和外来写入。请只连接该进程已有的本机 Blender MCP 端口。调用器不替你接管其他 Blender 窗口。
 
@@ -24,15 +34,16 @@ from commission_current import commission
 from owner_session import stage_workspace, review
 
 binding = commission(private_registration_dir, current,
-                     capture=capture_pin, closed=closed_pin, installation=install_pin)
+                     capture=capture_pin, closed=closed_pin, installation=install_pin,
+                     focus_policy="horizontal_center")
 work = stage_workspace(binding, private_workspace)
 # 宿主在独占 Blender 中打开 work["path"] 并取得该进程的端口。
 answer = review(binding_pin=binding, workspace=private_workspace,
-                host_port=port, region_xyxy_px=box)
+                host_port=port, region_xyxy_px=box, include_profile=True)
 ```
 
 `box` 是左上原点的整数列表 `[x0, y0, x1, y1]`，右、下边界不含。复量点按连续像素传递。请以原值使用。每个工作目录只用一次。需要复核同一截线时，在本次调用开始前指定 `include_profile=True`。先核主点，再按原序检查四个邻站。不要把邻站的证据算给主点。
 
-默认模式 M4 读取两次，有主点时 M6 再读取两次。五站模式的 M6 读取上限为十次。M4 未给主点时不创建 M6 服务、不替补。若已有独立运行的 M6 只读服务，可使用 `joint.review_current` 并传入受信的 `call_tool`，它须返回真实工具调用的完整 result。M4 图票不可用作 M6 图票。
+单点模式 M4 读取两次，有主点时 M6 再读取两次。五站模式的 M6 读取上限为十次。M4 未给主点时不创建 M6 服务、不替补。若已有独立运行的 M6 只读服务，可使用 `joint.review_current` 并传入受信的 `call_tool`，它须返回真实工具调用的完整 result。M4 图票不可用作 M6 图票。
 
 复查结果和本次记录留在私有工作目录的 `PROFILE.json`、`M6.json`、`m4_actual/`。原件和凭据不要上传。若发生换文档、实景变化、遮挡、错票、超限或协议错误，请保留未知或失败并重新核查来源。调用结束后由宿主关闭自己拥有的 Blender。

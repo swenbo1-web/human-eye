@@ -58,6 +58,10 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode):
     plan = json.loads(raw)
     owner = json.loads(checked(plan["binding"]))
     registration = json.loads(checked(owner["registration"]))
+    legacy = registration.get("schema") == "m4.current_registration.v1" and "focus_policy" not in registration
+    fixed = (registration.get("schema") == "m4.current_registration.v2" and
+             registration.get("focus_policy") == "horizontal_center")
+    need(legacy or fixed, "invalid_owner_policy")
     current = registration["current"]
     bundle, _, _ = check_kit(kit_root, kit_sha)
     for filename in ("reader.py", "joint.py", "owner_session.py", "commission_current.py"):
@@ -75,7 +79,8 @@ def run(plan_file, plan_sha, kit_root, kit_sha, install_pin, root, mode):
     from joint_acceptance import blender
     root.mkdir(exist_ok=False)
     method = commission_current.commission(root/"registration", current,
-        capture=registration["capture"], closed=registration["closed"], installation=install_pin)
+        capture=registration["capture"], closed=registration["closed"], installation=install_pin,
+        focus_policy=registration.get("focus_policy"))
     folder = root/"workspace"
     work = owner_session.stage_workspace(method, folder)
     site = Path(installed["installation"]).resolve(strict=True)
