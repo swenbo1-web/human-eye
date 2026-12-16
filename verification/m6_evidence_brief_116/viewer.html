@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>同一表面，两个方向 · M6 116</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f5f1;color:#182c34;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+body>header{background:#112f38;color:#e8f6f3}main,header>div{max-width:1152px;padding:24px 32px;margin:auto}header>div{padding-block:22px}
+h1{font-size:clamp(24px,3vw,33px);margin:6px 0 2px}p,h2{margin:0}h2{font-size:17px}header p{color:#c2dcda}
+small{font-size:13px;color:#53686b}header small{font:600 12px system-ui;color:#a5dbcd;letter-spacing:1.7px}
+nav,.row,.key,.choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.row{justify-content:space-between}nav{margin-bottom:15px}
+button,select{font:inherit;cursor:pointer;padding:6px 12px;border-radius:7px;background:white;color:inherit;border:1px solid #ccd4d0}
+select{max-width:100%;margin-left:auto}button[aria-pressed=true]{color:white;background:#12665e;border-color:#12665e}
+button:hover,select:hover{border-color:#12665e}button:focus-visible,select:focus-visible{outline:3px solid #e2a752;outline-offset:2px}
+section,.photobox{background:#fff;border:1px solid #dfe4df;border-radius:14px;margin-bottom:16px;padding:18px 22px}
+.grid{display:grid;grid-template-columns:1fr 354px;gap:16px}.grid>section{min-width:0}.grid.solo{grid-template-columns:1fr}
+#status{color:#11655d;font-weight:650;font-size:15px}.metrics{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0 12px;gap:12px}
+.metric{border-left:2px solid #d0d9d5;padding-left:12px}.metric strong{font:600 clamp(18px,2.1vw,25px)/1.55 ui-monospace,Consolas,monospace;display:block}
+.metric:first-child{border-color:#0c8078}.metric:nth-child(2){border-color:#bf6510}.metric:nth-child(3){border-color:#6653b0}
+.metric strong.missing{font:600 18px/1.95 system-ui;color:#738185}
+.key{color:#385359;margin:6px 0;gap:16px;font-size:13px}.key span:before{content:"●";color:#12756d;margin-right:5px}
+.key span:nth-child(2):before{content:"◇";color:#bc5c00}.key span:last-child:before{content:"■";color:#6951bb}
+#graph{display:block;width:100%;margin:8px auto;max-width:770px}svg text{font:13px system-ui;fill:#496062}
+.note{font-size:14px;line-height:1.75;color:#344c54}.wash{background:#f0f6f4;border-radius:8px;padding:10px 13px}
+.photo{position:relative;margin:13px auto 6px;max-width:390px}.photo svg{width:100%;height:100%;position:absolute;left:0;top:0;pointer-events:none}
+.photo img{width:100%;border-radius:7px;display:block}.choices button{font-size:13px;padding:4px 10px}
+pre{font-size:13px;font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;padding:14px 17px;border-radius:9px;background:#142f37;color:#d9ebe8;line-height:1.55;max-height:370px;overflow:auto;margin-bottom:0}
+details{margin-top:12px}summary{cursor:pointer;color:#1a5e59}footer{font-size:13px;color:#53686b;padding-bottom:16px}
+[hidden]{display:none!important}@media(max-width:885px){main,header>div{padding:17px}.grid{display:block}.metrics{grid-template-columns:1fr 1fr}
+section,.photobox{padding:14px}select{margin:0}.metric small{font-size:12px}.metric{padding-left:8px}nav button{font-size:14px;padding:5px 9px}.choices{gap:4px}}
+@media(max-width:550px){svg text{font-size:21px}#graph{margin:16px 0 10px}}
+</style>
+<header><div><small>HUMAN EYE　 /　 M6　 /　 116　 ·　 只读实测</small>
+<h1>同一表面，两个方向</h1><p>切换指定旧稿，观察同一个主点的差值和试算怎样变化。所有结果来自隔离场景，没有执行修形。</p></div></header>
+<main>
+<nav id="nav" aria-label="切换记录"><select id="more" aria-label="全部实测记录"></select></nav>
+<section aria-live="polite"><div class="row"><h2 id="title"></h2><span id="status"></span></div>
+<div class="metrics" id="metrics"></div><p class="note wash" id="note"></p></section>
+<div class="grid" id="panels">
+<section><div class="row"><h2>各站深度</h2><small>单位 mm　向下离正面相机更远</small></div>
+<div class="key"><span>当前测量</span><span>指定旧稿</span><span>试算位置</span></div>
+<svg id="graph" viewBox="0 0 596 235" role="img" aria-label="各站距正脸相机的深度"></svg>
+<p class="note" id="legend"></p><small>只画有依据的站点，不跨站补值。图中点位按原数值计算，顶部数字保留六位小数。</small></section>
+<div id="photos" class="photobox"><div class="row"><h2>当前稿原图</h2><div id="views" class="choices"><button data-view="0">正面</button><button data-view="1">斜侧</button></div></div>
+<div class="photo"><img alt="Blender 当前表面的登记原始照片" id="img"><svg id="overlay" viewBox="0 0 640 640"></svg></div>
+<small id="caption"></small></div></div>
+<section><div class="row"><h2>助手可读取的原始内容</h2><div class="choices" id="tabs"></div></div>
+<div class="row" style="margin-top:12px"><p id="readout" class="note"></p><small id="bytes"></small></div>
+<details id="original"><summary>查看本页 JSON</summary><pre id="json"></pre></details></section>
+<footer>开发验证 · 9 份新生成网格 · 20 个本地会话和 7 个联合会话 · 6 份相同结果复用 · 19 份简报可切换。采用预设选择，无模型调用。原始数值、试算和真实操作权限分别处理。</footer>
+</main>
+<script>
+const data=/* RECORDS */null;
+if(!data){document.querySelector("main").textContent="这是页面模板。请使用同目录的 make_view.py 生成完整回放。"}
+else{
+const $=id=>document.getElementById(id);
+const labels={toward:"旧稿较浅",away:"旧稿较深",current:"无指定旧稿",neighbour:"仅邻站有依据",front:"局部遮挡",skip:"跳过",
+same:"同一表面作目标",mild:"差值较小",strict:"严格限框",material:"预先指定材料范围",wrong_current:"当前稿不匹配",
+stale_scope:"范围凭据失效",tiny_limit:"计算限额过小",single:"仅量主点",rear:"挡片在后",old_front:"旧稿局部遮挡",
+v1:"原有自主观察",fixed:"固定中心测线",offset:"联合验证 C5"};
+const notes={toward:"旧稿在更靠近相机的一侧。区域峰值和总量都受限，试算后仍有余差。",
+away:"当前表面和观察位置没变。指定旧稿在更远的一侧，试算方向随参照反转。",
+current:"仅凭弦差可以描述当前起伏。健康形状、恢复方向和应修量均未知。",
+neighbour:"主站差值为零，区域试算依据站 4。主站不在受影响面内，投影与余差均留空。",
+front:"五个采样点仍可复认，站间的细小遮挡使整片可见性不足。主点有差值，区域试算停止。",
+skip:"回调明确跳过。M4 完成两次请求，M6 没有收到待测点，也没有改用框中心。",
+same:"指定参考和当前同源同值。差值为零不等于已确认健康。",
+mild:"在既定限制下，试算涉及的面全部回到目标容差内。没有实际写入。",
+strict:"约 87.43 mm² 投影在框外。严格范围不允许使用这部分材料，停止试算。",
+material:"同样约 87.43 mm² 投影在框外。宿主预先指定了完整材料范围，允许数学评估。真实写入仍需独立审批。",
+wrong_current:"历史配对登记的当前稿与实测来源不同，历史差值和调整量都无法确认。",
+stale_scope:"计算范围与封存条件不符。保留当前测量，停止配对。",
+tiny_limit:"有指定目标，但既有限额不足以形成候选。原差值不能当成调整量。",
+single:"只有主点 0。缺少端点，弦差留空。与指定历史的比较仍可独立成立。",
+rear:"独立三角位于皮肤后方，两视首层保持，试算与清晰场景一致。",
+old_front:"旧稿在站间存在细小前景。当前站点可测，历史整片复核未通过。",
+v1:"沿用原入口选出的测线。没有指定参照，仅报告当前起伏。",
+fixed:"固定中心线与同位置辅助选择的公开数值相同。",
+offset:"C5 在原框内偏右。主站落在新位置，五站均未超过目标容差，没有沿用中心的方案。"};
+const tabs={summary:"简报",stations:"站点",reference:"参照",limits:"限制"};
+let id="toward", topic="summary", view=0;
+function buttons(parent,entries,fun){for(const [k,v] of entries){const b=document.createElement("button");b.textContent=v;b.dataset.key=k;b.onclick=()=>fun(k);$(parent).insertBefore(b,$(parent).querySelector("select"));}}
+function selectButton(parent,key){for(const b of $(parent).querySelectorAll("button"))b.setAttribute("aria-pressed",String((b.dataset.key??b.dataset.view)===String(key)))}
+function num(n){return n==null?"未证":(n>0?"+":"")+n.toFixed(6)}
+function plot(p){
+ const cur=p.stations.current, rows=cur?.stations||[], ref=p.reference.reference?.stations, steps=p.reference.estimate?.station_depth_change_mm;
+ const primary=cur?.primary_index, anchor=p.summary.reference?.anchor_index;
+ const pos=i=>rows.length===1?320:94+i*115;
+ const y=z=>20+(z-249)*55;
+ let g="";
+ for(let d=249;d<=252;d++){g+='<line x1="52" x2="579" y1="'+y(d)+'" y2="'+y(d)+'" stroke="#e5eaeb"/><text x="12" y="'+(y(d)+5)+'">'+d+'</text>'}
+ if(!rows.length)g+='<text x="305" y="107" text-anchor="middle">未选主点，无测量数据</text>';
+ rows.forEach((r,i)=>{
+  const x=pos(i), z=r.depth_mm, gap=ref?.[i]?.current_minus_target_mm, delta=steps?.[i];
+  const title=i===primary?"主站 "+i:(i===anchor?"依据站 "+i:"站 "+i);
+  if(i===primary)g+='<rect x="'+(x-29)+'" y="6" width="58" height="190" rx="10" fill="#0f766e" fill-opacity=".06"/>';
+  if(gap!=null){
+   let t=y(z-gap);g+='<line x1="'+x+'" x2="'+x+'" y1="'+y(z)+'" y2="'+t+'" stroke="#9babae" stroke-width="2" stroke-dasharray="3 3"/>';
+   g+='<path d="M'+x+' '+(t-9)+' l9 9 -9 9 -9 -9 Z" fill="none" stroke="#bc5c00" stroke-width="2.5"/>';
+  }
+  if(delta!=null)g+='<rect x="'+(x-5)+'" y="'+(y(z+delta)-5)+'" width="10" height="10" fill="#6951bb"/>';
+  g+='<circle cx="'+x+'" cy="'+y(z)+'" r="5" fill="#12756d"/><text x="'+x+'" y="220" text-anchor="middle">'+title+'</text>';
+ });
+ $("graph").innerHTML=g;
+ $("legend").textContent=rows.length?("主站 "+primary+"　"+(anchor==null?"无区域依据站":"区域依据站 "+anchor)+"　·　"+(cur.span_mm==null?"单点":("截线跨度 "+cur.span_mm.toFixed(3)+" mm"))):"保持未知";
+}
+function photo(){
+ const ids=data.photos[id], curr=data.cases[id].stations.current;
+ $("panels").classList.toggle("solo",!ids);$("photos").hidden=!ids;
+ if(!ids)return;
+ $("img").src=data.images[ids[view]];selectButton("views",view);
+ let g="";
+ if(view===0&&curr){
+  const [x,y,w,h]=curr.region_xyxy_px;
+  g='<rect x="'+x+'" y="'+y+'" width="'+(w-x)+'" height="'+(h-y)+'" fill="none" stroke="white" stroke-width="3" stroke-dasharray="7 5"/>';
+  const radius=Math.min(7,(w-x)/13*.42);
+  curr.stations.forEach(r=>{g+='<circle cx="'+r.pixel[0]+'" cy="'+r.pixel[1]+'" r="'+(r.index===curr.primary_index?radius:.58*radius)+'" stroke="white" stroke-width="'+Math.min(2,radius*.38)+'" fill="'+(r.index===curr.primary_index?"#e77912":"#00716a")+'"/>'});
+ }
+ $("overlay").innerHTML=g;$("caption").textContent=g?"白框为原范围，橙点为主站。标记单独叠加。":"原图未叠加位置标记。";
+}
+function page(){
+ const p=data.cases[id][topic];selectButton("tabs",topic);
+ $("readout").textContent=p.reading;$("bytes").textContent=data.sizes[id][topic]+" 字节 · UTF-8 紧凑原文";
+ $("json").textContent=JSON.stringify(p,null,2);
+}
+function choose(k){
+ id=k;const p=data.cases[k],s=p.summary,ref=s.reference,e=s.estimate;
+ $("more").value=k;selectButton("nav",k);
+ $("title").textContent=labels[k];$("status").textContent="M4 "+s.calls.m4+" 次　M6 "+s.calls.m6+" 次　写入 0";
+ const items=[["主站弦差",s.primary?.minus_chord_mm],["当前减目标",ref?.primary_current_minus_target_mm],["试算变化",e?.primary_depth_change_mm],["试算后余差",e?.primary_remaining_mm]];
+ $("metrics").innerHTML=items.map(([l,x])=>'<div class="metric"><small>'+l+' · mm</small><strong class="'+(x==null?"missing":"")+'">'+num(x)+'</strong></div>').join("");
+ $("note").textContent=notes[k];plot(p);photo();page();
+}
+for(const [k,v] of Object.entries(labels))$("more").add(new Option(v,k));
+$("more").onchange=()=>choose($("more").value);
+buttons("nav",Object.entries(labels).slice(0,6),choose);
+buttons("tabs",Object.entries(tabs),k=>{topic=k;page()});
+for(const b of $("views").children)b.onclick=()=>{view=+b.dataset.view;photo()};
+choose(id);
+}
+</script>
+</html>

@@ -1,4 +1,5 @@
 """Run one 116 development review in a new private Blender and relocated kit."""
+import base64
 import json
 from pathlib import Path
 import sys
@@ -48,6 +49,21 @@ def run(raw, key, out):
     cur, box, mode = reg["current"], plan["region"], plan["mode"]
     assisted = mode in ("assisted_horizontal", "assisted_grid")
 
+    if mode == "assisted_grid":
+        from human_eye_plugin.photo_choice import photo_choice
+
+        def answer(q):
+            # Deterministic verification callback. No external provider receives this photo.
+            text, image = q.content
+            raw = base64.b64decode(image["data"], validate=True)
+            need(raw == checked(cur["views"]["front"]["file"]), "changed_question_photo")
+            value = {"choice": {"center": "C3", "skip": "skip", "offset": "C5"}[plan["selection"]]}
+            put(out/"QUESTION.json", dict(prompt=json.loads(text["text"]), schema=q.output_schema,
+                   response=value, photo_sha256=sha(raw), model_calls=0))
+            return q.answer(value)
+
+        selector = photo_choice(answer, intent="核对指定测线", format="mcp")
+
     def choose(menu, png):
         need(png == checked(cur["views"]["front"]["file"]), "wrong_photo")
         rows = menu["rows"]
@@ -55,7 +71,9 @@ def run(raw, key, out):
         need(len(rows) == n and all(len(row) == n for row in rows), "wrong_menu")
         pick = plan["selection"]
         cell = "skip" if pick == "skip" else rows[n//2][n-1 if pick == "offset" else n//2]
-        choice = {"menu_id": menu["menu_id"], "choice": cell}
+        expected = {"menu_id": menu["menu_id"], "choice": cell}
+        choice = selector(menu, png) if mode == "assisted_grid" else expected
+        need(choice == expected, "choice_echo")
         put(out/"CHOICE.json", dict(menu=menu, response=choice, photo_sha256=sha(png)))
         return choice
 
