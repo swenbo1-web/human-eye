@@ -3206,6 +3206,124 @@ class BlenderSceneHost:
             self._native_appearance_module_cache = module
         return module
 
+    def capture_registered_strip_state(self, document_path_sha256, deadline_ns):
+        """Recheck one operator-pinned, saved Workbench mesh without a render.
+
+        Never take a path from an observation. A caller can only ask whether
+        the file Blender already has open is the locally bound one.
+        """
+        import numpy as np
+        from pathlib import Path
+
+        def guard(ok, reason='registered_strip_current_source_changed'):
+            if not ok:
+                raise BlenderHostError(reason)
+            if time.perf_counter_ns() >= deadline_ns:
+                raise BlenderHostError('registered_strip_deadline')
+
+        def content(array):
+            value = np.ascontiguousarray(array)
+            return {'shape': list(value.shape), 'dtype': value.dtype.str,
+                    'sha256': hashlib.sha256(value.tobytes()).hexdigest()}
+
+        def matrix(m):
+            return [list(row) for row in m]
+
+        self._main_thread()
+        with self._lock:
+            guard(type(deadline_ns) is int and _hex_string(document_path_sha256, 64))
+            graph = self._depsgraph()
+            sc, layer, data = self.scene, self.view_layer, self.bpy.data
+            guard(bool(data.filepath) and data.is_saved)
+            path = Path(data.filepath).resolve()
+            fingerprint = hashlib.sha256(os.fsencode(os.path.normcase(str(path)))).hexdigest()
+            guard(fingerprint == document_path_sha256 and path.suffix.lower() == '.blend',
+                  'registered_strip_document_changed')
+            # Re-read the real saved file, never use a name or timestamp as proof.
+            try:
+                with path.open('rb') as f:
+                    hasher = hashlib.sha256()
+                    count = 0
+                    while True:
+                        part = f.read(1024 * 1024)
+                        if not part:
+                            break
+                        count += len(part)
+                        guard(count <= 64_000_000)
+                        hasher.update(part)
+            except OSError:
+                raise BlenderHostError('registered_strip_document_unavailable') from None
+            guard(0 < len(sc.objects) <= 128 and not len(data.libraries))
+            objects = [o for o in sc.objects if o.type == 'MESH']
+            guard(len(objects) == 1 and all(o.type in {'MESH','CAMERA','EMPTY','LIGHT'} for o in sc.objects),
+                  'registered_strip_display_changed')
+            obj, = objects
+            guard(obj.mode == 'OBJECT' and obj.visible_get(view_layer=layer) and not obj.hide_render and
+                  not any(c.hide_render for c in obj.users_collection) and not obj.modifiers and
+                  not obj.animation_data and not obj.data.shape_keys and not obj.constraints and
+                  not obj.is_instancer and not obj.parent and len(obj.material_slots) <= 64)
+            guard(not any(inst.is_instance for inst in graph.object_instances))
+            identity = self._identity_metadata(objects)
+            guard(identity and _hex_string(identity['document_epoch'], 64))
+            r = sc.render
+            shade = sc.display.shading
+            pipeline = getattr(sc, 'compositing_node_group', None)
+            editor = sc.sequence_editor
+            guard(r.engine == 'BLENDER_WORKBENCH' and not any((
+                r.use_border, r.use_crop_to_border, r.use_multiview, r.use_freestyle,
+                r.use_stamp, r.film_transparent, shade.show_xray, shade.show_backface_culling,
+                r.use_compositing and pipeline and len(pipeline.nodes),
+                r.use_sequencer and editor and len(editor.strips_all), layer.material_override,
+                r.pixel_aspect_x != 1, r.pixel_aspect_y != 1, r.resolution_percentage != 100
+            )) and [v.name for v in sc.view_layers if v.use] == [layer.name],
+                'registered_strip_display_changed')
+            cameras = []
+            for camera in sc.objects:
+                if camera.type == 'CAMERA':
+                    evaluated = camera.evaluated_get(graph)
+                    lens = evaluated.data
+                    cameras.append(dict(name=camera.name, world_camera=matrix(evaluated.matrix_world),
+                        projection=lens.type, scale=lens.ortho_scale, shift=[lens.shift_x,lens.shift_y],
+                        clip=[lens.clip_start,lens.clip_end], dof=lens.dof.use_dof, sensor_fit=lens.sensor_fit))
+            guard(sc.camera and sc.camera.type == 'CAMERA')
+            ev = obj.evaluated_get(graph)
+            mesh = ev.data
+            guard(3 <= len(mesh.vertices) <= 16384 and 1 <= len(mesh.polygons) <= 32768 and
+                  len(mesh.loops) <= 98304 and len(mesh.edges) <= 98304, 'registered_strip_mesh_budget')
+            mesh.calc_loop_triangles()
+            tri = mesh.loop_triangles
+            guard(1 <= len(tri) <= 32768, 'registered_strip_mesh_budget')
+
+            def indices(group, key, cols=1):
+                buf = np.empty(len(group)*cols, dtype='<i4')
+                group.foreach_get(key, buf)
+                return content(buf.reshape(-1,cols) if cols>1 else buf)
+
+            local = np.empty(len(mesh.vertices)*3, np.float32)
+            mesh.vertices.foreach_get('co', local)
+            transform = np.array(ev.matrix_world)
+            world = local.astype('<f8').reshape(-1,3) @ transform[:3,:3].T + transform[:3,3]
+            arrays = dict(world=content(world), triangles=indices(tri,'vertices',3),
+                          polygons=indices(tri,'polygon_index'),
+                          triangle_loops=indices(tri,'loops',3),
+                          material_slots=indices(tri,'material_index'))
+            guard(all(slot.material is not None for slot in obj.material_slots))
+            materials = [dict(name=s.name, rgba=list(s.material.diffuse_color),
+                              cull=s.material.use_backface_culling) for s in obj.material_slots]
+            guard(identity == self._identity_metadata(objects) and not data.is_dirty,
+                  'registered_strip_document_or_source_changed')
+            display = self._display_snapshot(objects)
+            guard(display and display['status'] == 'captured', 'registered_strip_display_changed')
+            return dict(schema='m4.live_registration.v1', identity=identity,
+                        source_sha256=hasher.hexdigest(), source_bytes=count,
+                        frame=[sc.frame_current, sc.frame_subframe], units_m=sc.unit_settings.scale_length,
+                        object_name=obj.name, mesh_instance=obj.data.session_uid,
+                        object_matrix=matrix(ev.matrix_world), arrays=arrays, materials=materials,
+                        edges=indices(mesh.edges,'vertices',2), scene=sc.name, active_layer=layer.name,
+                        resolution=[r.resolution_x,r.resolution_y], cameras=cameras,
+                        active_camera=sc.camera.name, display=display['sha256'],
+                        execution_authority=False, read_only=True)
+
     def render_native_appearance(self, deadline_ns):
         return self._native_appearance_module().render(self, deadline_ns)
 

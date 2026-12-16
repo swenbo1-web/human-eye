@@ -1,0 +1,101 @@
+{
+  "schema": "m4.reference_strip.v1",
+  "purpose": "Read-only observation at supplied continuous coordinates. No defect label, repair advice, threshold or editing authority.",
+  "request": {
+    "origin_xy_px": [
+      985,
+      610
+    ],
+    "direction_xy": [
+      0,
+      1
+    ],
+    "half_width_mm": 0.25,
+    "starts_mm": [
+      0,
+      0.5,
+      1,
+      1.5,
+      2,
+      2.5,
+      3,
+      3.5,
+      4,
+      4.5,
+      5,
+      5.5,
+      6,
+      6.5,
+      7
+    ],
+    "length_mm": 1
+  },
+  "coordinates": "Registered full orthographic front. Top left continuous x right y down, no rounding or half-pixel. Direction unit vector d=(dx,dy) in image, lateral=(dy,-dx). Each CLOSED rectangle is [start_mm,end_mm] by [-half_width_mm,+half_width_mm]. Distances are in the orthographic plane, not arc lengths.",
+  "observation_keys": [
+    "schema",
+    "case",
+    "request",
+    "sources",
+    "anchor",
+    "segments",
+    "evidence",
+    "read_only",
+    "geometry_edit_authorized",
+    "writes"
+  ],
+  "flags": {
+    "read_only": true,
+    "geometry_edit_authorized": false,
+    "writes": 0
+  },
+  "pin": "{path,bytes,sha256} is a SHA-256 of exact file bytes. Source paths describe the original owner's registered assets. M4 reads private byte-identical copies.",
+  "sources": "current and historical each preserve registered source, native, object_name, frame, units_m, geometry_sha256, appearance_sha256, rendered_meshes, skin_material_slots, views.front and views.oblique (world_camera, scale, full_resolution, crop, coordinates, image_ref, file). Registration is supplied by owner. No inference of ancestry from shape alone.",
+  "evidence": "evidence.pair, evidence.registration and evidence.capture.current/historical are file pins. SEAL.json beside OBSERVATION.json binds observation, registration, source captures, contract and frozen method by exact byte count and SHA-256, outside the observation itself.",
+  "anchor": "origin_xy_px denotes a continuous current front ray. status, reasons, optional triangle_index, polygon_index, vertex_indices, loop_indices, material_slot, barycentric, current_world_m, historical_world_m. An ambiguous anchor cannot establish a correspondence.",
+  "segment_keys": [
+    "start_mm",
+    "end_mm",
+    "status",
+    "reasons",
+    "correspondence",
+    "visibility",
+    "bounds",
+    "pieces"
+  ],
+  "status": "observed means complete projected area, connected original faces, identical material correspondence and full first surface in all four registered views, including boundaries. unknown has nonempty reasons and null bounds. Never bridge unknown segments; partial pieces are diagnostics only. Unreadable or untrusted inputs may be rejected without a successful receipt.",
+  "correspondence": "Object with booleans same_ordered_surface, front_xy_equal, continuous. A matching index alone is insufficient. Aligned registered coordinates and identical front projection of each retained material patch are required.",
+  "visibility": "visibility.{current,historical}.{front,oblique} each has status='observed' or 'unknown', reasons[]. First layer means no nearer or unrelated coincident surface over any part of the polygon. Shared edges or vertices are tied only on the same indexed support.",
+  "piece_keys": [
+    "triangle_index",
+    "polygon_index",
+    "vertex_indices",
+    "loop_indices",
+    "material_slot",
+    "corners"
+  ],
+  "piece": "All IDs are ZERO-BASED in Blender's evaluated ordered loop triangles, polygons, vertices, loops and material slots. The same ordered triple applies on both sides. corners[] is cyclic, not closed by duplicating the first point. No ordering by screen x. Triangulation diagonals are not feature boundaries.",
+  "corner_keys": [
+    "barycentric",
+    "current_world_m",
+    "historical_world_m",
+    "current_front_xy_px"
+  ],
+  "barycentric": "The i-th coefficient multiplies vertex_indices[i] / loop_indices[i] at BOTH endpoints, i=0,1,2. World coordinates are in metres, JSON numbers are binary64 approximations. Camera transform is camera to world; front depth is forward along camera -Z.",
+  "bounds": "On complete segments only. signed = 1000*(current front depth in m - historical front depth in m), positive means current deeper. front_depth_min_mm, front_depth_max_mm, max_abs_front_depth_mm, max_norm_mm bound the whole patch. max_norm_mm is the Euclidean norm of current minus historical world positions in mm.",
+  "unknown_reasons": {
+    "registration_mismatch": "Different owner-bound identity, units, frame, input bytes or capture.",
+    "unsupported_view": "Unregistered projection, crop, invalid pose or incomplete display.",
+    "topology_mismatch": "Ordered vertex, original face, loop or slot correspondence failed.",
+    "anchor_missing": "No unique eligible first layer at the current origin.",
+    "material_mismatch": "Unexpected source material or component.",
+    "projection_mismatch": "Same barycentric material does not keep registered front XY.",
+    "incomplete_coverage": "Unproved complete rectangular coverage.",
+    "disconnected": "No continuous source patch in the observed strip.",
+    "occluded": "Strictly nearer geometry intersects the projected patch.",
+    "ambiguous_first_layer": "Unrelated tie or unresolved first layer.",
+    "outside_view": "Projection outside registered field.",
+    "degenerate_projection": "A projected support could not be resolved.",
+    "budget_exceeded": "A bounded proof reached its limit.",
+    "not_evaluated": "A prerequisite failed. No first-layer assertion."
+  }
+}

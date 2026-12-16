@@ -45,7 +45,7 @@ _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _OBSERVATION_UNPROBED = object()
 _SELECTIVE_SOURCE_REGION = 'capture_source_region_pair'
 _SELECTIVE_CAPTURE_CACHE_BYTES = 2 * 1024 * 1024
-_OBSERVATION_COMMANDS=frozenset({'capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit','render_native_appearance','render_native_context','render_native_oblique','pick_native_appearance',_SELECTIVE_SOURCE_REGION})
+_OBSERVATION_COMMANDS=frozenset({'capture_registered_strip_state','capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit','render_native_appearance','render_native_context','render_native_oblique','pick_native_appearance',_SELECTIVE_SOURCE_REGION})
 _STRUCTURE_COMMANDS=frozenset({'observe_arm_twist','mesh_structure_capabilities','observe_mesh_structure','mesh_region_summary_capabilities',
     'observe_mesh_structure_summary','patch_observation_capabilities','observe_patch',
     'nonplanar_observation_capabilities','observe_nonplanar_patch','surface_geometry_capabilities','observe_surface_geometry','capture_surface_source','reference_view_capabilities','observe_reference_patch'})
@@ -456,6 +456,10 @@ class BlenderMCPHost:
             raise ValueError('Arm twist selection requires an object')
         return _validate_arm_twist_report(self._request('observe_arm_twist', {'selection': selection}), selection)
 
+    def capture_registered_strip_state(self, document_path_sha256, deadline_ns):
+        return self._request('capture_registered_strip_state',
+                             {'document_path_sha256': document_path_sha256, 'deadline_ns': deadline_ns})
+
     def render_native_appearance(self, deadline_ns):
         return self._request('render_native_appearance', {'deadline_ns': deadline_ns})
 
@@ -677,6 +681,7 @@ class BlenderMCPHost:
             'native_observation_capabilities': set(),
             'observe_readonly_native': {'request_id', 'focal_id', 'reference_id', 'expected_capture_revision', 'deadline_ns', 'view'},
             'last_readonly_native_audit': {'request_id'},
+            'capture_registered_strip_state': {'document_path_sha256', 'deadline_ns'},
             'render_native_appearance': {'deadline_ns'},
             'render_native_context': {'native_frame_id', 'pixel', 'deadline_ns'},
             'render_native_oblique': {'native_frame_id', 'pixel', 'camera_axes', 'source', 'deadline_ns'},

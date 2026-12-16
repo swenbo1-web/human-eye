@@ -2911,7 +2911,8 @@ class LiveSpatialMCPServer:
     """One persistent MCP process, with a stable default spatial session."""
 
     def __init__(self, service: Any, default_session_id: str | None = None, *,
-                 spatial_task_only=False, region_task_evidence=False, source_region_measurement=False):
+                 spatial_task_only=False, region_task_evidence=False, source_region_measurement=False,
+                 registered_strip=None):
         if type(spatial_task_only) is not bool:
             raise ValueError('spatial_task_only must be boolean')
         if type(region_task_evidence) is not bool:
@@ -2927,6 +2928,12 @@ class LiveSpatialMCPServer:
         self.default_session_id = f"mcp-{uuid.uuid4()}" if default_session_id is None else default_session_id
         if not isinstance(self.default_session_id, str) or not self.default_session_id.strip():
             raise ValueError("default_session_id must be a nonempty string")
+        self.registered_strip = registered_strip
+        if registered_strip is not None:
+            from .registered_strip_live import RegisteredStripSession
+            if type(registered_strip) is not RegisteredStripSession or spatial_task_only:
+                raise ValueError('registered_strip requires a private session and the observation tool')
+            registered_strip.attach(self)
 
     @contextmanager
     def request_trace(self, name, arguments, *, mcp_request_id=_NO_RPC_ID):
@@ -3001,6 +3008,12 @@ class LiveSpatialMCPServer:
         spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
         if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
             raise ValueError('Tool not exposed by this server mode: ' + name)
+        if (self.registered_strip is not None and name == 'human_eye_scene_observe'
+                and type(arguments) is dict and type(arguments.get('query')) is dict
+                and arguments['query'].get('mode') == 'reference_strip'):
+            reply = self.registered_strip.handle(self.service, arguments, self.default_session_id)
+            record_image_artifact('mcp_content', native_block_count=len(reply['content']) - 1)
+            return reply
         scoped_query = _validate_arguments(name, arguments,
                                            source_region_measurement=self.source_region_measurement)
         if scoped_query is not None:
@@ -3241,6 +3254,9 @@ class LiveSpatialMCPServer:
             if self.source_region_measurement:
                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
                 _enable_scoped_measurement_schema(observe)
+            if self.registered_strip is not None:
+                from .registered_strip_live import enable_schema
+                enable_schema(next(t for t in tools if t['name'] == 'human_eye_scene_observe'))
             if self.region_task_evidence and not self.spatial_task_only:
                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
                 observe['description'] += (
@@ -3279,13 +3295,15 @@ def handle_jsonrpc_message(req: Any, service: Any = None, *, server: LiveSpatial
 
 def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                          output_stream: TextIO | None = None, *, spatial_task_only=False,
-                         region_task_evidence=False, source_region_measurement=False) -> None:
+                         region_task_evidence=False, source_region_measurement=False,
+                         registered_strip=None) -> None:
     """Serve newline-delimited MCP JSON-RPC without writing logs to stdout."""
     incoming = sys.stdin if input_stream is None else input_stream
     outgoing = sys.stdout if output_stream is None else output_stream
     server = LiveSpatialMCPServer(service, spatial_task_only=spatial_task_only,
                                   region_task_evidence=region_task_evidence,
-                                  source_region_measurement=source_region_measurement)
+                                  source_region_measurement=source_region_measurement,
+                                  registered_strip=registered_strip)
     try:
         for req,error in wire.requests(incoming):
             if error is not None:
@@ -3334,6 +3352,8 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
     finally:
         # EOF and actual output/input failure end the connection. No tool call
         # or write is retried; close a live host socket before returning.
+        if registered_strip is not None:
+            registered_strip.close()
         owner=service if callable(getattr(service,'close',None)) else getattr(service,'host',None)
         close=getattr(owner,'close',None)
         if callable(close):close()
