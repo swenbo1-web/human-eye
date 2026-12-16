@@ -2518,7 +2518,7 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
                                 source_region_image_root=None, target_observation_image_root=None,
                                 source_region_sample_path=None, source_region_blocker_rows=None,
                                 region_task_observation_producer=None, source_region_measurement_evidence=False,
-                                source_region_image_evidence=False, frame_pick_offer=None):
+                                source_region_image_evidence=False, frame_pick_offer=None, local_refine_guidance=None):
     started = time.perf_counter_ns()
     audit.update(status='encoding', started_ns=started, frames=[],
         native_blocks_constructed=0, mcp_content_ready=False,
@@ -2710,6 +2710,8 @@ def _active_observation_content(value, *, is_error, audit, response_detail=None,
             if rows:
                 # Keep the original-frame token available during brief clipping.
                 metadata = {'registered_frame_pick': rows, **metadata}
+        if local_refine_guidance is not None:
+            metadata = {**local_refine_guidance, **metadata}
         text = json.dumps(metadata, ensure_ascii=False, allow_nan=False, separators=(',', ':'))
         audit.update(status='constructed', mcp_content_ready=True,
             public_text_bytes=len(text.encode('utf8')),
@@ -2779,7 +2781,7 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
                  target_observation_image_root=None, source_region_sample_path=None,
                  source_region_blocker_rows=None, region_task_observation_producer=None,
                  source_region_measurement_evidence=False, source_region_image_evidence=False,
-                 frame_pick_offer=None) -> dict:
+                 frame_pick_offer=None, local_refine_guidance=None) -> dict:
     if not isinstance(value, dict):
         raise ValueError("Live service returned an invalid result")
     if value.get('result_kind') in ('active_observation', 'source_region'):
@@ -2791,7 +2793,8 @@ def _tool_result(value: Any, *, is_error: bool, response_detail: str | None = No
             source_region_sample_path=source_region_sample_path, source_region_blocker_rows=source_region_blocker_rows,
             region_task_observation_producer=region_task_observation_producer,
             source_region_measurement_evidence=source_region_measurement_evidence,
-            source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
+            source_region_image_evidence=source_region_image_evidence,
+            frame_pick_offer=frame_pick_offer, local_refine_guidance=local_refine_guidance)
     if response_detail is None:
         response_detail = 'brief' if value.get('result_kind') == 'surface_scan' else 'full'
     if (value.get('result_kind') in ('task_query', 'surface_nearest', 'surface_scan', 'scene_directory')
@@ -2955,6 +2958,8 @@ class LiveSpatialMCPServer:
                       'human_eye_surface_nearest': 'mcp.observe',
                       'human_eye_arm_twist_observe': 'mcp.arm_twist_observe',
                       'human_eye_transform': 'mcp.transform',
+                      'human_eye_local_refine': 'mcp.local_refine',
+                      'human_eye_regional_modeling': 'mcp.regional_modeling',
                       'human_eye_clearance_segment': 'mcp.clearance_segment',
                       'human_eye_connection_status': 'mcp.status'}
         args = arguments if isinstance(arguments, dict) else {}
@@ -2995,6 +3000,10 @@ class LiveSpatialMCPServer:
         metadata = {'status': 'error', 'error': str(exc),
             'tool_outcome': 'unknown', 'automatic_retry': False,
             **self.request_error_fields(exc)}
+        if getattr(self.service, 'local_refinement', None) is not None:
+            from .local_refine import RefineArgumentsError
+            if isinstance(exc, RefineArgumentsError):
+                metadata.update(exc.to_error_fields())
         from .live_service import StateBindingError, RequestBudgetError
         if isinstance(exc, (StateBindingError, RequestBudgetError)):
             metadata.update(exc.to_error_fields())
@@ -3014,10 +3023,27 @@ class LiveSpatialMCPServer:
                 observation_status='numeric_insufficient', observation_mode='active_observation')
         return _tool_result(metadata, is_error=True)
 
+    def _local_refine_content(self, editor, arguments, ordinary_guidance, guided):
+        value = self.service.local_refine(arguments, self.default_session_id)
+        guided_reference = value.pop('_guided_point_delivery', None)
+        prepared = value.pop('_prepared_delivery', None)
+        observation_choices = value.pop('_observation_trial_choices', None)
+        value, images = editor.image_content(value, arguments)
+        if (ordinary_guidance or guided or getattr(editor, 'regional_permission', None) is not None
+                or getattr(editor, 'center_permission', None) is not None):
+            value = editor.guided_result(value, arguments)
+        result = _tool_result(value, is_error=value.get('status') in
+                              ('rejected', 'unknown', 'failed', 'verification_failed'))
+        result['content'].extend(images)
+        if guided_reference is not None or value.get('status') in ('gallery_ready', 'regional_reference_compared'):
+            editor.finish_guided_reference_delivery(value, guided_reference)
+        if prepared is not None:
+            editor.finish_reference_preparation(value, prepared)
+        if observation_choices:
+            editor.finish_observation_trial_delivery(observation_choices)
+        return result
+
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
-        spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
-        if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
-            raise ValueError('Tool not exposed by this server mode: ' + name)
         if (self._registered_photos and name == 'human_eye_scene_observe'
                 and type(arguments) is dict and type(arguments.get('query')) is dict
                 and type(arguments['query'].get('mode')) is str
@@ -3030,6 +3056,36 @@ class LiveSpatialMCPServer:
         # to a generic observation, transformation or task, even on a direct RPC.
         if self._current_focus is not None:
             raise ValueError("current_focus_registered_observation_only")
+        editor = getattr(self.service, 'local_refinement', None)
+        if hasattr(editor, 'current_point') and (
+                name == 'human_eye_transform' or name == 'human_eye_clearance_segment'
+                and (type(arguments) is not dict or arguments.get('execute', False) is not False)):
+            raise ValueError('current_point_read_only_session')
+        guided = getattr(editor, 'guided_actions', False)
+        ordinary_guidance = getattr(editor, 'ordinary_guidance', False)
+        if name == 'human_eye_regional_modeling':
+            if self.spatial_task_only or getattr(self.service, 'regional_modeling_reader', None) is None:
+                raise ValueError('regional_modeling_not_enabled')
+            if (type(arguments) is not dict or not {'session_id', 'case_id'} <= arguments.keys()
+                    or arguments.keys() - {'session_id', 'case_id', 'response_detail', 'observation'}):
+                raise ValueError('regional_modeling_requires_session_and_case')
+            value = self.service.regional_modeling(
+                arguments['session_id'], arguments['case_id'], arguments.get('response_detail', 'brief'),
+                arguments.get('observation'))
+            blocks = value.pop('_native_photo_blocks', [])
+            packet = _tool_result(value, is_error=False)
+            packet['content'].extend(blocks)
+            return packet
+        if name == 'human_eye_local_refine':
+            if self.spatial_task_only or editor is None:
+                raise ValueError('local_refine_not_enabled')
+            if type(arguments) is dict and arguments.get('op') == 'prepare_reference_trial':
+                with self.service.host.transaction():
+                    return self._local_refine_content(editor, arguments, ordinary_guidance, guided)
+            return self._local_refine_content(editor, arguments, ordinary_guidance, guided)
+        spatial_task = name in {tool['name'] for tool in SPATIAL_TASK_TOOLS_SCHEMA}
+        if name != _SURFACE_NEAREST_TOOL_SCHEMA['name'] and spatial_task != self.spatial_task_only:
+            raise ValueError('Tool not exposed by this server mode: ' + name)
         scoped_query = _validate_arguments(name, arguments,
                                            source_region_measurement=self.source_region_measurement)
         if scoped_query is not None:
@@ -3060,6 +3116,9 @@ class LiveSpatialMCPServer:
         query_kwargs = {"query": args["query"]} if "query" in args else {}
         context_kwargs = {'task_context': args['task_context']} if 'task_context' in args else {}
         delta_kwargs = {'scene_delta': args['scene_delta']} if 'scene_delta' in args else {}
+        if (guided or ordinary_guidance and session_id == editor.session_id) and name in {
+                'human_eye_scene_observe', 'human_eye_transform', 'human_eye_clearance_segment'}:
+            editor.remember_observation(None)
         if name == "human_eye_scene_observe":
             query = args.get('query')
             if isinstance(query, dict) and query.get('mode') in ('surface_scan', 'registered_frame_pick'):
@@ -3207,6 +3266,10 @@ class LiveSpatialMCPServer:
 
             try:
                 displayed = _pair_distance_display(value, query) if ordinary_observe and not is_error else value
+                refine_guidance = (editor.observation_guidance(displayed, session_id)
+                                   if (guided or ordinary_guidance) and ordinary_observe and not is_error else None)
+                if '_local_refine_source_confirmed' in displayed:
+                    displayed = {key: val for key, val in displayed.items() if key != '_local_refine_source_confirmed'}
                 result = _tool_result(displayed, is_error=is_error,
                     response_detail=response_detail,
                     segment_brief=(name == 'human_eye_clearance_segment'),
@@ -3224,7 +3287,11 @@ class LiveSpatialMCPServer:
                     region_task_observation_producer=(getattr(self.service, '_region_task_observation_producer', None)
                           if region_task_evidence else None),
                     source_region_measurement_evidence=source_region_measurement_evidence,
-                    source_region_image_evidence=source_region_image_evidence, frame_pick_offer=frame_pick_offer)
+                    source_region_image_evidence=source_region_image_evidence,
+                    frame_pick_offer=frame_pick_offer, local_refine_guidance=refine_guidance)
+                if refine_guidance is not None or (ordinary_guidance and ordinary_observe
+                                                      and session_id == editor.session_id):
+                    editor.remember_observation(refine_guidance, displayed)
             finally:
                 recorder = getattr(self.service, 'record_event', None)
                 if delivery_audit is not None and callable(recorder):
@@ -3269,6 +3336,18 @@ class LiveSpatialMCPServer:
             schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
                       [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])
             tools = copy.deepcopy(schema)
+            editor = getattr(self.service, 'local_refinement', None)
+            if not self.spatial_task_only and editor is not None:
+                tools.append(editor.tool_schema())
+            if hasattr(editor, 'current_point'):
+                tools = [tool for tool in tools if tool['name'] != 'human_eye_transform']
+                for tool in tools:
+                    if tool['name'] == 'human_eye_clearance_segment':
+                        tool['description'] = 'Preview clearance only. This current-point session cannot execute motion.'
+                        tool['inputSchema']['properties']['execute'] = {'type': 'boolean', 'const': False}
+            regional = getattr(self.service, 'regional_modeling_reader', None)
+            if not self.spatial_task_only and regional is not None:
+                tools.append(regional.tool_schema())
             if self.source_region_measurement:
                 observe = next(tool for tool in tools if tool['name'] == 'human_eye_scene_observe')
                 _enable_scoped_measurement_schema(observe)
@@ -3321,6 +3400,13 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                                   region_task_evidence=region_task_evidence,
                                   source_region_measurement=source_region_measurement,
                                   registered_strip=registered_strip, current_surface_focus=current_surface_focus)
+    encoding_fallback = False
+
+    def wire_error_fields():
+        nonlocal encoding_fallback
+        encoding_fallback = True
+        return server.request_error_fields()
+
     try:
         for req,error in wire.requests(incoming):
             if error is not None:
@@ -3331,6 +3417,7 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
             scope=server.request_trace(params.get('name'),params.get('arguments',{}),mcp_request_id=req['id']) if traced else nullcontext()
             budget=getattr(service,'_request_budget',nullcontext) if traced else nullcontext
             published=False;pipe_closed=False;write_started=False
+            encoding_fallback = False
             try:
                 with budget(),scope:
                     response=server.handle_jsonrpc_message(req)
@@ -3338,7 +3425,7 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                         terminal_error=('error' in response or response.get('result',{}).get('isError') is True)
                         try:
                             with span('mcp.wire_encode',kind='encoding'):
-                                encoded=wire.encode_response(response,req,error_fields=server.request_error_fields)
+                                encoded=wire.encode_response(response,req,error_fields=wire_error_fields)
                         except Exception as exc:
                             response={'jsonrpc':'2.0','id':req['id'],'result':server._error_result(exc)}
                             encoded=wire.encode_response(response,req,error_fields=server.request_error_fields)
@@ -3358,6 +3445,21 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                         if pipe_closed:break
                         published=True
                         annotate(output_bytes=len(encoded.encode('utf8')),delivery='stdio_write_completed')
+                        if (not encoding_fallback and traced and params.get('name') == 'human_eye_local_refine'
+                                and response.get('result', {}).get('isError') is False):
+                            editor = getattr(service, 'local_refinement', None)
+                            if getattr(editor, 'require_regional_visual_review', False):
+                                editor.record_regional_publication(
+                                    params.get('arguments', {}), server.default_session_id, response.get('result', {}))
+                            if getattr(editor, 'ordinary_guidance', False):
+                                editor.record_visible_lift_publication(
+                                    params.get('arguments', {}), server.default_session_id, response.get('result', {}))
+                            if getattr(editor, 'eye_shading', False):
+                                editor.record_shading_publication(
+                                    params.get('arguments', {}), server.default_session_id, response.get('result', {}))
+                            if getattr(editor, 'skin_appearance', False):
+                                from .local_refine_appearance_response import record_published
+                                record_published(editor, params.get('arguments', {}), response.get('result', {}))
             except Exception as exc:
                 # Handler/encoder/trace failures belong to this request. A
                 # completed write must never get a second response or dispatch.
@@ -3367,10 +3469,10 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                     failure['error']['data'].update(server.request_error_fields(exc))
                     if not wire.write_encoded(outgoing,wire.encode_response(failure,req)):break
     finally:
-        # EOF and actual output/input failure end the connection. No tool call
-        # or write is retried; close a live host socket before returning.
         for channel in server._registered_photos.values():
             channel.close()
+        # EOF and actual output/input failure end the connection. No tool call
+        # or write is retried; close a live host socket before returning.
         owner=service if callable(getattr(service,'close',None)) else getattr(service,'host',None)
         close=getattr(owner,'close',None)
         if callable(close):close()

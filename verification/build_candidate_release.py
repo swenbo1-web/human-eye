@@ -36,6 +36,31 @@ def archive_bytes(members):
     return stream.getvalue()
 
 
+def package_data(root):
+    """Keep the wheel and the source bundle on the same explicit data allowlist."""
+    names = ['plugin.json', 'mcp_config.json']
+    spec = root/'pyproject.toml'
+    if spec.is_file():
+        require(spec.resolve() == spec, 'project_path')
+        declared = (tomllib.loads(spec.read_text(encoding='utf8')).get('tool', {})
+                    .get('setuptools', {}).get('package-data', {}).get('human_eye_plugin', []))
+        require(type(declared) is list and set(declared) <= {*names, 'local_refine_skill.md'},
+                'package_data_declaration')
+        if 'local_refine_skill.md' in declared:
+            names.append('local_refine_skill.md')
+    for name in names:
+        relative = 'human_eye_plugin/' + name
+        path = root/relative
+        require(path.resolve() == path and path.is_file() and path.stat().st_size <= 65536,
+                'package_data_path')
+        raw = path.read_bytes()
+        if name.endswith('.json'):
+            require(type(json.loads(raw)) is dict, 'package_data')
+        else:
+            require(bool(raw.decode('utf8').strip()) and b'\0' not in raw, 'package_data')
+        yield relative, raw
+
+
 def wheel_bytes(root,manifest,project,version):
     root=Path(root).resolve()
     require(re.fullmatch(r'[0-9]+(?:\.[0-9]+)*(?:\+[a-z0-9]+(?:\.[a-z0-9]+)*)?',version),'version')
@@ -48,10 +73,7 @@ def wheel_bytes(root,manifest,project,version):
         require(path.resolve()==path and path.is_file() and path.is_relative_to(root),'source_path')
         raw=path.read_bytes();require(digest(raw)==record['sha256'],'source_changed')
         members[relative]=raw
-    for relative in ('human_eye_plugin/plugin.json','human_eye_plugin/mcp_config.json'):
-        path=root/relative;require(path.resolve()==path and path.is_file(),'package_data_path')
-        raw=path.read_bytes();require(len(raw)<=65536 and type(json.loads(raw)) is dict,'package_data')
-        members[relative]=raw
+    members.update(package_data(root))
     dist='human_eye_spatial_plugin-'+version+'.dist-info'
     metadata=['Metadata-Version: 2.1','Name: '+project['name'],'Version: '+version,
         'Summary: Finite 3D observation candidate; release validation remains separate',
@@ -114,8 +136,10 @@ def build(root,output,version):
     for record in identity['source_files']:
         raw=(root/record['path']).read_bytes();require(digest(raw)==record['sha256'],'source_changed_during_bundle')
         members['source/'+record['path']]=raw
-    for name2 in ('plugin.json','mcp_config.json'):
-        members['source/human_eye_plugin/'+name2]=(root/'human_eye_plugin'/name2).read_bytes()
+    with zipfile.ZipFile(io.BytesIO(wheel)) as distribution:
+        for relative, raw in package_data(root):
+            require(distribution.read(relative) == raw, 'package_data_changed_during_bundle')
+            members['source/'+relative] = raw
     portable=[dict(path=name,bytes=len(raw),sha256=digest(raw)) for name,raw in members.items()]
     members['CONTENTS.json']=json.dumps(portable,indent=2).encode()
     bundle=archive_bytes(members);bundle_name='human_eye_'+version.replace('+','_')+'_candidate.zip'

@@ -35,9 +35,11 @@ class GuardHarness(unittest.TestCase):
             'assert hashlib.sha256(blob).hexdigest()=='+repr(pin),
             "helper=types.ModuleType('_checked_helper');helper.__file__=str(path)",
             "sys.modules[helper.__name__]=helper;exec(compile(blob,str(path),'exec',dont_inherit=True),helper.__dict__)",
-            'manifest=json.loads('+repr(json.dumps(manifest))+')',
+            'manifest=json.loads(sys.stdin.buffer.read())',
             'guard=helper.install(root,manifest,bootstrap_module=helper)',body])
-        result=subprocess.run([sys.executable,'-I','-B','-c',script],capture_output=True,timeout=30)
+        # The complete runtime manifest can exceed the Windows command-line bound.
+        payload = json.dumps(manifest).encode("ascii")
+        result=subprocess.run([sys.executable,'-I','-B','-c',script],input=payload,capture_output=True,timeout=30)
         if result.returncode==77:
             self.skipTest('Owned temporary symlink/junction creation unavailable: '+result.stdout.decode('utf8','replace')[-300:])
         self.assertEqual(result.returncode,0,result.stderr.decode('utf8','replace'))

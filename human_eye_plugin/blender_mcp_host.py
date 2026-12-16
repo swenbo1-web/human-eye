@@ -196,6 +196,108 @@ class BlenderMCPHost:
         self._native_observation_caps = _OBSERVATION_UNPROBED
         self._observation_depth = 0
         self._observation_document_epoch = _OBSERVATION_UNPROBED
+        self._local_refine_bundle = None
+        self._current_point_only = False
+        self._local_refine_ready = False
+        self._regional_modeling_sources = ()
+
+    def enable_regional_modeling(self, modules):
+        self._regional_modeling_sources = ("regional_modeling_native", *modules)
+        self.enable_local_refine()
+
+    def enable_local_refine(self, *, opposite_eye=False, live_opposite_eye=False, center_nose_balance=False,
+                            bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
+                            coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False,
+                            surface_target=False, same_side=False, same_side_review=False, guided_reference=False,
+                            skin_appearance=False, posed_garment_contact=False, posed_garment_repair=False,
+                            current_reference=False):
+        sources, chunks = [], []
+        hashes = []
+        names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
+                     'local_refine_dent', 'local_refine_measure', 'local_refine_sparse', 'local_refine_sparse_profile',
+                     'local_refine_prestroke',
+                     'local_refine_center', 'local_refine_reach', 'local_refine_detection',
+                     'local_refine_profile', 'local_refine_profile_context', 'local_refine_occlusion', 'local_refine_visible_trial',
+                     'local_refine_transition_guide', 'local_refine_deformation_proof')
+        if opposite_eye:
+            names += ('local_refine_opposite_eye_registration', 'local_refine_opposite_eye')
+        if live_opposite_eye:
+            names += ('local_refine_live_opposite_eye',)
+        if center_nose_balance:
+            names += ('local_refine_center_nose_balance', 'local_refine_balance_route')
+        if bilateral_change:
+            names += ('local_refine_bilateral_change', 'local_refine_bilateral_saved')
+        if eye_surface:
+            names += ('local_refine_eye_prior', 'local_refine_eye_damage', 'local_refine_eye_surface', 'local_refine_eye_dose')
+        if eye_transition:
+            names += ('local_refine_eye_guide',)
+        tail = ('local_refine_native',)
+        if current_reference:
+            tail += ('local_refine_current_point_native',)
+        if eye_shading:
+            tail += ('local_refine_shading_config', 'local_refine_shading_native', 'local_refine_shading')
+        if coarse_eye:
+            tail += ('local_refine_coarse_eye_rank', 'local_refine_coarse_eye_native')
+        if posed_garment_contact:
+            tail += ('telemetry', '_surface_proximity_032', 'posed_garment_contact_relation', 'posed_garment_contact_native')
+        if posed_garment_repair:
+            tail += ('posed_garment_repair_solve', 'posed_garment_repair_time', 'posed_garment_repair_skin',
+                     'posed_garment_repair_conditioned', 'posed_garment_repair_minimum',
+                     'posed_garment_repair_transition', 'posed_garment_repair_boundary_native', 'posed_garment_repair_native')
+        if skin_appearance:
+            tail += ('local_refine_shading_native', 'local_refine_appearance_surface', 'local_refine_appearance_edit',
+                     'local_refine_colour_footprint', 'local_refine_colour_render', 'local_refine_colour_selection',
+                     'local_refine_colour_surround', 'local_refine_photo_patch', 'local_refine_photo_estimate',
+                     'local_refine_photo_direction',
+                     'local_refine_appearance')
+        if visible_seam:
+            tail += ('local_refine_visible_seam_rank', 'local_refine_visible_seam_native')
+        if eye_corner_localize:
+            tail += ('local_refine_corner_localize',)
+        if expression_repair:
+            tail += ('local_refine_expression_fit', 'local_refine_continuous', 'local_refine_expression_native')
+        if surface_target or same_side_review:
+            tail += ('local_refine_surface_target', 'local_refine_surface_target_native')
+        if same_side or same_side_review:
+            tail += ('local_refine_same_side',)
+        if same_side:
+            tail += ('local_refine_same_side_native', 'local_refine_transition_dose')
+        if same_side_review:
+            tail += ('local_refine_same_side_review_native', 'local_refine_same_side_pose_native')
+        if guided_reference:
+            tail += ('local_refine_cheekward', 'local_refine_guided_reference', 'local_refine_guided_reference_native',
+                     'local_refine_material_correspondence', 'local_refine_material_native',
+                     'local_refine_vertex_visibility_native',
+                     'local_refine_guided_region_native', 'local_refine_reference_trial_native',
+                     'local_refine_point_reinspection_native', 'local_refine_reviewed_decision_native')
+        for name in (*names, *self._regional_modeling_sources, *tail):
+            path = self.source.with_name(name + '.py').resolve(strict=True)
+            if path.parent != self.source.parent:
+                raise ValueError('local_refine_trusted_blender_source_required')
+            with path.open('rb') as stream:
+                data = stream.read(128 * 1024 + 1)
+            if len(data) > 128 * 1024:
+                raise ValueError('local_refine_blender_source_limit')
+            hashes.append(hashlib.sha256(data).hexdigest())
+            sources.append((name, str(path), len(data)))
+            chunks.append(data)
+        packed = base64.b64encode(zlib.compress(b''.join(chunks), level=9)).decode('ascii')
+        tag = hashlib.sha256(''.join(hashes).encode('ascii')).hexdigest()
+        self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources, packed)
+        if current_reference:
+            self._current_point_only = True
+        self._local_refine_ready = False
+
+    def local_refine(self, spec):
+        if self._local_refine_bundle is None or type(spec) is not dict:
+            raise ValueError('local_refine_not_enabled_on_fixed_host')
+        if self._current_point_only and (spec.get("op") != "measure_current_reference_point"
+                                         or "current_reference" not in spec):
+            raise ValueError("current_point_read_only_session")
+        deadline = spec.get('deadline_ns')
+        if type(deadline) is not int or time.perf_counter_ns() >= deadline:
+            raise ValueError('local_refine_native_deadline')
+        return self._request('local_refine', {'spec': spec})
 
     @property
     def is_alive(self) -> bool:
@@ -246,8 +348,9 @@ class BlenderMCPHost:
             self._native_observation_caps = _OBSERVATION_UNPROBED
             self._observation_document_epoch = epoch
 
-    def capture_scene(self) -> dict[str, Any]:
-        return self._request("capture", {})
+    def capture_scene(self, *, local_refine_source=None) -> dict[str, Any]:
+        params = {} if local_refine_source is None else {"local_refine_source": local_refine_source}
+        return self._request("capture", params)
 
     def capture_task_scene(self, selectors) -> dict[str, Any]:
         return self._request('capture_task', {'selectors': selectors})
@@ -561,6 +664,8 @@ class BlenderMCPHost:
         return self._request('motion_end', {'goal_id':goal_id})
 
     def apply_transform(self, action, expected_revision, expected_fingerprint=None, request_nonce=None):
+        if self._current_point_only:
+            raise ValueError("current_point_read_only_session")
         allowed = {"focal_id", "reference_id", "translation", "rotation_euler_deg"}
         if (not isinstance(action, dict) or set(action) - allowed
                 or not {"translation", "rotation_euler_deg"}.intersection(action)
@@ -593,6 +698,8 @@ class BlenderMCPHost:
             return self._observation_code(command, params, request_id)
         if command in {'capture_evidence', 'motion_begin', 'motion_status', 'motion_end'}:
             return self._supervision_code(command, params, request_id)
+        if command == 'local_refine' and self._local_refine_bundle is not None:
+            return self._resident_code(command, params, request_id, 128 * 1024)
         if command not in {'capture', 'apply'}:
             raise ValueError('Unsupported fixed host command')
         return self._resident_code(command, params, request_id, 4096)
@@ -645,7 +752,60 @@ class BlenderMCPHost:
         baseline = None
         if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
             baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
-        if command == 'native_observation_capabilities':
+        if command == 'local_refine':
+            package, sources, packed = self._local_refine_bundle
+            lines.append('    _package_name = ' + repr(package))
+            bootstrap = [
+                '    import types as _types, base64 as _b64, zlib as _zl',
+                '    if _package_name not in _sys.modules:',
+                '        _bundle = {}',
+                '        _package = _types.ModuleType(_package_name)',
+                '        _package.__path__ = []',
+                '        _sys.modules[_package_name] = _package',
+                '        try:',
+                '            _sources = _zl.decompress(_b64.b64decode(' + repr(packed) + '))',
+                '            _cursor = 0',
+                '            for _n, _filename, _length in ' + repr(sources) + ':',
+                '                _blob = _sources[_cursor:_cursor + _length]',
+                '                _cursor += _length',
+                '                _m = _types.ModuleType(_package_name + "." + _n)',
+                '                _m.__package__, _m.__file__ = _package_name, _filename',
+                '                _bundle[_m.__name__] = _m',
+                '                _sys.modules[_m.__name__] = _m',
+                '                setattr(_package, _n, _m)',
+                '                exec(compile(_blob, _filename, "exec", dont_inherit=True), _m.__dict__)',
+                '        except Exception:',
+                '            for _name in _bundle: _sys.modules.pop(_name, None)',
+                '            _sys.modules.pop(_package_name, None)',
+                '            raise',
+            ]
+            if self._local_refine_ready:
+                lines += [
+                    '    if _package_name not in _sys.modules:',
+                    '        raise ValueError("local_refine_resident_package_unavailable")',
+                ]
+            else:
+                lines += bootstrap
+            lines += [
+                '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
+                '    if "skin_appearance" in _request["params"]["spec"]: _module = ".local_refine_appearance"',
+                '    if "posed_garment_contact" in _request["params"]["spec"]: _module = ".posed_garment_contact_native"',
+                '    if "current_reference" in _request["params"]["spec"]: _module = ".local_refine_current_point_native"',
+                '    if "surface_target" in _request["params"]["spec"]: _module = ".local_refine_surface_target_native"',
+                '    _same_side = _request["params"]["spec"].get("same_side_review")',
+                '    if _same_side is not None:',
+                '        _module = ".local_refine_same_side_pose_native" if _same_side.get("mode") == "same_topology" else ".local_refine_same_side_review_native"',
+                '    if _request["params"]["spec"]["op"] in {"reference_gallery", "compare_reference", "prepare_reference_trial"}:',
+                '        _module = ".local_refine_guided_reference_native"',
+                '    if _request["params"]["spec"]["op"] == "reinspect_reference_native":',
+                '        _module = ".local_refine_point_reinspection_native"',
+                '    if _request["params"]["spec"]["op"] in {"decide_preview", "check_reviewed_draft"}:',
+                '        _module = ".local_refine_reviewed_decision_native"',
+                '    _worker = _sys.modules[_package_name + _module]',
+                '    with _cl.redirect_stdout(_io.StringIO()):',
+                '        _result = _worker.dispatch(_request["params"]["spec"], _host)',
+            ]
+        elif command == 'native_observation_capabilities':
             lines.append("    _result = _host.native_observation_capabilities() if getattr(_host, 'native_observation_protocol', None) == " + repr(NATIVE_OBSERVATION_PROTOCOL) + " else {'supported': False}")
         elif command == 'capture':
             lines += ['    with _cl.redirect_stdout(_io.StringIO()):',
@@ -656,10 +816,15 @@ class BlenderMCPHost:
                       '        _result = getattr(_host, ' + repr(method) + ")(**_request['params'])"]
         if baseline is not None and command != 'capture':
             lines.append('    _result = _host.capture_delta(_result, _json.loads(' + repr(baseline) + '))')
+        # Keep the signed ordinary command templates independent of the optional editor.
+        refine_error = ""
+        if command == 'local_refine':
+            refine_error = (" or (_request['params']['spec']['op'] in "
+                            "('preview', 'revert', 'commit', 'decide_preview') and not isinstance(_exc, ValueError))")
         lines += [
             "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'result': _result}",
             'except Exception as _exc:',
-            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply'}}",
+            "    _envelope = {'protocol_version': '1.0', 'id': _request['id'], 'error': {'type': type(_exc).__name__, 'message': str(_exc)[:2000], 'mutation_uncertain': _request['command'] == 'apply'" + refine_error + "}}",
             'print(' + repr(RPC_PREFIX) + " + _json.dumps(_envelope, ensure_ascii=True, allow_nan=False, separators=(',', ':')))",
         ]
         return '\n'.join(lines)
@@ -674,6 +839,7 @@ class BlenderMCPHost:
     def _observation_code(self, command, params, request_id):
         required = {'capture': set(), 'capture_evidence': set(), 'capture_task': {'selectors'},
             _SELECTIVE_SOURCE_REGION: {'target', 'reference', 'world_box_m', 'deadline_ns', 'max_response_bytes'},
+            'capture_registered_strip_state': {'document_path_sha256', 'deadline_ns'},
             'capture_directory': {'deadline_ns', 'max_response_bytes'},
             'capture_active_observation': {'selector', 'deadline_ns', 'max_response_bytes'},
             'capture_nearest_candidates': {'focal_id', 'deadline_ns', 'max_response_bytes'},
@@ -681,11 +847,12 @@ class BlenderMCPHost:
             'native_observation_capabilities': set(),
             'observe_readonly_native': {'request_id', 'focal_id', 'reference_id', 'expected_capture_revision', 'deadline_ns', 'view'},
             'last_readonly_native_audit': {'request_id'},
-            'capture_registered_strip_state': {'document_path_sha256', 'deadline_ns'},
             'render_native_appearance': {'deadline_ns'},
             'render_native_context': {'native_frame_id', 'pixel', 'deadline_ns'},
             'render_native_oblique': {'native_frame_id', 'pixel', 'camera_axes', 'source', 'deadline_ns'},
             'pick_native_appearance': {'native_frame_id', 'pixel', 'deadline_ns'}}
+        if command == 'capture' and type(params) is dict and 'local_refine_source' in params:
+            required[command] = {'local_refine_source'}
         if command == 'capture_nearest_candidates' and type(params) is dict and 'selector' in params:
             required[command] = required[command] | {'selector'}
         if command == _SELECTIVE_SOURCE_REGION and type(params) is dict and 'known' in params:
@@ -727,6 +894,7 @@ class BlenderMCPHost:
             payload = json.dumps({"type": "execute_code", "params": {"code": code}},
                                  allow_nan=False, separators=(",", ":")).encode("utf-8")
             request_limit = (_MAX_RESIDENT_INIT_BYTES if not self._resident_ready or command == 'observe_arm_twist' else
+                             256 * 1024 if command == 'local_refine' else
                              64 * 1024 if command in {'capture', 'capture_task', 'capture_nearest_candidates', 'capture_surface_scan'} else _MAX_REQUEST_BYTES)
             if len(payload) > request_limit:
                 raise ValueError("BlenderMCP request exceeds the transport size limit")
@@ -734,6 +902,8 @@ class BlenderMCPHost:
                 if command == _SELECTIVE_SOURCE_REGION:
                     outer = self._exchange(payload, deadline_ns=params['deadline_ns'],
                                            max_response_bytes=params['max_response_bytes'])
+                elif command == 'local_refine':
+                    outer = self._exchange(payload, deadline_ns=params['spec']['deadline_ns'])
                 else:
                     outer = self._exchange(payload)
                 if (not isinstance(outer, dict) or outer.get("status") != "success"
@@ -766,6 +936,8 @@ class BlenderMCPHost:
                 if not isinstance(result, dict):
                     raise ValueError("BlenderMCP host result must be an object")
                 self._resident_ready = True
+                if command == 'local_refine':
+                    self._local_refine_ready = True
                 if command == _SELECTIVE_SOURCE_REGION and time.perf_counter_ns() >= params['deadline_ns']:
                     raise ValueError('selective_source_region_deadline')
                 if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:

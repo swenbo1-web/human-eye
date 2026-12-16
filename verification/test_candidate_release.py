@@ -28,6 +28,23 @@ class CandidateReleaseTests(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(self.wheel()[1])) as archive:
             self.assertNotIn('secret.env',archive.namelist());self.assertNotIn('private.py',archive.namelist())
 
+    def test_declared_skill_is_exact_and_unlisted_data_stays_private(self):
+        skill = self.root/"human_eye_plugin"/"local_refine_skill.md"
+        skill.write_bytes(b"# Local refinement\n")
+        with zipfile.ZipFile(io.BytesIO(self.wheel()[1])) as archive:
+            self.assertNotIn("human_eye_plugin/local_refine_skill.md", archive.namelist())
+        declaration = '[tool.setuptools.package-data]\nhuman_eye_plugin=["local_refine_skill.md"]'
+        spec = self.root/"pyproject.toml"
+        spec.write_text(declaration, encoding="utf8")
+        with zipfile.ZipFile(io.BytesIO(self.wheel()[1])) as archive:
+            self.assertEqual(archive.read("human_eye_plugin/local_refine_skill.md"), skill.read_bytes())
+        skill.write_bytes(b"x" * 65537)
+        with self.assertRaisesRegex(ValueError, "package_data_path"):
+            self.wheel()
+        spec.write_text(declaration.replace("local_refine_skill.md", "*.md"), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "package_data_declaration"):
+            self.wheel()
+
     def test_changed_source_duplicate_manifest_and_path_escape_refused(self):
         (self.root/'module.py').write_bytes(b'x=2\n')
         with self.assertRaisesRegex(ValueError,'source_changed'):self.wheel()

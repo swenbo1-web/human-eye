@@ -246,7 +246,7 @@ def _request(operation):
                     include_image=None if operation == 'status' else
                         kwargs.get('include_image', operation not in {
                             'clearance_segment', 'goal_supervision', 'supervised_clearance_segment', 'mesh_structure',
-                            'arm_twist_observe'})) as trace:
+                            'arm_twist_observe', 'regional_modeling'})) as trace:
                 if self.request_budget_s is not None:
                     annotate(request_budget_s=self.request_budget_s,
                         request_budget_scope=_REQUEST_BUDGET_SCOPE)
@@ -388,6 +388,35 @@ class LiveSpatialService:
         self._read_context = ReadContext()
         self._read_generation = None
         self._read_source_identity()
+        self.regional_modeling_reader = None
+        if 'regional_modeling' in self.config:
+            from .blender_mcp_host import BlenderMCPHost
+            from .regional_modeling import RegionalModeling
+            if not isinstance(self.host, BlenderMCPHost):
+                raise ValueError('regional_modeling_requires_fixed_blender_host')
+            self.regional_modeling_reader = RegionalModeling(self, self.config['regional_modeling'])
+        self.local_refinement = None
+        if 'local_refine' in self.config:
+            from .blender_mcp_host import BlenderMCPHost
+            from .local_refine import LocalRefinement
+            if not isinstance(self.host, BlenderMCPHost):
+                raise ValueError('local_refine_requires_fixed_blender_host')
+            self.local_refinement = LocalRefinement(self, self.config['local_refine'])
+
+    def local_refine(self, arguments, default_session_id):
+        if self.local_refinement is None:
+            raise ValueError('local_refine_not_enabled')
+        if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
+            raise ValueError('local_refine_loaded_configuration_or_identity_changed')
+        return self.local_refinement.execute(arguments, default_session_id)
+
+    @_request('regional_modeling')
+    def regional_modeling(self, session_id, case_id, response_detail="brief", observation=None):
+        if self.regional_modeling_reader is None:
+            raise ValueError('regional_modeling_not_enabled')
+        if _read_object(self.config_path) != self.config or self._identity_rejection() is not None:
+            raise ValueError('regional_modeling_loaded_configuration_or_identity_changed')
+        return self.regional_modeling_reader.diagnose(session_id, case_id, response_detail, observation)
 
     def _read_source_identity(self):
         generation = (self._identity['source_sha256'], id(self.host), self.production_mode)
@@ -2122,8 +2151,13 @@ class LiveSpatialService:
                 return copy.deepcopy(rejected)
             self._check_request_budget('before_source_region_capture')
             capture_started = time.perf_counter_ns()
+            local_refine_source = (None if self.local_refinement is None
+                                   else self.local_refinement.ordinary_observation_source(session_id))
             with span('host.capture', kind='host'):
-                captured = self.host.capture_scene()
+                captured = (self.host.capture_scene() if local_refine_source is None
+                            else self.host.capture_scene(local_refine_source=local_refine_source))
+            source_confirmed = (captured.pop('_local_refine_source_confirmed', None)
+                                if local_refine_source is not None else None)
             capture_closed = time.perf_counter_ns()
             self._check_request_budget('after_source_region_capture')
             binding = source_binding(captured)
@@ -2212,6 +2246,8 @@ class LiveSpatialService:
                     error_type=type(error).__name__)
                 raise
             result['session_id'] = session_id
+            if source_confirmed is not None:
+                result['_local_refine_source_confirmed'] = source_confirmed
             self._bind_read_result(result, source_check)
             if task is not None:
                 result['task_result'] = task

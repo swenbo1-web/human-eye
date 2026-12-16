@@ -122,7 +122,28 @@ class B3eGeminiTests(unittest.TestCase):
     def ledger(self,index='one'):return spend.CampaignLedger.create(self.root/(index+'.sqlite3'),'trial','a'*64)
     def budget(self):
         budget=EpisodeDeadline(30.);self.addCleanup(budget.close);return budget
-    def call(self,ledger,transport,**kwargs):return gemini.generate_once(ledger,transport,episode_id='core',request_id='r1',system_prompt='same system',user_prompt='same task',budget=self.budget(),**kwargs)
+    def call(self, ledger, transport, *, fixture_utc='2026-11-03T12:00:00+00:00', **kwargs):
+        """Exercise the recorded tariff with its historical clock and a test double only."""
+        from datetime import datetime
+        from functools import partial
+
+        def invoke():
+            return gemini.generate_once(ledger, transport, episode_id='core', request_id='r1',
+                system_prompt='same system', user_prompt='same task', budget=self.budget(), **kwargs)
+
+        if isinstance(transport, gemini.OfficialHTTPTransport):
+            self.assertFalse(transport.enabled)
+            return invoke()
+        price_at = partial(gemini.price_valid, datetime.fromisoformat(fixture_utc))
+        with patch.object(gemini, 'price_valid', price_at):
+            return invoke()
+
+    def test_expired_tariff_stops_before_reservation_and_transport(self):
+        ledger = self.ledger()
+        with self.assertRaisesRegex(ValueError, 'price_expired'):
+            self.call(ledger, lambda *args: self.fail('unexpected transport'),
+                      fixture_utc='2026-12-01T00:00:00+00:00')
+        self.assertEqual(ledger.snapshot()['events'], 0)
 
     def test_exact_model_settings_text_only_and_full_count_payload(self):
         body=gemini.build_request('sys','user',max_output_tokens=512,thinking_level='LOW')

@@ -146,9 +146,11 @@ print(json.dumps({'code':code, 'demo_imported':'human_eye_plugin.mcp_server' in 
         trace = records[0]["trace"]
         self.assertEqual(trace["operation"], "startup.service_construct")
         self.assertEqual(trace["outcome"], "configured")
-        self.assertEqual([item["name"] for item in trace["spans"]],
-                         ["startup.service_construct", "runtime.source_check", "runtime.host_source_check"])
-        self.assertEqual(trace["spans"][0]["kind"], "startup")
+        self.assertEqual([(item["name"], item["kind"]) for item in trace["spans"]], [
+            ("startup.service_construct", "startup"),
+            ("runtime.source_check", "io"),
+            ("runtime.host_source_check", "io"),
+        ])
 
     def test_startup_trace_failures_never_repeat_or_prevent_service_construction(self):
         config = self.write_config()

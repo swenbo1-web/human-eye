@@ -1522,11 +1522,43 @@ class BlenderSceneHost:
         with self._lock:
             return self._capture_state(self._capture(_resident=True),_digest(['scene']))
 
-    def _capture_scene_delta(self, known=None):
+    def _current_local_refine_source(self, spec):
+        """Check the trusted registered first-layer anchor during an existing capture."""
+        from mathutils import Vector
+
+        proof = spec['registration']
+        scene = self.scene
+        source = scene.objects.get(proof['object_name'])
+        if source is None or source.type != 'MESH' or not source.visible_get():
+            return False
+        active_scope = self.bpy.app.driver_namespace.get('_human_eye_local_refine_v1', {}).get('scope')
+        keys = source.data.shape_keys
+        if (active_scope is not None and active_scope['active'] is not None
+                or keys is not None and keys.key_blocks.get('Human Eye · Local Lift') is not None
+                or self.bpy.context.preferences.filepaths.use_auto_save_temporary_files
+                or os.path.normcase(os.path.realpath(self.bpy.data.filepath)) != os.path.normcase(spec['armed_input'])
+                or [int(scene.frame_current), float(scene.frame_subframe)] != proof['frame']
+                or self._scale() != proof['units_m']):
+            return False
+        ray = proof['visibility_ray']
+        direction = Vector(ray['direction_world'])
+        outward = Vector(proof['view_direction_outward'])
+        if direction.length == 0 or outward.length == 0:
+            return False
+        hit, point, normal, polygon, obj, _ = scene.ray_cast(
+            self._depsgraph(), Vector(ray['origin_world']), direction.normalized(),
+            distance=float(ray['max_distance_world']))
+        return bool(hit and obj.original == source and polygon == proof['source_polygon']
+                    and (point - Vector(proof['point_world'])).length * proof['units_m'] <= 2e-6
+                    and normal.dot(outward.normalized()) >= .25)
+
+    def _capture_scene_delta(self, known=None, *, local_refine_source=None):
         """Encode a complete capture while its resident geometry is still private."""
         self._main_thread()
         with self._lock:
             scene = self._capture(_resident=True)
+            if local_refine_source is not None:
+                scene = dict(scene, _local_refine_source_confirmed=self._current_local_refine_source(local_refine_source))
             residency = self._residency
             if residency is None or not residency.enabled:
                 return copy.deepcopy(scene)

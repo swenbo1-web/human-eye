@@ -40,7 +40,13 @@ def build(checkout, destination, commit):
     need(ret.returncode==0,"install_error")
     tree = {k.split(b"\t",1)[1].decode():k.split(b"\t",1)[0].split()[2]
             for k in git("ls-tree","-r","-z",commit).split(b"\0") if k}
+    assets = {}
     with ZipFile(wheel) as archive:
+        for rel, raw in builder["package_data"](checkout):
+            blob = b"blob " + str(len(raw)).encode() + b"\0" + raw
+            need(hashlib.sha1(blob).hexdigest().encode() == tree[rel]
+                 and (target/rel).read_bytes() == archive.read(rel) == raw, "wrong_data_"+rel)
+            assets[rel] = hashlib.sha256(raw).hexdigest()
         for item in members:
             rel = item["path"]
             read = (target/rel).read_bytes()
@@ -56,7 +62,7 @@ def build(checkout, destination, commit):
     need(valid and loaded["source_sha256"]==identity["source_sha256"] and
          loaded["distribution_version"]==project["version"],"wrong_identity")
     return save(destination/"INSTALL.json",dict(commit=commit,version=project["version"],cmd=cmd,
-                wheel=pin(wheel),source_sha256=loaded["source_sha256"],members=members,
+                wheel=pin(wheel),source_sha256=loaded["source_sha256"],members=members,package_data=assets,
                 installed=len(members),installation=str(target),default_changed=False))
 
 
