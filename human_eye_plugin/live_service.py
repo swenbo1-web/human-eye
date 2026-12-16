@@ -547,6 +547,11 @@ class LiveSpatialService:
         finally:
             receipt['finished_ns']=time.perf_counter_ns()
 
+    def _native_appearance_deadline(self, stage):
+        remaining = self._check_request_budget(stage)
+        duration = min(30., getattr(self.host, 'timeout_s', 30.))
+        return time.perf_counter_ns() + int(min(duration, remaining if remaining is not None else duration) * 1e9)
+
     def _check_request_budget(self, stage, *, publication=False):
         remaining = self._remaining_request_budget(publication=publication)
         if remaining is not None and remaining <= 0:

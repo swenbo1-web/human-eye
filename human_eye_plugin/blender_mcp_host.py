@@ -45,7 +45,7 @@ _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _OBSERVATION_UNPROBED = object()
 _SELECTIVE_SOURCE_REGION = 'capture_source_region_pair'
 _SELECTIVE_CAPTURE_CACHE_BYTES = 2 * 1024 * 1024
-_OBSERVATION_COMMANDS=frozenset({'capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit',_SELECTIVE_SOURCE_REGION})
+_OBSERVATION_COMMANDS=frozenset({'capture_registered_strip_state','capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit',_SELECTIVE_SOURCE_REGION})
 _STRUCTURE_COMMANDS=frozenset({'observe_arm_twist','mesh_structure_capabilities','observe_mesh_structure','mesh_region_summary_capabilities',
     'observe_mesh_structure_summary','patch_observation_capabilities','observe_patch',
     'nonplanar_observation_capabilities','observe_nonplanar_patch','surface_geometry_capabilities','observe_surface_geometry','capture_surface_source','reference_view_capabilities','observe_reference_patch'})
@@ -456,6 +456,10 @@ class BlenderMCPHost:
             raise ValueError('active_observation_target_deadline_exceeded')
         return result
 
+    def capture_registered_strip_state(self, document_path_sha256, deadline_ns):
+        return self._request('capture_registered_strip_state',
+                             {'document_path_sha256': document_path_sha256, 'deadline_ns': deadline_ns})
+
     def capture_directory(self, deadline_ns, max_response_bytes):
         now = time.perf_counter_ns()
         if type(deadline_ns) is not int or now >= deadline_ns:
@@ -815,6 +819,7 @@ class BlenderMCPHost:
     def _observation_code(self, command, params, request_id):
         required = {'capture': set(), 'capture_evidence': set(), 'capture_task': {'selectors'},
             _SELECTIVE_SOURCE_REGION: {'target', 'reference', 'world_box_m', 'deadline_ns', 'max_response_bytes'},
+            'capture_registered_strip_state': {'document_path_sha256', 'deadline_ns'},
             'capture_directory': {'deadline_ns', 'max_response_bytes'},
             'capture_active_observation': {'selector', 'deadline_ns', 'max_response_bytes'},
             'capture_nearest_candidates': {'focal_id', 'deadline_ns', 'max_response_bytes'},

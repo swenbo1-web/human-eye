@@ -2690,7 +2690,8 @@ class LiveSpatialMCPServer:
     """One persistent MCP process, with a stable default spatial session."""
 
     def __init__(self, service: Any, default_session_id: str | None = None, *,
-                 spatial_task_only=False, region_task_evidence=False, source_region_measurement=False):
+                 spatial_task_only=False, region_task_evidence=False, source_region_measurement=False,
+                 registered_strip=None, current_surface_focus=None):
         if type(spatial_task_only) is not bool:
             raise ValueError('spatial_task_only must be boolean')
         if type(region_task_evidence) is not bool:
@@ -2706,6 +2707,21 @@ class LiveSpatialMCPServer:
         self.default_session_id = f"mcp-{uuid.uuid4()}" if default_session_id is None else default_session_id
         if not isinstance(self.default_session_id, str) or not self.default_session_id.strip():
             raise ValueError("default_session_id must be a nonempty string")
+        self.registered_strip = registered_strip
+        self._current_focus = current_surface_focus
+        self._registered_photos = {}
+        if registered_strip is not None:
+            from .registered_strip_live import RegisteredStripSession
+            if type(registered_strip) is not RegisteredStripSession or spatial_task_only:
+                raise ValueError('registered_strip requires a private session and the observation tool')
+            self._registered_photos[registered_strip.mode] = registered_strip
+        if current_surface_focus is not None:
+            from .current_surface_focus import CurrentSurfaceFocus
+            if type(current_surface_focus) is not CurrentSurfaceFocus or spatial_task_only:
+                raise ValueError('current_surface_focus requires a private session and the observation tool')
+            self._registered_photos[current_surface_focus.mode] = current_surface_focus
+        for channel in self._registered_photos.values():
+            channel.attach(self)
 
     @contextmanager
     def request_trace(self, name, arguments, *, mcp_request_id=_NO_RPC_ID):
@@ -2802,6 +2818,18 @@ class LiveSpatialMCPServer:
         return result
 
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
+        if (self._registered_photos and name == 'human_eye_scene_observe'
+                and type(arguments) is dict and type(arguments.get('query')) is dict
+                and type(arguments['query'].get('mode')) is str
+                and arguments['query']['mode'] in self._registered_photos):
+            channel = self._registered_photos[arguments['query']['mode']]
+            reply = channel.handle(self.service, arguments, self.default_session_id)
+            record_image_artifact('mcp_content', native_block_count=len(reply['content']) - 1)
+            return reply
+        # A private current-point reader is an allowlist. Never fall through
+        # to a generic observation, transformation or task, even on a direct RPC.
+        if self._current_focus is not None:
+            raise ValueError("current_focus_registered_observation_only")
         editor = getattr(self.service, 'local_refinement', None)
         if hasattr(editor, 'current_point') and (
                 name == 'human_eye_transform' or name == 'human_eye_clearance_segment'
@@ -2999,10 +3027,14 @@ class LiveSpatialMCPServer:
             }
         elif method == "ping":
             result = {}
+        elif method == "tools/list" and self._current_focus is not None:
+            result = {"tools": [self._current_focus.observation_tool(self.registered_strip)]}
         elif method == "tools/list":
             schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
                       [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])
             tools = copy.deepcopy(schema)
+            for channel in self._registered_photos.values():
+                channel.update_schema(next(t for t in tools if t['name'] == 'human_eye_scene_observe'))
             editor = getattr(self.service, 'local_refinement', None)
             if not self.spatial_task_only and editor is not None:
                 tools.append(editor.tool_schema())
@@ -3056,13 +3088,15 @@ def handle_jsonrpc_message(req: Any, service: Any = None, *, server: LiveSpatial
 
 def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                          output_stream: TextIO | None = None, *, spatial_task_only=False,
-                         region_task_evidence=False, source_region_measurement=False) -> None:
+                         region_task_evidence=False, source_region_measurement=False,
+                         registered_strip=None, current_surface_focus=None) -> None:
     """Serve newline-delimited MCP JSON-RPC without writing logs to stdout."""
     incoming = sys.stdin if input_stream is None else input_stream
     outgoing = sys.stdout if output_stream is None else output_stream
     server = LiveSpatialMCPServer(service, spatial_task_only=spatial_task_only,
                                   region_task_evidence=region_task_evidence,
-                                  source_region_measurement=source_region_measurement)
+                                  source_region_measurement=source_region_measurement,
+                                  registered_strip=registered_strip, current_surface_focus=current_surface_focus)
     encoding_fallback = False
 
     def wire_error_fields():
@@ -3132,6 +3166,8 @@ def run_stdio_mcp_server(service: Any, input_stream: TextIO | None = None,
                     failure['error']['data'].update(server.request_error_fields(exc))
                     if not wire.write_encoded(outgoing,wire.encode_response(failure,req)):break
     finally:
+        for channel in server._registered_photos.values():
+            channel.close()
         # EOF and actual output/input failure end the connection. No tool call
         # or write is retried; close a live host socket before returning.
         owner=service if callable(getattr(service,'close',None)) else getattr(service,'host',None)
