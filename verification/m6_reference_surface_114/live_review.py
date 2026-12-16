@@ -1,0 +1,85 @@
+"""Run an isolated, verified owner kit on a private, read-only Blender copy."""
+from pathlib import Path
+import json
+import sys
+import time
+
+HERE = Path(__file__).resolve().parent
+KIT = HERE.parent / "m4_m6_current_point_113"
+sys.path.insert(0, str(KIT))
+from kit_acceptance import checked, check_kit, need, pin, put, sha, templates, MEASURE
+
+
+def run(raw, key, output):
+    need(sha(raw) == key and output.is_absolute(), "untrusted_plan")
+    plan = json.loads(raw)
+    bundle = Path(plan["kit"]).resolve(strict=True)
+    meta, _, _ = check_kit(bundle, plan["kit_sha256"])
+    installed = json.loads(checked(plan["installation"]))
+    need(installed["kit_sha256"] == plan["kit_sha256"]
+         and installed["source_sha256"] == meta["source_sha256"], "invalid_build")
+    site = Path(installed["installation"]).resolve(strict=True)
+    sys.path[:0] = [str(bundle), str(site)]
+    import commission_current
+    import owner_session
+    import joint
+    import reader
+    for module in (commission_current, owner_session, joint, reader):
+        need(Path(module.__file__).resolve().parent == bundle, "wrong_kit")
+    from joint_acceptance import blender
+    from human_eye_plugin.reference_owner import review_region
+    from human_eye_plugin.reference_footprint import Scope
+    from human_eye_plugin.surface_reference import ReferenceIntent
+
+    source = json.loads(checked(plan["current"]))
+    current = source["current"]
+    output.mkdir(exist_ok=False)
+    started = time.perf_counter()
+    binding = commission_current.commission(output/"registration", current,
+        capture=source["capture"], closed=source["closed"], installation=plan["installation"])
+    work = output/"workspace"
+    copy = owner_session.stage_workspace(binding, work)
+    session = "owner-114"
+    region = plan["region"]
+    settings = owner_session._configuration(work,current,installed,region,12345,session)
+    spec = dict(session_id=session, registration={}, output_root=str(work/"delivery"),
+                armed_input=copy["path"], expected_input_sha256=copy["sha256"], op=MEASURE,
+                current_reference=settings["local_refine"]["current_reference"])
+    fixture = pin(KIT/"joint_fixture.py")
+    put(output/"PLAN.json", dict(current=copy, owner=binding, spec=spec, launcher=pin(Path(__file__)),
+        fixture=fixture, example=pin(bundle/"joint.py"), entrypoint=pin(bundle/"owner_session.py"),
+        templates=templates(site, output, copy, spec), owner_plan_sha256=key))
+    paired = None
+    if plan.get("reference") is not None:
+        paired = dict(plan["reference"])
+        paired["intent"] = ReferenceIntent(**paired["intent"])
+        obj = paired["scope"]
+        paired["scope"] = Scope(**{k:tuple(v) if k in ("region","licensed","held") else v
+                                   for k,v in obj.items()})
+    with blender(output,plan["blender"],fixture) as port:
+        measured = review_region(owner_session=owner_session,binding_pin=binding,workspace=work,
+                                 host_port=port,region_xyxy_px=region,session_id=session,
+                                 include_profile=plan["profile"],paired=paired)
+    checked(copy)
+    closed = json.loads((output/"BLENDER_CLOSED.json").read_bytes())
+    before = json.loads((output/"BEFORE.json").read_bytes())
+    after = json.loads((output/"AFTER.json").read_bytes())
+    calls = measured["calls"]
+    need(calls["m4"] == 2 and calls["m6"] in (0, 2, 10), "unexpected_business_count")
+    need(closed["exit_code"] == 0 and not closed["forced"] and before["pid"] == closed["pid"]
+         and after == dict(before, requests=5+calls["m6"]), "changed_scene_or_unclean_exit")
+    need(not measured["writes"] and not measured["geometry_edit_authorized"], "unexpected_authority")
+    result = dict(kit_sha256=plan["kit_sha256"], source_sha256=installed["source_sha256"],
+                  installed=installed["installed"], calls=calls, requests=after["requests"],
+                  elapsed_s=time.perf_counter()-started, closed=closed, response=pin(work/"REGION.json"),
+                  context=measured["current"]["status"], measurement=measured["current"].get("measured"),
+                  comparison=(measured["reference"] or {}).get("status"),
+                  reason=(measured["reference"] or {}).get("reason"), writes=measured["writes"])
+    put(output/"RESULT.json",result)
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    need(sys.flags.isolated and sys.dont_write_bytecode and len(sys.argv)==4,
+         "python -IB live_review.py PLAN PLAN_SHA256 NEW_ABSOLUTE_OUTPUT")
+    run(Path(sys.argv[1]).read_bytes(),sys.argv[2],Path(sys.argv[3]))
