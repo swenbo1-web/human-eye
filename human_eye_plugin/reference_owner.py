@@ -11,7 +11,7 @@ import time
 
 from ._strip_geometry import require
 from .reference_neighbourhood import analyse_current, review_summary
-from .reference_surface_plan import study_registered_surface, compact_study
+from .reference_surface_plan import MAX_BEND_DEG, study_registered_surface, compact_study
 from .registered_strip import _read
 from .runtime_identity import runtime_identity
 
@@ -23,12 +23,15 @@ def _save_once(path, body):
 
 
 def review_region(*, owner_session, binding_pin, workspace, host_port, region_xyxy_px,
-                  include_profile=False, paired=None, session_id=None):
+                  include_profile=False, paired=None, session_id=None, include_numbers=False):
     """Call the ordinary R3 workflow once. Optional history is downstream of current lock.
 
     paired is a private dict with registration, intent, scope and scope_sha256.
+    Set include_numbers on the trusted owner only. Return just 'numbers' to
+    the agent for a ticket-free snapshot, never the private input parameters.
     The caller owns the Blender process and must close its own private session.
     """
+    require(type(include_numbers) is bool, "invalid_numbers_option")
     root = Path(workspace)
     require(type(include_profile) is bool and root.is_absolute()
             and root.resolve(strict=True) == root, "private_workspace")
@@ -83,12 +86,17 @@ def review_region(*, owner_session, binding_pin, workspace, host_port, region_xy
                  writes=0, current=review_summary(context), reference=None,
                  calls={"m4": live["tool_calls"], "m6": calls},
                  host_seconds=observed-started, context_seconds=measured_context-observed)
+    study = None
     if paired is not None and context["stations"]:
         require(type(paired) is dict and
                 set(paired) == {"registration", "intent", "scope", "scope_sha256"}, "bad_pair")
-        study = study_registered_surface(snapshot=snapshot, deadline=time.perf_counter()+25., **paired)
+        study = study_registered_surface(snapshot=snapshot, deadline=time.perf_counter()+25.,
+                                         include_numbers=include_numbers, **paired)
         _save_once(root/"STUDY.json", study)
         reply.update(reference=compact_study(study), study_seconds=time.perf_counter()-measured_context)
+    if include_numbers:
+        from .reference_numbers import _surface_numbers
+        reply["numbers"] = _surface_numbers(json.loads(raw), obs, context, study, MAX_BEND_DEG)
     require(not (root/"STATE.json").exists() and not any((root/"delivery").iterdir()), "unexpected_write")
     _save_once(root/"REGION.json", reply)
     return reply

@@ -154,7 +154,8 @@ def _study(current, old, points, scope, region, deadline, report):
     return _simulate(current, old, delta, moving, ids, exterior, sides, scope, deadline, report)
 
 
-def study_registered_surface(*, snapshot, registration, intent, scope, scope_sha256, deadline):
+def study_registered_surface(*, snapshot, registration, intent, scope, scope_sha256, deadline,
+                             include_numbers=False):
     """Evaluate a private, explicitly scoped pair. No point is picked from historical data.
 
     A mathematical fraction is conditional on the owner's declared historical
@@ -163,6 +164,7 @@ def study_registered_surface(*, snapshot, registration, intent, scope, scope_sha
     """
     report = {"stage":"owner_limits"}
     try:
+        require(type(include_numbers) is bool, "invalid_numbers_option")
         require(type(scope) is Scope and digest(asdict(scope)) == scope_sha256, "missing_or_changed_scope")
         require(type(deadline) in (int, float) and math.isfinite(deadline)
                 and time.perf_counter() < deadline, "budget_exceeded")
@@ -171,6 +173,9 @@ def study_registered_surface(*, snapshot, registration, intent, scope, scope_sha
         report["stage"] = "historical_registration"
         old = _previous(registration, intent, scope, current, json.loads(snapshot["live"]))
         level = _study(current, old, points, scope, snapshot["region_xyxy_px"], deadline, report)
+        if include_numbers:
+            from .reference_numbers import _project_stations
+            report["sample_projection"] = _project_stations(current, old, points, report, level, scope)
         require(time.perf_counter() < deadline, "budget_exceeded")
         report["stage"] = "complete"
         return dict(BASE, status="bounded_estimate", candidate=level, report=report,
