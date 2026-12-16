@@ -15,7 +15,7 @@ from optics import grid_and_scores
 from verify_section import verify
 
 
-def verify_controls(root, work, plan, before, installation, wire, *, profile):
+def verify_controls(root, work, plan, before, installation, wire, *, profile, directed=False):
     require(profile, "expected_five")
     path=work/"m4_actual"
     pins=read(path/"OWNER_STDOUT.json")
@@ -42,15 +42,33 @@ def verify_controls(root, work, plan, before, installation, wire, *, profile):
         cam,=[c for c in cams if c["world_camera"]==v["world_camera"] and c["scale"]==v["scale"]]
         rays[k]=Rays(arrays,v,cam["clip"])
     front = rays["front"]
-    hits,scores=grid_and_scores(front,arrays,box,src["skin_material_slots"])
-    count=obs["work"]["checked_profiles"]
-    key,distances,seq=scores[count-1]
     curve=obs["profile"]
-    require(1<=count<=12 and len(hits)==obs["work"]["eligible_front"]
-            and len(scores)==obs["work"]["ranked_profiles"] and obs["work"]["front_probes"]==169
-            and key[-1]=="xy".index(curve["image_axis"]) and
-            np.allclose(np.asarray(distances)*1000,curve["chord_departures_mm"],atol=1.e-8,rtol=0),
-            "rank")
+    count=obs["work"]["checked_profiles"]
+    if directed:
+        from fractions import Fraction
+        reg=unpack(obs["registration"])
+        require(reg["schema"]=="m4.current_registration.v2"
+                and reg["focus_policy"]==obs["work"]["policy"]=="horizontal_center"
+                and obs["work"]["front_probes"]==obs["work"]["eligible_front"]==5
+                and obs["work"]["ranked_profiles"]==count==1 and curve["image_axis"]=="x","policy")
+        x0,y0,x1,y1=box
+        seq=[front.hit([float(Fraction(x0+x1,2)+k*Fraction(x1-x0,13)),(y0+y1)/2])
+             for k in range(-2,3)]
+        require(all(h and int(arrays["material_slots"][h["face"]]) in src["skin_material_slots"]
+                    for h in seq),"centre_first_layer")
+        distances=[]
+        for k in (1,2):
+            a,b=seq[2-k]["depth"],seq[2+k]["depth"]
+            width=2*k*(x1-x0)*front.pitch/13
+            distances.append(((a+b)*.5-seq[2]["depth"])*width/math.hypot(width,b-a))
+    else:
+        hits,scores=grid_and_scores(front,arrays,box,src["skin_material_slots"])
+        key,distances,seq=scores[count-1]
+        require(1<=count<=12 and len(hits)==obs["work"]["eligible_front"]
+                and len(scores)==obs["work"]["ranked_profiles"] and obs["work"]["front_probes"]==169
+                and key[-1]=="xy".index(curve["image_axis"]),"rank")
+    require(np.allclose(np.asarray(distances)*1000,curve["chord_departures_mm"],atol=1.e-8,rtol=0),
+            "distances")
     chain=curve["front_path"]
     audit=verify(arrays,src["views"]["front"],curve,obs["point"]["material_slot"],[front.near,front.far])
     # Keep all prior uniform samples. Also fire one real ray inside each exact interval.
@@ -101,7 +119,7 @@ def verify_controls(root, work, plan, before, installation, wire, *, profile):
                 err.append(math.dist(obs["point"]["world_m"],hit["world"])*1000)
     require(max(err)<=.008,"error")
     return dict(m4_calls=2,m6_calls=10,host_calls=15,first_layers=10,peak_mm=max(err),proof=audit,
-                uniform_faces=len(seen),face_ids=faces,grid_front=169,writes=0)
+                uniform_faces=len(seen),face_ids=faces,grid_front=obs["work"]["front_probes"],writes=0)
 
 
 if __name__=="__main__":
