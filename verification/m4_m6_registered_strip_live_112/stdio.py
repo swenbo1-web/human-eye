@@ -43,7 +43,7 @@ def serve(root):
 
 
 @contextmanager
-def endpoint(root, plan, port, enabled):
+def endpoint(root, plan, port, enabled, *, launcher=None, expected=None):
     put(root/"STDIO.json",dict(enabled=enabled))
     put(root/"CONFIG.json",dict(schema_version="1.0",enabled=True,project_root=plan["site"],
         state_file="state.json",audit_file="audit.jsonl",request_budget_s=15.,native_pose_history=True,
@@ -51,10 +51,13 @@ def endpoint(root, plan, port, enabled):
     index=[]
     packets=root/"rpc"
     packets.mkdir()
-    expected=read(plan["binding"])["front"]
+    if expected is None:
+        expected=read(plan["binding"])["front"]
+    if launcher is None:
+        launcher=HERE/"stdio.py"
     out=queue.Queue()
     with (root/"MCP_STDERR.txt").open("xb") as err:
-        proc=subprocess.Popen([sys.executable,"-IB","-X","utf8",str(HERE/"stdio.py"),"serve",str(root)],
+        proc=subprocess.Popen([sys.executable,"-IB","-X","utf8",str(launcher),"serve",str(root)],
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=err,cwd=root,
             creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
 
