@@ -1,0 +1,281 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>M6 × M4 · 曲面参照与修复范围 · 114</title>
+<style>
+:root{color-scheme:light;--bg:#f4f4ef;--paper:#fffefa;--ink:#142f32;--muted:#496368;--line:#dce3dc;--deep:#103a3b;--green:#09675e;--teal:#138578;--orange:#ad490b;--amber:#f69b43;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box} body{margin:0;color:var(--ink);background:var(--bg);font:15px/1.65 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main,.wrap{max-width:1200px;margin:auto;padding:0 clamp(16px,4.5vw,56px)}
+.mast{background:var(--deep);color:white}.mast .wrap{display:flex;justify-content:space-between;align-items:center;padding-block:14px;gap:8px} .sign{display:flex;align-items:center;gap:15px;font-weight:630;letter-spacing:.02em}.sign svg{width:37px;height:25px}
+.id{font:600 13px var(--mono);letter-spacing:.08em;color:#b8e4d6}.quiet{color:#b9d8d4;font-size:13px}.title{padding:26px 0 18px}
+h1,h2,h3,p,figure{margin:0}h1{font-size:clamp(26px,3vw,37px);line-height:1.33;letter-spacing:-.035em}h2{font-size:22px;line-height:1.4}h3{font-size:16px}
+.muted,.lead{color:var(--muted)}.lead{font-size:15px;margin-top:8px}small,.fine,figcaption{font-size:13px;color:var(--muted);line-height:1.65}
+nav,.switch{display:flex;align-items:center;gap:4px;flex-wrap:wrap}nav{border-bottom:1px solid #cfdad4;gap:clamp(9px,3vw,34px);margin-bottom:20px}
+button{font:inherit;font-weight:550;color:inherit;background:none;border:0;border-radius:7px;padding:6px 12px;cursor:pointer;transition:background .15s ease}button:hover{background:#e1eeea}button:focus-visible,.dot:focus-visible{outline:3px solid #0a9083;outline-offset:3px}
+nav button{padding:10px 0 13px;white-space:nowrap;border-bottom:3px solid transparent;border-radius:0;color:var(--muted)}nav button[aria-pressed=true]{color:var(--green);border-color:var(--green)}
+nav b{font:550 13px var(--mono);margin-right:7px}.switch{background:#edf1ed;border-radius:10px;padding:3px;font-size:13px;width:max-content;max-width:100%}
+.switch button[aria-pressed=true]{background:var(--paper);box-shadow:0 1px 4px #19343426;color:var(--green)}.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.card{background:var(--paper);padding:clamp(16px,2vw,24px);border-radius:15px;border:1px solid var(--line)}
+.split{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:18px;align-items:start}.stack{display:grid;gap:16px;min-width:0;grid-template-columns:minmax(0,1fr)}.stack>*,.card,.overflow{min-width:0;max-width:100%}
+.view{padding:14px}#signed{display:block;width:100%;max-width:700px;margin:14px auto;background:#f5f6f1;border-radius:10px}.overview{cursor:zoom-out}.overview:focus-visible{outline:2px solid white}.overview:hover{filter:brightness(1.1)}#scope,figure svg{display:block;width:100%;border-radius:10px;background:#333b3c;aspect-ratio:1;overflow:hidden}
+#scope{margin:12px auto;max-height:520px}#scope image,figure image{pointer-events:none}.dot{cursor:pointer}.dot:hover circle{stroke:white;stroke-width:1.2}
+.legend{display:flex;gap:7px 18px;flex-wrap:wrap;font-size:12px;color:var(--muted);align-items:center}
+.legend span{display:flex;gap:6px;align-items:center}.key{height:10px;width:13px;border-radius:2px;display:inline-block}.key.a{background:#21b59a}.key.b{background:#f2a557}.key.c{border:1px dashed var(--ink)}.key.d{border-radius:100%;width:9px;background:#092e32}
+.kicker{color:var(--green);font:700 12px var(--mono);letter-spacing:.06em;margin-bottom:7px}
+.foot{margin-top:10px}.station{display:grid;grid-template-columns:1.25fr .78fr 1fr .58fr 1.25fr;align-items:center;gap:5px;padding:9px 7px;width:100%;text-align:left;font-size:14px;line-height:1.4}
+.station.head{font-weight:400;font-size:12px;color:var(--muted);margin:10px 0 2px;border-bottom:1px solid var(--line)}.station span:nth-child(3),.station span:nth-child(4){text-align:right}.station span:last-child{text-align:right}
+.station[aria-pressed=true]{background:#e0efeb;box-shadow:inset 3px 0 var(--green)}.num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.good{color:var(--green)}.warn{color:var(--orange)}.desc{padding:10px 12px;background:#edf4f0;border-radius:8px;margin-top:10px;font-size:14px;min-height:64px}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:14px 0}
+.stats>div{display:grid;gap:2px;align-content:start}.stats strong,.big{font:600 clamp(22px,2.1vw,30px)/1.18 var(--mono);letter-spacing:-.04em}.stats small{font-size:12px}
+.hr{border-top:1px solid var(--line);padding-top:15px;margin-top:15px}.callout{border-left:3px solid var(--amber);padding:0 0 0 12px;margin:12px 0;color:#69401d}
+table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:right;padding:10px 8px;border-bottom:1px solid var(--line);white-space:nowrap}th{font-size:13px;color:#486061;font-weight:500}td:first-child,th:first-child{text-align:left}td:not(:first-child){font-family:var(--mono)}
+.overflow{overflow:auto;margin:10px 0}.card+.below,.below{margin-top:16px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+[hidden]{display:none!important}.barrow{display:grid;grid-template-columns:145px minmax(0,1fr) 86px;gap:16px;margin:23px 0;align-items:center}.barrow b{text-align:right;font:600 20px var(--mono)}
+.track{height:19px;background:#e9eeea;border-radius:5px;overflow:hidden}.fill{height:100%;background:#44737b;border-radius:5px}.barrow:nth-child(2) .fill{background:#b28159}.barrow:last-child .fill{background:#0b816d}
+.figpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:15px auto;max-width:820px}figcaption{padding:6px 0;font-size:14px}.figpair svg{max-width:410px}
+aside{background:#ecf3ef;padding:16px 18px;border-radius:10px}.pill{font-size:12px;background:#e9f2ed;color:var(--green);padding:3px 8px;border-radius:6px}
+footer{font-size:12px;color:var(--muted);padding:24px 0 40px}.claim{margin:6px 0 12px}.body{line-height:1.75}.minor{font-size:14px}.centered{text-align:center}.green{color:var(--green)}
+@media(max-width:880px){.split,.grid{grid-template-columns:1fr}#scope{height:auto;max-height:none} .card{padding:16px}.view{padding:12px}.quiet{display:none}.barrow{grid-template-columns:120px minmax(0,1fr) 72px;gap:9px}.barrow b{font-size:17px}}
+@media(max-width:550px){body{font-size:14px}.title{padding:18px 0 10px}.sign{gap:10px}.id{font-size:11px}.lead{font-size:14px}.station{font-size:12px;grid-template-columns:1.2fr .86fr .95fr .66fr 1.3fr;gap:3px;padding:9px 4px}.station.head{font-size:11px}.stats{gap:6px}.stats strong{font-size:21px}nav{gap:12px;justify-content:space-between}nav b{display:none}nav button{font-size:13px}.switch button{padding:6px 8px}h2{font-size:19px}.barrow{grid-template-columns:98px minmax(0,1fr) 60px;font-size:13px}.figpair{gap:8px}.figpair figcaption{font-size:12px}}
+</style>
+</head>
+<body>
+<header class="mast"><div class="wrap"><div class="sign">
+<svg viewBox="0 0 42 27" fill="none" aria-hidden="true"><g stroke="#96deca" stroke-width="1.65" stroke-linecap="round"><path d="M2 10 Q12 0 20 6 T40 5M2 16 Q12 6 20 12 T40 11M2 22 Q12 12 20 18 T40 17"/></g><circle cx="20" cy="12" r="3.5" fill="#ffd39e"/></svg>
+曲面研究 <span class="id">M4 × M6 &nbsp; / &nbsp; 114</span></div><div class="quiet">只读复核　·　离线原图　·　无网格修改</div></div></header>
+<main>
+<div class="title"><h1>这片皮肤，能按什么参照修复？</h1>
+<p class="lead">实测当前起伏，核对同源旧稿，再计算整片影响。所有方案都停在数学试算，未执行笔触。</p></div>
+<nav id="pages" aria-label="研究视图">
+<button data-key="footprint"><b>01</b>范围与力度</button>
+<button data-key="identity"><b>02</b>两种参照</button>
+<button data-key="sample"><b>03</b>新样本</button>
+<button data-key="budget"><b>04</b>平滑与用量</button></nav>
+<section id="footprint">
+<div class="split">
+<div class="card view">
+<div class="row"><div class="switch" id="sources" aria-label="登记照片"><button data-key="0">当前稿</button><button data-key="1">指定旧稿</button></div>
+<div class="switch" id="crop" aria-label="取景"><button data-key="close">局部</button><button data-key="all">整脸</button></div>
+<button id="overlay" class="minor">隐藏标注</button></div>
+<svg id="scope" xmlns="http://www.w3.org/2000/svg" role="group" aria-label="原登记图，圈选框与整面投影，五个复量点可点选"></svg>
+<div class="legend"><span><i class="key c"></i>选点框</span><span><i class="key a"></i>框内影响</span><span><i class="key b"></i>框外影响</span><span><i class="key d"></i>拟动顶点</span></div>
+<p class="fine foot" id="origin"></p>
+</div>
+<div class="stack">
+<div class="card">
+<div class="kicker">LEE / 01</div>
+<h2>主点差得很少，邻点提供了依据</h2>
+<p class="fine foot">正数表示当前表面更深。数值单位为场景毫米。角数为三角面中属于许可范围的顶点数。</p>
+<div class="station head"><span>测点</span><span>原面</span><span>深度差</span><span>角数</span><span>判定</span></div>
+<div id="stations"></div>
+<div class="desc" id="station_note" aria-live="polite"></div>
+</div>
+<div class="card">
+<div class="kicker">LEE / 02</div><h2>整片投影有 35.46% 落在框外</h2>
+<div class="stats"><div><strong>12</strong><small>拟动顶点</small></div><div><strong>40</strong><small>受影响三角面</small></div><div><strong>18</strong><small>固定围边顶点</small></div></div>
+<p class="minor">只允许框内变化时，规划停止。另有明确的材料范围许可时才做试算。28 个面有部分或全部投影越界，其中 4 个面完全在框外。</p>
+<div class="callout">单点最多 0.600 毫米。若要全部进入 0.105 毫米容差，至少需要 0.645 毫米。当前最多只能部分接近。</div>
+</div>
+</div>
+</div>
+<div class="card below"><div class="row"><h2>40 面内的条件试算</h2><span class="pill">按已登记的材料范围</span></div>
+<div class="stats"><div><strong>51 / 64</strong><small>采用原轴向差的比例</small></div><div><strong>0.0573</strong><small>试算后均方根误差，原为 0.2813 毫米</small></div><div><strong>14.26</strong><small>仍超差的面积，原为 64.81 平方毫米</small></div></div>
+<p class="muted">围边对旧稿的最大差为 0.01048 毫米。试算总位移 3.059 毫米，最大新增折角 7.045°。没有验证表情、动态接触或最终审美。</p>
+</div>
+</section>
+<section id="identity" hidden>
+<div class="card">
+<div class="row"><div><div class="kicker">M4 V2 / M6 R2</div><h2>相同的当前曲面，可以对应两个相反方向</h2></div>
+<div class="switch" id="references" aria-label="选择假设参照"><button data-key="none">无参照</button><button data-key="toward">向外的参照</button><button data-key="away">向内的参照</button></div></div>
+<p class="lead">这是人为构造的开发对照。三次独立打开相同的当前文件，用水平中心线测量相同五点。参照由操作者另外指定。</p>
+<div class="figpair">
+<figure><svg id="carrier" aria-label="当前曲面五站" viewBox="0 0 640 640"></svg><figcaption>固定的当前曲面 · 五站</figcaption></figure>
+<figure><svg id="target" aria-label="同位置的假设参照" viewBox="0 0 640 640"></svg><figcaption id="target_name"></figcaption></figure>
+</div>
+<aside id="conclusion" aria-live="polite"></aside>
+<div id="signpanel" hidden>
+<p class="centered minor foot">当前稿与假设参照的轴向差 · 实测五点，单位为毫米</p>
+<svg id="signed" viewBox="0 0 500 156" aria-label="参照方向五站读数柱状图"></svg>
+</div>
+<div class="overflow"><table><thead><tr><th>毫米</th><th>左二</th><th>左一</th><th>主点</th><th>右一</th><th>右二</th></tr></thead><tbody id="ref_row"></tbody></table></div>
+<p class="fine">合成样本只验证参照对结论的影响。两种参照均由实验构造，不代表原作者意图。两次条件试算都覆盖 132 个拟动点、310 个面，固定围边 48 点。单点和总量均不足以完全恢复。</p>
+</div>
+</section>
+<section id="sample" hidden>
+<div class="stack">
+<div class="card">
+<div class="kicker">8 个来源 &nbsp; / &nbsp; 2 种网格密度 &nbsp; / &nbsp; 3 组独立观测</div>
+<h2>在真实扫描上，五站能覆盖多少处受控变化？</h2>
+<p class="lead">每组计划 64 份变化稿与 16 份原样对照。先锁定当前稿判读，再揭示隐藏位移。下面统计的是所测位置命中变化的次数。</p>
+<div class="row hr"><div class="switch" id="hit" aria-label="命中条件"><button data-key="primary">只看主点</button><button data-key="any">五站任一</button><button data-key="adjacent">相邻两站</button><button data-key="distinct">相邻且跨面</button></div>
+<div class="switch" id="density" aria-label="密度"><button data-key="one">逐份计</button><button data-key="both">两种密度均中</button></div></div>
+<div id="bars" aria-live="polite"></div>
+<aside id="interpret"></aside>
+<p class="fine foot">命中要求原三角同重心的真实变化方向正确，幅度至少达到本件实际峰值的一半，且大于 0.008 毫米。两种密度都命中时每对只计一次。每个来源的多个版本相互关联。</p>
+</div>
+<div class="card">
+<div class="kicker">揭晓后复算　/　按改动中心到框中线的距离分组</div>
+<h2>水平中心线的 24 次覆盖都在靠近中线的样本中</h2>
+<p class="fine foot">本表固定使用五站任一命中，逐份统计。8 毫米仅供事后解释，未用于选点和判定。外侧 40 份中 32 份通过登记。</p>
+<div class="overflow"><table><thead><tr><th>五站任一命中</th><th>距离 &lt; 8 毫米</th><th>距离 ≥ 8 毫米</th></tr></thead><tbody id="strata"></tbody></table></div>
+<p class="minor">当变化位于框的边缘时，只取中心线可能漏掉整片变化。这里没有增采，也没有按结果改选测线。</p></div>
+<div class="grid">
+<div class="card"><h3>变化覆盖和目标判断分开计</h3><p class="body foot">159 条完整测线共 795 个位置。513 个位置取得全部周边样点并完成拟合，没有一处达到预设的稳定起伏提示标准。当前曲面不能单独给出恢复方向。未改件同样没有提示。</p></div>
+<div class="card"><h3>固定中心线适合有意指定的区域</h3><p class="body foot">默认选点在 56 份完成复量的变化稿中，有 53 份与同源未改稿取到了完全相同的五个屏幕位置。固定中心线可供明确指定区域后复量，仍会错过偏离中心的变化。</p></div>
+</div>
+<div class="card"><h3>全部计划均保留在分母</h3>
+<div class="overflow"><table><thead><tr><th>方案</th><th>计划窗口</th><th>登记拒绝</th><th>无主点</th><th>复量中止</th><th>完整五站</th><th>M4 / M6 调用</th></tr></thead><tbody id="matrix"></tbody></table></div>
+<p class="fine">每组有同样的 10 份登记在取图前因重复面被拒绝，含 8 份变化稿和 2 份原样。局部起伏候选只用于本次对照。覆盖率和自动修复成功率应分别评价。</p></div>
+</div></section>
+<section id="budget" hidden>
+<div class="card">
+<div class="kicker">LEE / 独立固定 67 面</div>
+<h2>把总位移和峰值限制在前次实稿的水平</h2>
+<p class="lead">原始误差和剩余量都在同一批 67 个面上计算，单位为场景毫米。超差面积按 0.105 毫米容差计，单位为平方毫米。</p>
+<div class="overflow"><table><thead><tr><th>版本</th><th>总位移</th><th>峰值</th><th>均方根误差</th><th>超差面积</th><th>新增折角峰值</th></tr></thead><tbody id="dose"></tbody></table></div>
+<div class="callout">允许更大总位移时，试算误差下降明显。控制到与 112 实稿相同的总量和峰值后，面积与梯度共同分配只比实稿低约 0.0042 毫米，低于 0.021 毫米复量界。</div>
+<p>同一分配方法在另外两份构造对照上产生了超过 28° 的新增折角，高于 8° 限制。保留统一比例试算。只使用先前已保存的 112 实稿作对照，本轮没有生成修改后文件。</p>
+<div class="hr"><h2>围边是否接得顺？</h2>
+<p class="lead">沿同一个方向比较相邻两面的夹角和指定旧稿的夹角。数值越低，过渡越接近参照。围边和内部分开按原边长加权，统计的是 40 面影响区。</p>
+<div class="switch foot" id="edgeType" aria-label="边的类型"><button data-key="ring">围边 18 条</button><button data-key="inside">内部 51 条</button></div>
+<div id="edgeBars" aria-live="polite"></div>
+<p class="minor" id="edgeNote"></p>
+<div class="callout">固定围边只能保证位置接上。另做的 12 份规则网格对照中，有 4 份能在同总量下改善所有边，另外 8 份的逐边改善要求互相冲突。该检查针对网格几何，无法证明渲染或表情自然。</div>
+</div><div class="hr fine">67 面评价区与第一页的本轮 40 面影响区不同，二者的均方根误差不可直接相减。数字按各自历史三角面片面积加权。</div>
+</div>
+</section>
+<footer>Human Eye　/　M6 参照曲面研究　·　第 114 轮　·　隔离只读验证　·　照片取自本机登记原件</footer>
+</main>
+<script type="application/json" id="data">@@VERIFIED_DATA@@</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id), info=JSON.parse(el('data').textContent);
+const L=info.seen, C=info.cases, X=info.paired;
+const fixed=(x,d=3)=>Number(x).toFixed(d);
+const signed=x=>(x>0?'+':x<0?'−':'')+fixed(Math.abs(x),4);
+const state={edgeType:'ring',pages:'footprint',sources:'0',crop:'close',selected:2,overlay:true,references:'none',density:'one',hit:'any'};
+function group(id,draw){
+ const buttons=el(id).querySelectorAll('button');
+ function select(k){state[id]=k;buttons.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.key===k)));draw()}
+ buttons.forEach(b=>b.onclick=()=>select(b.dataset.key));select(state[id])
+}
+const points=list=>list.map(x=>x.join(',')).join(' ');
+function svg(name,attrs,parent){
+ const o=document.createElementNS('http://www.w3.org/2000/svg',name);
+ for(const [k,v] of Object.entries(attrs))o.setAttribute(k,v);parent.appendChild(o);return o
+}
+function photo(panel,img,size){
+ let image=panel.querySelector('image');
+ if(!image)image=svg('image',{x:0,y:0,width:size,height:size},panel);
+ if(image.dataset.sha!==img.sha){image.setAttribute('href',img.data);image.dataset.sha=img.sha}
+ panel.querySelectorAll(':scope > g').forEach(g=>g.remove());
+ return svg('g',{},panel)
+}
+function view(){
+ const isFull=state.crop==='all', area=el('scope'), b=L.box, image=L.images[+state.sources];
+ area.setAttribute('viewBox',isFull?'0 0 1440 1440':'876 484 248 248');
+ const plot=photo(area,image,L.size), j=state.selected;
+ el('origin').textContent='Lee　·　1440 × 1440　·　登记 PNG　·　SHA-256 '+image.sha.slice(0,12)+'…';
+ el('overlay').textContent=state.overlay?'隐藏标注':'显示标注';
+ el('overlay').setAttribute('aria-pressed',String(state.overlay));
+ if(!state.overlay)return;
+ const rect={x:b[0],y:b[1],width:b[2]-b[0],height:b[3]-b[1]};
+ const clip=svg('clipPath',{id:'square'},plot);svg('rect',rect,clip);
+ const path=L.faces.map(t=>'M '+points(t)+' Z').join(' ');
+ svg('path',{d:path,fill:'#f9ab44','fill-opacity':'.44',stroke:'#ffd094','stroke-width':isFull?1.5:.35},plot);
+ svg('path',{d:path,fill:'#189e88','fill-opacity':'.78',stroke:'#a8f3e5','stroke-width':isFull?1.5:.4,'clip-path':'url(#square)'},plot);
+ svg('polygon',{points:points(L.boundary),stroke:'#072c2c','stroke-width':isFull?2.8:.95,fill:'none'},plot);
+ for(const p of L.vertices)svg('circle',{cx:p[0],cy:p[1],r:isFull?3.5:1.5,fill:'#062b2c',stroke:'#fff7e8','stroke-width':.32},plot);
+ for(const [stroke,w] of [['#263637',isFull?5:1.55],['#ffffff',isFull?3:.93]])svg('rect',{...rect,stroke,'stroke-width':w,fill:'none','stroke-dasharray':isFull?'14 9':'4.5 3.2'},plot);
+ if(!isFull){
+  const map=svg('g',{class:'overview',role:'button','aria-label':'切换到整脸',tabindex:'0'},plot);
+  svg('rect',{x:881,y:489,width:55,height:55,rx:1.2,fill:'#fff'},map);
+  const overview=svg('svg',{x:882,y:490,width:53,height:53,viewBox:'0 0 1440 1440'},map);
+  area.querySelector('image').setAttribute('id','portrait');
+  svg('use',{href:'#portrait','pointer-events':'none'},overview);
+  svg('rect',{...rect,stroke:'#ffe69e','stroke-width':26,fill:'#ffdda044'},overview);
+  map.onclick=()=>el('crop').querySelector('[data-key="all"]').click();
+  map.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();map.onclick()}};
+ }
+ const line=L.stations.map(s=>s.xy);
+ svg('polyline',{points:points(line),stroke:'#fff','stroke-width':isFull?2.8:.9,fill:'none'},plot);
+ L.stations.forEach((s,i)=>{
+  const [x,y]=s.xy;const g=svg('g',{class:'dot',role:'button','aria-label':'查看测点 '+(i+1),'aria-pressed':String(j===i),tabindex:'0'},plot);
+  const c=j===i?'#ffd072':i===2?'#ffffff':'#d0fff8';
+  svg('circle',{cx:x,cy:y,r:isFull?(j===i?7:3.7):(j===i?3.8:2.35),fill:c,stroke:'#14282a','stroke-width':isFull?1.5:.9},g);
+  if(j===i&&!isFull){
+   svg('path',{d:'M'+x+' '+(y+4)+' V '+(y+15),stroke:'#fff','stroke-width':.8},g);
+   svg('rect',{x:x-22,y:y+15,width:44,height:12,rx:2,fill:'#0c3334'},g);
+   svg('text',{x,y:y+23,fill:'#fff','font-size':6.2,'font-family':'Consolas,monospace','text-anchor':'middle'},g).textContent='#'+s.triangle
+  }
+  const choose=()=>{selectPoint(i);el('stations').querySelectorAll('button')[i].focus({preventScroll:true})};
+  g.onclick=choose;g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();choose()}}
+ })
+}
+const reason={supported_anchor:'可作锚点',within_reference_tolerance:'容差内',outside_licensed_triangle:'角数不足'};
+L.stations.forEach((s,i)=>{
+ const b=document.createElement('button');
+ b.className='station';b.innerHTML='<span>'+['左二','左一','主点','右一','右二'][i]+'</span><span class="num">'+s.triangle+'</span><span class="num">'+fixed(s.current_minus_old_mm)+'</span><span class="num">'+s.matched_corners+'/3</span><span class="'+(s.matched_corners===3?'good':'')+'">'+reason[s.reason]+'</span>';
+ b.onclick=()=>selectPoint(i);el('stations').appendChild(b)
+});
+function selectPoint(i){
+ state.selected=i;
+ el('stations').querySelectorAll('button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+ const s=L.stations[i];
+ const a=i<2?'左侧两点都在 6862 面上，只提供一个原面的证据。':i===2?'低于 0.105 毫米容差，主点单独不足以启动规划。':'局部差超出容差，但仅两个角点在许可范围内，不能作为起点。';
+ el('station_note').textContent=a+'　图上位置 ('+s.xy.map(n=>fixed(n,2)).join(', ')+')。';
+ view()
+}
+
+function reference(){
+ const k=state.references, t=X[k];
+ for(const [id,d] of [['carrier',X.none],['target',t]]){
+  const plot=photo(el(id),d.image,640);
+  svg('rect',{x:144,y:144,width:352,height:352,stroke:'#f3f5ea','stroke-dasharray':'8 8','stroke-width':2,fill:'none'},plot);
+  svg('polyline',{points:points(d.actual),stroke:'#d2fff3','stroke-width':2,fill:'none'},plot);
+  d.actual.forEach(([x,y],i)=>svg('circle',{cx:x,cy:y,r:i===2?9:5,stroke:'#042d2d','stroke-width':2,fill:i===2?'#ffbf70':'#d2fff3'},plot));
+ }
+ el('target_name').textContent=k==='none'?'未提供参照，重复显示当前稿':k==='toward'?'假设参照一 · 局部向外':'假设参照二 · 局部向内';
+ el('conclusion').innerHTML=t.values?'<strong>主点相对参照 '+signed(t.values[2])+' 毫米</strong>　若目标成立，方向为'+(k==='toward'?'朝向相机':'远离相机')+'。在相同限制下只可取原差的 12/64，剩余最大差约 1.594 毫米。':'<strong>没有参照时，恢复方向未知。</strong>　三次测量看到的当前五站完全相同。由当前五站无法识别操作者希望恢复的目标。';
+ const chart=el('signed');chart.replaceChildren();el('signpanel').hidden=!t.values;
+ if(t.values){
+  svg('line',{x1:18,x2:482,y1:70,y2:70,stroke:'#587570','stroke-width':1},chart);
+  const c=k==='toward'?'#097469':'#aa500d';
+  t.values.forEach((val,i)=>{
+    const x=51+i*99.5,y=70-val*40;
+    const attr={x,'text-anchor':'middle','font-size':12,fill:c,'font-family':'Consolas,monospace'};
+    svg('rect',{x:x-12,width:24,height:Math.max(.8,Math.abs(y-70)),y:Math.min(70,y),rx:1.5,fill:c},chart);
+    svg('text',{...attr,y:y+(val>=0?-6:14)},chart).textContent=signed(val);
+    svg('text',{x,y:147,'text-anchor':'middle','font-size':12,fill:'#224b45'},chart).textContent=['左二','左一','主点','右一','右二'][i]
+  })
+ }
+ el('ref_row').innerHTML='<tr><td>当前深度减参照深度</td>'+t.actual.map((p,i)=>'<td>'+(t.values?signed(t.values[i]):'未知')+'</td>').join('')+'</tr>'
+}
+const groups=['默认选点','局部起伏候选','水平中心线'];
+function coverage(){
+ const k=state.hit,m=state.density,n=m==='one'?64:32;
+ const a=C.overlap[k];el('bars').innerHTML=Object.values(C.groups).map((g,i)=>{
+ const v=g[m][k];return '<div class="barrow"><span>'+groups[i]+'</span><div class="track"><div class="fill" style="width:'+fixed(100*v/n,3)+'%"></div></div><b>'+v+' / '+n+'</b></div>'
+ }).join('');
+ el('interpret').textContent=m==='one'?'按所选条件，默认选点与水平中心线共同命中 '+a.both+' 份。只有默认选点命中 '+a.a_only+' 份，只有中心线命中 '+a.c_only+' 份。两组各自使用完整观测，合并数字需要两次预算。':'32 对变化稿中，有 28 对在两种密度下都通过登记。全部 32 对均计入分母。两种密度来自同一份雕塑扫描。'
+}
+el('strata').innerHTML=Object.values(C.bands).map((g,i)=>'<tr><td>'+groups[i]+'</td><td>'+g.lt8.any+' / '+g.lt8.total+'</td><td>'+g.ge8.any+' / '+g.ge8.total+'</td></tr>').join('');
+el('matrix').innerHTML=Object.values(C.groups).map((g,i)=>'<tr><td>'+groups[i]+'</td><td>80</td><td>10</td><td>'+(i===1?46:0)+'</td><td>'+(i===1?5:0)+'</td><td>'+(i===1?19:70)+'</td><td>'+g.budgets.join(' / ')+'</td></tr>').join('');
+const levels=['当前稿','112 真实留稿','114 统一比例 · 较大总量','同量 · 统一比例','同量 · 面积','同量 · 面积与梯度'];
+el('dose').innerHTML=L.levels.map((r,i)=>'<tr><td>'+levels[i]+'</td><td>'+fixed(r.total)+'</td><td>'+fixed(r.peak)+'</td><td>'+fixed(r.fixed.rms_mm,6)+'</td><td>'+fixed(r.fixed.beyond_105um_mm2,3)+'</td><td>'+fixed(r.bend,3)+'°</td></tr>').join('');
+group('pages',()=>document.querySelectorAll('main > section').forEach(s=>s.hidden=s.id!==state.pages));
+el('overlay').onclick=()=>{state.overlay=!state.overlay;view()};
+group('edgeType',()=>{
+ const key=state.edgeType,edgeLabels=['当前稿','112 留稿','114 较大总量','同量统一比例','同量面积','同量面积梯度'];
+ const maximum=key==='ring'?4:10;
+ el('edgeBars').innerHTML=L.levels.map((r,i)=>'<div class="barrow"><span>'+edgeLabels[i]+'</span><div class="track"><div class="fill" style="width:'+fixed(100*r[key]/maximum,3)+'%;background:'+(i===2?'#08776b':i===1?'#9d6531':'#608185')+'"></div></div><b>'+fixed(r[key],3)+'°</b></div>').join('');
+ el('edgeNote').textContent=key==='ring'?'与 112 同总量时，统一比例的围边误差较低，面积与梯度方案较高。较大总量方案的 18 条围边都更接近指定旧稿。':'同总量时，面积与梯度方案的内部平均误差较低，但有 1 条内边比当前稿偏离更多。较大总量方案的 51 条内边都更接近指定旧稿。';
+});
+group('sources',view);group('crop',view);group('references',reference);
+group('hit',coverage);group('density',coverage);selectPoint(2)
+</script>
+</body></html>
