@@ -1,17 +1,13 @@
 """Commission a current-only private launcher from pins held by the registrar."""
 import argparse
-from copy import deepcopy
 import json
 from pathlib import Path
-import shutil
 import sys
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from reader import check, need, pin, put
-
-FIELDS = ("object_name", "source", "native", "frame", "units_m", "geometry_sha256",
-          "appearance_sha256", "rendered_meshes", "skin_material_slots")
+from commission_current import FIELDS, commission
 
 
 def current_from_registration(pair):
@@ -19,29 +15,6 @@ def current_from_registration(pair):
     # The reader is independent of the original pair and any historical file.
     raw = json.loads(check(pair))["cases"]["registered"]["sources"]["current"]
     return dict({k: raw[k] for k in FIELDS}, views={k: raw["views"][k] for k in ("front", "oblique")})
-
-
-def commission(directory, source, *, capture, closed, installation):
-    check(installation)
-    cap = json.loads(check(capture))
-    end = json.loads(check(closed))
-    need(cap["pid"] == end["pid"] and end["returncode"] == 0 and
-         b"Blender quit" in check(end["log"]), "capture_not_closed")
-    need(set(source) == set(FIELDS) | {"views"} and set(source["views"]) == {"front", "oblique"},
-         "unexpected_source")
-    for key in ("source", "native"):
-        need(check(source[key]) == check(cap[key]), "source_changed")
-    files = dict(source=cap["source"], native=cap["native"],
-                 views={k: v["file"] for k, v in source["views"].items()})
-    for view in files["views"].values():
-        check(view)
-    directory.mkdir(exist_ok=False)
-    entry = directory/"reader.py"
-    shutil.copyfile(HERE/"reader.py", entry)
-    manifest = put(directory/"CURRENT.json", dict(schema="m4.current_registration.v1",
-                   current=deepcopy(source), files=files, capture=capture, closed=closed))
-    return put(directory/"BINDING.json", dict(schema="m4.current_focus_owner.v1", reader=pin(entry),
-               installation=installation, registration=manifest, source_sha256=source["source"]["sha256"]))
 
 
 def run(plan, out):
