@@ -14,7 +14,8 @@ FIELDS = ("object_name", "source", "native", "frame", "units_m", "geometry_sha25
           "appearance_sha256", "rendered_meshes", "skin_material_slots")
 
 
-def commission(directory, source, *, capture, closed, installation):
+def commission(directory, source, *, capture, closed, installation, focus_policy=None):
+    need(focus_policy in (None, "compact_relief", "horizontal_center"), "invalid_owner_policy")
     check(installation)
     cap = json.loads(check(capture))
     end = json.loads(check(closed))
@@ -31,7 +32,10 @@ def commission(directory, source, *, capture, closed, installation):
     directory.mkdir(exist_ok=False)
     entry = directory/"reader.py"
     shutil.copyfile(HERE/"reader.py", entry)
-    manifest = put(directory/"CURRENT.json", dict(schema="m4.current_registration.v1",
-                   current=deepcopy(source), files=files, capture=capture, closed=closed))
+    reg = dict(schema="m4.current_registration.v1", current=deepcopy(source),
+               files=files, capture=capture, closed=closed)
+    if focus_policy is not None:
+        reg.update(schema="m4.current_registration.v2", focus_policy=focus_policy)
+    manifest = put(directory/"CURRENT.json", reg)
     return put(directory/"BINDING.json", dict(schema="m4.current_focus_owner.v1", reader=pin(entry),
                installation=installation, registration=manifest, source_sha256=source["source"]["sha256"]))
