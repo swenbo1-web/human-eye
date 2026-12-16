@@ -98,7 +98,7 @@ def exchange(folder, arm, index, locked):
                 elapsed = time.perf_counter_ns()-start
                 need(not answer.is_symlink() and answer.resolve()==answer and
                      0<answer.stat().st_size<=256, "answer_shape")
-                choice = joint._decode(answer.read_bytes())
+                choice = joint._decode(answer.read_bytes()) if structured else json.loads(answer.read_bytes())
             else:
                 put(prompt, page)
                 elapsed = 0

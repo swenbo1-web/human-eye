@@ -55,8 +55,49 @@ def freeze(root):
                draw_commitment=generation["draw"]["sha256"], order=sorted(rows)))
 
 
+def amendment(root):
+    study = root/"study"
+    old = pin(study/"FROZEN.json")
+    state = read(old)
+    plan = read(state["protocol"])
+    original = {}
+    for i, item in enumerate(plan["method"]):
+        f = Path(item["path"])
+        if f.parent==HERE and f.name in ("inspect_one.py","batch.py"):
+            saved = study/("original-"+f.name)
+            need(pin(saved)["sha256"]==item["sha256"],"missing_original")
+            original[f.name] = pin(saved)
+            plan["method"][i] = pin(f)
+        else:
+            check(item)
+    before_raw = check(original["inspect_one.py"])
+    one = b"choice = joint._decode(answer.read_bytes())"
+    need(before_raw.count(one)==1 and before_raw.replace(one,one+
+         b" if structured else json.loads(answer.read_bytes())") == (HERE/"inspect_one.py").read_bytes(),
+         "changed_selector")
+    prior = study/"agent"
+    need(not (prior/"P03.log").exists() and read(pin(prior/"P01.done"))["code"]==0 and
+         read(pin(prior/"P02.done"))["code"]==1, "changed_prefix")
+    early = prior/"P02"
+    w = early/"cold"
+    need(read(pin(w/"AFTER.json"))==dict(read(pin(w/"BEFORE.json")),requests=2)
+         and read(pin(w/"BLENDER_CLOSED.json"))["exit_code"]==0 and
+         not (w/"workspace"/"m4_actual"/"RPC_02.json").exists() and
+         b"not_an_object" in (prior/"P02.log").read_bytes(), "unconfirmed_first_exit")
+    answer = pin(early/"interaction"/"ANSWER.json")
+    need(type(read(answer)) is str and read(pin(early/"interaction"/"OFFER.json"))["schema"] is None,
+         "expected_plain_response")
+    # Preserve the applied denominator. Only its pre-existing intent goes to the other arm.
+    derived = put(study/"PLAIN_INTENT.json", dict(choice=read(answer)))
+    plan.update(original=original, previous=old, retained_failure="P02", original_answer=answer,
+                control_only=derived, changed="experiment channel parses its JSON string envelope")
+    state["protocol"]=put(root/"PROTOCOL_REVISION.json",plan)
+    return put(study/"FROZEN_REVISION.json",state)
+
+
 def verify(root, expected):
-    h = pin(root/"study"/"FROZEN.json")
+    h = pin(root/"study"/("FROZEN_REVISION.json" if (root/"study"/"FROZEN_REVISION.json").exists()
+                        else "FROZEN.json"))
     need(h["sha256"]==expected, "method_changed")
     state = read(h)
     for file in read(state["protocol"])["method"]:
@@ -99,9 +140,11 @@ def seal(root, expected, arm):
         out = home/arm/name
         terminal = json.loads(out.with_suffix(".done").read_bytes())
         check(terminal["log"])
-        need(terminal["code"]==0, "original_refusal")
+        protocol = read(plan["protocol"])
+        failure = arm=="agent" and name==protocol.get("retained_failure")
+        need(terminal["code"]==int(failure), "original_refusal")
         row = {p.relative_to(out).as_posix():pin(p) for p in out.rglob("*") if p.is_file()}
-        answers[name] = row["interaction/HOST.json"]
+        answers[name] = protocol["control_only"] if failure else row["interaction/HOST.json"]
         records[name] = row
     raw = put(home/(arm.upper()+"_RAW.json"), records)
     return put(home/(arm.upper()+"_LOCK.json"), dict(frozen=expected, answers=answers, records=raw))
@@ -115,6 +158,8 @@ if __name__=="__main__":
         print(json.dumps(before(root)))
     elif mode == "freeze":
         print(json.dumps(freeze(root)))
+    elif mode == "amend":
+        print(json.dumps(amendment(root)))
     elif mode == "issue":
         issue(root, sys.argv[3], sys.argv[4], int(sys.argv[5]), int(sys.argv[6]),
               None if len(sys.argv)==7 else sys.argv[7])
