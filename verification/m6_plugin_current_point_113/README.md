@@ -1,5 +1,7 @@
 # M6 当前稿单点复查
 
+[本轮实测和限制](REPORT.md) · [已验证的同包调用示例](https://github.com/swenbo1-web/human-eye/blob/156fefd333141c0f79e88dffb4d61fd36233d1ee/verification/m4_m6_current_point_113/JOINT.md)
+
 M4 从登记正脸上的指定区域给出零个或一个可复查主点。M6 在自己打开的同一 Blender 文档上，以正面和斜侧独立核实这个位置。输出只能证明当前表面。缺少历史对应、审美目标或编辑许可时，不能据此判断修复方向。
 
 ## 只读入口
@@ -41,7 +43,7 @@ result = recheck_current_point(
 
 ## 可移植回归
 
-从仓库根执行下列命令。需要 Python 与 NumPy，使用临时合成数据。测试无需图形宿主、授权资产或在线服务。
+从仓库根执行下列命令。使用 Python 3.11 以上版本、NumPy 和 Pillow。测试以临时合成数据运行，无需图形宿主、授权资产或在线服务。
 
 ```sh
 python -IB -m unittest discover -s verification/m6_plugin_current_point_113 -v
