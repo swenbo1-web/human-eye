@@ -30,11 +30,15 @@ def lock(root):
                                  "kit/KIT.json","HumanEye-116-prepared.zip"))
     pkg = opened(pin(kit/"PACKAGE.json"))
     info = opened(opened(pin(kit/"INSTALL_PIN.json")))
+    build = pin(kit/"build/INSTALL.json")
+    source = opened(build)
+    need(source["source_sha256"] == info["source_sha256"] and
+         source["wheel"]["sha256"] == info["wheel"]["sha256"], "different_build")
     need(info["kit_sha256"] == pkg["kit_sha256"] == pin(kit/"kit/KIT.json")["sha256"]
          and pkg["sha256"] == pin(files[-1])["sha256"] and info["installed"]==272, "wrong_install")
     need(not (root/"study").exists(), "already_created")
-    return put(root/"PROTOCOL.json",dict(arms=ARMS, runtime=info["commit"],
-                 methods=[pin(p) for p in files], order_size=40, group_size=4, utc=time.time()))
+    return put(root/"PROTOCOL.json",dict(arms=ARMS, runtime=source["commit"],
+                 methods=[pin(p) for p in files]+[build], order_size=40, group_size=4, utc=time.time()))
 
 
 def groups(mapping):
