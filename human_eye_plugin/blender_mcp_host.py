@@ -208,7 +208,8 @@ class BlenderMCPHost:
                             bilateral_change=False, eye_surface=False, eye_transition=False, eye_shading=False,
                             coarse_eye=False, visible_seam=False, eye_corner_localize=False, expression_repair=False,
                             surface_target=False, same_side=False, same_side_review=False, guided_reference=False,
-                            skin_appearance=False, posed_garment_contact=False, posed_garment_repair=False):
+                            skin_appearance=False, posed_garment_contact=False, posed_garment_repair=False,
+                            current_reference=False):
         sources, chunks = [], []
         hashes = []
         names = ('_surface_geometry_032', 'local_refine_contact', 'local_refine_impact', 'local_refine_visual',
@@ -230,6 +231,8 @@ class BlenderMCPHost:
         if eye_transition:
             names += ('local_refine_eye_guide',)
         tail = ('local_refine_native',)
+        if current_reference:
+            tail += ('local_refine_current_point_native',)
         if eye_shading:
             tail += ('local_refine_shading_config', 'local_refine_shading_native', 'local_refine_shading')
         if coarse_eye:
@@ -760,6 +763,7 @@ class BlenderMCPHost:
                 '    _module = ".local_refine_coarse_eye_native" if "coarse_eye" in _request["params"]["spec"] else ".local_refine_native"',
                 '    if "skin_appearance" in _request["params"]["spec"]: _module = ".local_refine_appearance"',
                 '    if "posed_garment_contact" in _request["params"]["spec"]: _module = ".posed_garment_contact_native"',
+                '    if "current_reference" in _request["params"]["spec"]: _module = ".local_refine_current_point_native"',
                 '    if "surface_target" in _request["params"]["spec"]: _module = ".local_refine_surface_target_native"',
                 '    _same_side = _request["params"]["spec"].get("same_side_review")',
                 '    if _same_side is not None:',

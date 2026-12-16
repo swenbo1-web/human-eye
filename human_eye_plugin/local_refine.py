@@ -168,7 +168,8 @@ class LocalRefinement:
                                                                 "review_originals_root", "eye_surface", "eye_surface_visible_only",
                                                                 "eye_damage_discrimination", "eye_transition_guide", "eye_shading", "coarse_eye", "expression_repair",
                                                                 "surface_target", "same_side_review", "guided_reference",
-                                                                "point_reinspection", "skin_appearance", "posed_garment_contact"}):
+                                                                "point_reinspection", "skin_appearance", "posed_garment_contact",
+                                                                "current_reference"}):
             raise ValueError("local_refine_requires_trusted_owned_live_configuration")
         self.service = service
         self.session_id = settings["session_id"]
@@ -193,6 +194,14 @@ class LocalRefinement:
         self.guided_reference_catalogue = None
         self.point_reinspection = None
         self._reference_continuations = False
+        if "current_reference" in settings:
+            from .local_refine_current_point import CurrentPoint
+
+            if settings.keys() != expected | {"current_reference"} or registration:
+                raise ValueError("current_point_requires_dedicated_read_only_session")
+            self.current_point = CurrentPoint(settings["current_reference"], workspace, output)
+            service.host.enable_local_refine(current_reference=True)
+            return
         if "posed_garment_contact" in settings:
             from .posed_garment_contact_config import config
 
@@ -608,6 +617,8 @@ class LocalRefinement:
 
     def _tool_schema(self):
         tool = deepcopy(TOOL_SCHEMA)
+        if hasattr(self, "current_point"):
+            return self.current_point.schema(tool["name"], self.session_id)
         if getattr(self, "same_side_review", False):
             from .local_refine_same_side_config import tool_schema
 
@@ -1583,6 +1594,8 @@ class LocalRefinement:
                 "next_actions": actions}
 
     def image_content(self, value, args):
+        if hasattr(self, "current_point"):
+            return value, self.current_point.images(value)
         if getattr(self, "posed_garment_contact", False):
             from .posed_garment_contact_service import image_content
 
@@ -1986,6 +1999,8 @@ class LocalRefinement:
             return service.host.local_refine({**args, **self.spec, "deadline_ns": self._deadline()})
 
     def execute(self, args, default_session):
+        if hasattr(self, "current_point"):
+            return self.current_point.execute(self, args)
         if getattr(self, "posed_garment_contact", False):
             from .posed_garment_contact_service import execute
 
