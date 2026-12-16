@@ -96,8 +96,15 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
 
     def _load(self, verify_files):
         reg = json.loads(_read(self._registration))
-        require(set(reg) == {"schema", "current", "files", "capture", "closed"} and
-                reg["schema"] == "m4.current_registration.v1", _SOURCE)
+        require(type(reg) is dict, _SOURCE)
+        fields = {"schema", "current", "files", "capture", "closed"}
+        # The owner pins this policy as part of the registration. It is
+        # never accepted via a tools/call argument or an unbound image.
+        if reg.get("schema") == "m4.current_registration.v2":
+            require(set(reg) == fields | {"focus_policy"} and
+                    reg["focus_policy"] in ("compact_relief", "horizontal_center"), _SOURCE)
+        else:
+            require(set(reg) == fields and reg["schema"] == "m4.current_registration.v1", _SOURCE)
         src, files = reg["current"], reg["files"]
         cap = json.loads(_read(reg["capture"]))
         require(set(src) == KEYS and set(src["views"]) == {"front", "oblique"} and
@@ -112,7 +119,7 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
             closed = json.loads(_read(reg["closed"]))
             require(closed["returncode"] == 0 and b"Blender quit" in _read(closed["log"], 4194304), _SOURCE)
             data = _load_side(src, files, cap, closed)
-        return cap, src, files, data
+        return cap, src, files, data, reg.get("focus_policy", "chord")
 
     def _bound(self, *, verify_files=False):
         return self._load(verify_files)[:3]
@@ -127,8 +134,8 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
 
     def _select(self, region, photo, service):
         deadline = service._native_appearance_deadline("before_current_focus_measurement")
-        _, src, _, (mesh, cameras) = self._load(True)
-        data = focus_in_region(mesh, src, cameras, region, deadline=deadline/1e9)
+        _, src, _, (mesh, cameras), policy = self._load(True)
+        data = focus_in_region(mesh, src, cameras, region, deadline=deadline/1e9, policy=policy)
         full = dict(data, schema="m4.current_surface_focus.v1", request=dict(region_xyxy_px=list(region)),
                     current=src, registration=deepcopy(self._registration), purpose="reinspect_current_only",
                     read_only=True, writes=0, geometry_edit_authorized=False, execution_authority=False)

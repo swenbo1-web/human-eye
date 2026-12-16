@@ -118,10 +118,12 @@ def _field(front, box, mesh, allowed, rejected):
     return result
 
 
-def _rank(samples):
+def _rank(samples, *, fixed=False):
     choices = []
     for (x, y), p in samples.items():
         for axis in (0, 1):
+            if fixed and (x, y, axis) != (SIDE//2, SIDE//2, 0):
+                continue
             dx, dy = 1-axis, axis
             probes = [samples.get((x+j*dx, y+j*dy)) for j in range(-2, 3)]
             if not all(q and q["slot"] == p["slot"] for q in probes):
@@ -137,7 +139,7 @@ def _rank(samples):
                 # Projection uses camera-up V, whereas box rows increase downwards.
                 numerator = v*za-u*zb if v > u else u*zb-v*za
                 departures.append(float(numerator) / math.hypot(float(v-u), float(zb-za)))
-            if min(map(abs, departures)) <= 1e-12 or departures[0] * departures[1] <= 0:
+            if not fixed and (min(map(abs, departures)) <= 1e-12 or departures[0] * departures[1] <= 0):
                 continue
             score = min(map(abs, departures))
             # Equal evidence prefers points further from the box boundary.
@@ -188,22 +190,33 @@ def _certify(view, mesh, row):
     return point, profile
 
 
-def focus_in_region(mesh, source, cameras, box, *, deadline=None):
+def focus_in_region(mesh, source, cameras, box, *, deadline=None, policy="chord"):
     """Return at most one *location to review*, with no historical claim."""
+    require(policy in ("chord", "compact_relief", "horizontal_center"), "unknown_focus_policy")
     work = Work(deadline)
     rejected = Counter()
     views = {k: Projection(mesh["world"], mesh["triangles"], source["views"][k],
                            cameras[k]["clip"], work) for k in ("front", "oblique")}
     samples = _field(views["front"], box, mesh, set(source["skin_material_slots"]), rejected)
-    ranked = _rank(samples)
+    ranked = _rank(samples, fixed=policy == "horizontal_center")
+    detail = {}
+    if policy == "compact_relief":
+        from ._focus_patch import rank_compact
+        ranked = rank_compact(samples, ranked, SIDE, detail)
     counts = dict(front_probes=SIDE*SIDE, eligible_front=len(samples),
                   ranked_profiles=len(ranked), checked_profiles=0,
                   sample_rejections=dict(rejected), profile_rejections={},
                   geometry=work.counts)
+    if policy != "chord":
+        counts.update(policy=policy, **detail)
     for row in ranked[:MAX_PROFILES]:
         counts["checked_profiles"] += 1
         try:
             point, profile = _certify(views, mesh, row)
+            if policy == "compact_relief":
+                for i, station in enumerate(row[1]):
+                    if i != 2:
+                        _proof(views["oblique"], None, station["face"], station["weights"])
             return dict(status="observed", point=point, profile=profile, work=counts)
         except Unproved as exc:
             reason = str(exc)
