@@ -2929,6 +2929,7 @@ class LiveSpatialMCPServer:
         if not isinstance(self.default_session_id, str) or not self.default_session_id.strip():
             raise ValueError("default_session_id must be a nonempty string")
         self.registered_strip = registered_strip
+        self._current_focus = current_surface_focus
         self._registered_photos = {}
         if registered_strip is not None:
             from .registered_strip_live import RegisteredStripSession
@@ -3024,6 +3025,10 @@ class LiveSpatialMCPServer:
             reply = channel.handle(self.service, arguments, self.default_session_id)
             record_image_artifact('mcp_content', native_block_count=len(reply['content']) - 1)
             return reply
+        # A private current-point reader is an allowlist. Never fall through
+        # to a generic observation, transformation or task, even on a direct RPC.
+        if self._current_focus is not None:
+            raise ValueError("current_focus_registered_observation_only")
         scoped_query = _validate_arguments(name, arguments,
                                            source_region_measurement=self.source_region_measurement)
         if scoped_query is not None:
@@ -3257,6 +3262,8 @@ class LiveSpatialMCPServer:
             }
         elif method == "ping":
             result = {}
+        elif method == "tools/list" and self._current_focus is not None:
+            result = {"tools": [self._current_focus.observation_tool(self.registered_strip)]}
         elif method == "tools/list":
             schema = (SPATIAL_TASK_TOOLS_SCHEMA if self.spatial_task_only else
                       [*LIVE_MCP_TOOLS_SCHEMA, _SURFACE_NEAREST_TOOL_SCHEMA])

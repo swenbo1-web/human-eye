@@ -68,8 +68,8 @@ def endpoint(root, plan, port, enabled, *, launcher=None, expected=None):
         reader=threading.Thread(target=receive,daemon=True)
         reader.start()
 
-        def call(label, arguments=None, method="tools/call", refusal=None):
-            params=dict(name="human_eye_scene_observe",arguments=arguments) if method=="tools/call" else {}
+        def call(label, arguments=None, method="tools/call", refusal=None, tool_name="human_eye_scene_observe"):
+            params=dict(name=tool_name,arguments=arguments) if method=="tools/call" else {}
             if method=="initialize":
                 params=dict(protocolVersion="2024-11-05",capabilities={},
                             clientInfo={"name":"m4-observation-check","version":"1"})

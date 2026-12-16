@@ -68,17 +68,30 @@ def handshake(send, enabled):
     tools = send("catalog", method="tools/list")["tools"]
     tool, = (x for x in tools if x["name"] == "human_eye_scene_observe")
     need((MODE in json.dumps(tool)) == enabled, "wrong_mode_visibility")
-    return [t["name"] for t in tools]
+    names = [t["name"] for t in tools]
+    if enabled:
+        need(names == ["human_eye_scene_observe"], "expected_registered_only")
+        query = tool["inputSchema"]["properties"]["query"]
+        need(query["properties"]["mode"]["const"] == MODE, "unexpected_schema")
+    else:
+        need("human_eye_transform" in names, "changed_default")
+    return names
 
 
 def run(plan, root):
     box = plan["region"]
     with blender(plan, root) as (port, change):
         with connection(root/"default", plan, port, False) as send:
-            names = handshake(send, False)
+            handshake(send, False)
             send("unconfigured", photo(), refusal="query.mode")
         with connection(root/"enabled", plan, port, True) as send:
-            need(names == handshake(send, True), "unexpected_tool")
+            handshake(send, True)
+            reason = "current_focus_registered_observation_only"
+            for name in ("human_eye_transform", "human_eye_connection_status",
+                         "human_eye_surface_nearest", "human_eye_scene_observe"):
+                send("blocked_"+name, {}, refusal=reason, tool_name=name)
+            send("blocked_native", dict(query=dict(mode="native_appearance")), refusal=reason)
+            need(not (root/"tcp"/"001"/"REQUEST.json").exists(), "unexpected_dispatch")
             ref = send("issue", photo())["photo_ref"]
             test = query(ref, box)
             a = send("observed", test)

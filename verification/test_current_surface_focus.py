@@ -245,9 +245,48 @@ class Channel(unittest.TestCase):
             LiveSpatialMCPServer(self.service, current_surface_focus=self.channel, spatial_task_only=True)
         self.assertNotIn(MODE, show(before))
 
+    def test_owner_only_advertises_registered_observation(self):
+        request = dict(jsonrpc="2.0", id=7, method="tools/list")
+        tools = self.server.handle_jsonrpc_message(request)["result"]["tools"]
+        self.assertEqual([t["name"] for t in tools], ["human_eye_scene_observe"])
+        query = tools[0]["inputSchema"]["properties"]["query"]
+        self.assertEqual(query["properties"]["mode"]["const"], MODE)
+        self.assertNotIn("transform", json.dumps(tools))
+        tools[0]["name"] = "mutated"
+        again = self.server.handle_jsonrpc_message(request)["result"]["tools"]
+        self.assertEqual(again[0]["name"], "human_eye_scene_observe")
+        default = LiveSpatialMCPServer(self.service)
+        original = default.handle_jsonrpc_message(request)["result"]["tools"]
+        self.assertIn("human_eye_transform", [t["name"] for t in original])
+
+    def test_direct_non_registered_calls_cannot_dispatch(self):
+        calls = self.probe.calls
+        with patch.object(self.service, "transform") as transform:
+            for name, args in [
+                ("human_eye_transform", {"action": {}}),
+                ("human_eye_connection_status", {}),
+                ("human_eye_scene_observe", {}),
+                ("human_eye_scene_observe", {"query": {"mode": "native_appearance"}}),
+                ("human_eye_scene_observe", {"query": {"mode": "reference_strip"}}),
+                ("human_eye_surface_nearest", {}),
+            ]:
+                req = rpc(args)
+                req["params"]["name"] = name
+                result = self.server.handle_jsonrpc_message(req)["result"]
+                self.assertTrue(result["isError"])
+                self.assertIn("current_focus_registered_observation_only", result["content"][0]["text"])
+            transform.assert_not_called()
+        self.assertEqual(self.probe.calls, calls)
+        self.start()
+
     def test_combined_endpoint_and_disjoint_tickets(self):
         other = LiveSpatialMCPServer(self.service, "two", current_surface_focus=CurrentSurfaceFocus(**self.binding),
                                      registered_strip=RegisteredStripSession(**self.strip))
+        tools = other.handle_jsonrpc_message(dict(jsonrpc="2.0", id=4, method="tools/list"))["result"]["tools"]
+        self.assertEqual([t["name"] for t in tools], ["human_eye_scene_observe"])
+        modes = [opt["properties"]["mode"]["const"]
+                 for opt in tools[0]["inputSchema"]["properties"]["query"]["oneOf"]]
+        self.assertEqual(set(modes), {MODE, "reference_strip"})
         strip = self.call(photo(), server=other)["photo_ref"]
         token = self.call(frame(), server=other)["photo_ref"]
         self.call(select(token), True, other)

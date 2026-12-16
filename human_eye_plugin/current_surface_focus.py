@@ -58,20 +58,27 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
         return sid, q["photo_ref"], _box(q["region_xyxy_px"], size)
 
     @staticmethod
-    def update_schema(tool):
-        tool["description"] += (
+    def observation_tool(strip=None):
+        """Build a dedicated catalog without capabilities of the generic scene server."""
+        spec = {"type": "object", "additionalProperties": False,
+                "required": ["query", "include_image"],
+                "properties": {
+                    "session_id": {"type": "string", "minLength": 1, "maxLength": 256},
+                    "include_image": {"type": "boolean"}}}
+        tool = {"name": "human_eye_scene_observe", "inputSchema": spec}
+        tool["description"] = (
+            "Read registered observations only."
             " For one point worth rechecking in a registered current image, request "
             "query={mode:current_surface_focus} with include_image=true. Then use "
             "include_image=false, the same mode, photo_ref and region_xyxy_px=[left,top,right,bottom] "
             "in continuous image pixels (right and bottom excluded). A visible profile is "
             "a location to inspect. It gives no defect diagnosis or edit permission.")
-        spec = tool["inputSchema"]
         mode = {"mode": {"const": MODE}}
         query = {"type": "object", "required": ["mode"], "additionalProperties": False,
                  "properties": dict(mode, photo_ref={"type": "string", "pattern": "^focus-photo:[0-9a-f]{32}$"},
                                     region_xyxy_px={"type": "array", "minItems": 4, "maxItems": 4,
                                                     "items": {"type": "number", "minimum": 0}})}
-        spec["properties"]["query"] = {"oneOf": [spec["properties"]["query"], query]}
+        spec["properties"]["query"] = query
         spec.setdefault("allOf", []).append({
             "if": {"required": ["query"], "properties": {"query": {"required": ["mode"], "properties": mode}}},
             "then": {"required": ["include_image"], "additionalProperties": False,
@@ -82,6 +89,10 @@ class CurrentSurfaceFocus(RegisteredPhotoSession):
                                          "query": {"required": ["photo_ref", "region_xyxy_px"]}}},
                      ]},
         })
+
+        if strip is not None:
+            strip.update_schema(tool)
+        return tool
 
     def _load(self, verify_files):
         reg = json.loads(_read(self._registration))
