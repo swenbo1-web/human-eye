@@ -2803,6 +2803,10 @@ class LiveSpatialMCPServer:
 
     def _dispatch_tool(self, name: str, arguments: dict) -> dict:
         editor = getattr(self.service, 'local_refinement', None)
+        if hasattr(editor, 'current_point') and (
+                name == 'human_eye_transform' or name == 'human_eye_clearance_segment'
+                and (type(arguments) is not dict or arguments.get('execute', False) is not False)):
+            raise ValueError('current_point_read_only_session')
         guided = getattr(editor, 'guided_actions', False)
         ordinary_guidance = getattr(editor, 'ordinary_guidance', False)
         if name == 'human_eye_regional_modeling':
@@ -3002,6 +3006,12 @@ class LiveSpatialMCPServer:
             editor = getattr(self.service, 'local_refinement', None)
             if not self.spatial_task_only and editor is not None:
                 tools.append(editor.tool_schema())
+            if hasattr(editor, 'current_point'):
+                tools = [tool for tool in tools if tool['name'] != 'human_eye_transform']
+                for tool in tools:
+                    if tool['name'] == 'human_eye_clearance_segment':
+                        tool['description'] = 'Preview clearance only. This current-point session cannot execute motion.'
+                        tool['inputSchema']['properties']['execute'] = {'type': 'boolean', 'const': False}
             regional = getattr(self.service, 'regional_modeling_reader', None)
             if not self.spatial_task_only and regional is not None:
                 tools.append(regional.tool_schema())

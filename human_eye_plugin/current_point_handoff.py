@@ -106,16 +106,65 @@ def _verify_source(m6, current, live, region):
            "registration_mismatch")
 
 
+def _profile(obs, live, region, args, call_tool, primary):
+    """The other stations are front-only leads. Measure each one independently."""
+    profile = obs["profile"]
+    stations = profile["stations"]
+    axis = profile["image_axis"]
+    _check(axis in ("x", "y") and type(stations) is list and len(stations) == 5,
+           "unsupported_profile")
+    along = 0 if axis == "x" else 1
+    across = 1 - along
+    center = primary["pixel"]
+    previous = None
+    for station in stations:
+        xy = station["pixel"]
+        _check(in_region(xy, region) and xy[across] == center[across]
+               and (previous is None or xy[along] > previous)
+               and type(station["triangle"]) is int and station["triangle"] >= 0
+               and _finite(station["depth_m"]) and station["depth_m"] > 0,
+               "invalid_profile_station")
+        previous = xy[along]
+    _check(stations[2]["pixel"] == center and stations[2]["triangle"] == primary["triangle"]
+           and abs(stations[2]["depth_m"] - primary["front"]["depth_m"]) * 1000 <= _TOL_MM,
+           "wrong_profile_center")
+    verified = []
+    for index, station in enumerate(stations):
+        if index == 2:
+            measured = primary
+        else:
+            photo = _read(call_tool, args, "photo_ready")
+            _verify_source(photo, obs["current"], live, region)
+            selected = dict(args, photo_ref=photo["photo_ref"], pixel=list(station["pixel"]))
+            measured = _read(call_tool, selected, "observed")
+            _verify_source(measured, obs["current"], live, region)
+            _validate_point(measured, region, producer=False)
+            _check(measured["pixel"] == station["pixel"] and measured["triangle"] == station["triangle"]
+                   and abs(measured["front"]["depth_m"] - station["depth_m"]) * 1000 <= _TOL_MM,
+                   "profile_station_mismatch")
+        verified.append(dict(origin="primary" if index == 2 else "front_station",
+                             point=_measurement(measured)))
+    return {"status": "five_current_points", "image_axis": axis, "stations": verified}
+
+
+def _measurement(result):
+    fields = ("pixel", "world_m", "triangle", "polygon", "ordered_vertices", "loop_indices",
+              "material_slot", "barycentric", "front", "oblique")
+    return {k: result[k] for k in fields}
+
+
 def recheck_current_point(observation, live_receipt, *, observation_sha256, live_sha256,
-                          host_port, region_xyxy_px, session_id, call_tool):
+                          host_port, region_xyxy_px, session_id, call_tool, include_profile=False):
     """Return a confirmed current point or unknown. Never substitute a new point.
 
     The two hashes, TCP port, region and target session are owner inputs from
     the running host. Supply a synchronous ordinary tool caller that returns
-    the result object, including actual MCP image blocks. Transport failures
-    propagate so callers can distinguish them from geometric uncertainty.
+    the result object, including actual MCP image blocks. If explicitly requested,
+    recheck four additional M4 front stations after confirming the primary. Any
+    missing station invalidates that profile. No interpolated observations.
     """
     try:
+        _check(type(include_profile) is bool, "invalid_profile_request")
         obs = _record(observation, observation_sha256)
         live = _record(live_receipt, live_sha256)
         region = region_xyxy_px
@@ -153,10 +202,11 @@ def recheck_current_point(observation, live_receipt, *, observation_sha256, live
             a, b = point[view], result[view]
             _check(dist(a["pixel"], b["pixel"]) <= 1e-5
                    and abs(a["depth_m"] - b["depth_m"]) * 1000 <= _TOL_MM, "view_position_mismatch")
-        fields = ("pixel", "world_m", "triangle", "polygon", "ordered_vertices", "loop_indices",
-                  "material_slot", "barycentric", "front", "oblique")
-        return dict(_NO_AUTHORITY, status="confirmed_current_point", delta_mm=delta,
-                    binding_sha256=result["binding_sha256"], point={k: result[k] for k in fields})
+        answer = dict(_NO_AUTHORITY, status="confirmed_current_point", delta_mm=delta,
+                      binding_sha256=result["binding_sha256"], point=_measurement(result))
+        if include_profile:
+            answer["profile"] = _profile(obs, live, region, args, call_tool, result)
+        return answer
     except _Reject as exc:
         return dict(_NO_AUTHORITY, status="unknown", reason=str(exc), point=None)
     except (KeyError, ValueError, TypeError, ArithmeticError, IndexError, RecursionError):

@@ -197,6 +197,7 @@ class BlenderMCPHost:
         self._observation_depth = 0
         self._observation_document_epoch = _OBSERVATION_UNPROBED
         self._local_refine_bundle = None
+        self._current_point_only = False
         self._local_refine_ready = False
         self._regional_modeling_sources = ()
 
@@ -283,11 +284,16 @@ class BlenderMCPHost:
         packed = base64.b64encode(zlib.compress(b''.join(chunks), level=9)).decode('ascii')
         tag = hashlib.sha256(''.join(hashes).encode('ascii')).hexdigest()
         self._local_refine_bundle = (self._resident_slot + '_refine_' + tag[:20], sources, packed)
+        if current_reference:
+            self._current_point_only = True
         self._local_refine_ready = False
 
     def local_refine(self, spec):
         if self._local_refine_bundle is None or type(spec) is not dict:
             raise ValueError('local_refine_not_enabled_on_fixed_host')
+        if self._current_point_only and (spec.get("op") != "measure_current_reference_point"
+                                         or "current_reference" not in spec):
+            raise ValueError("current_point_read_only_session")
         deadline = spec.get('deadline_ns')
         if type(deadline) is not int or time.perf_counter_ns() >= deadline:
             raise ValueError('local_refine_native_deadline')
@@ -639,6 +645,8 @@ class BlenderMCPHost:
         return self._request('motion_end', {'goal_id':goal_id})
 
     def apply_transform(self, action, expected_revision, expected_fingerprint=None, request_nonce=None):
+        if self._current_point_only:
+            raise ValueError("current_point_read_only_session")
         allowed = {"focal_id", "reference_id", "translation", "rotation_euler_deg"}
         if (not isinstance(action, dict) or set(action) - allowed
                 or not {"translation", "rotation_euler_deg"}.intersection(action)
