@@ -1,4 +1,4 @@
-# Human Eye 115 · 当前稿区域量测与复查
+# Human Eye 115 · M4 选位与 M6 数值复量
 
 本包用于独占 Blender 副本上的只读复查。宿主负责登记、原件、安装、进程和输出目录。程序最多返回一个主点，也可以明确返回未知。当前稿量测本身无法判定正常与否、修形量或修改许可。没有已登记来源时请先做登记。
 
@@ -67,3 +67,21 @@ answer = owner.review(binding_pin=binding, workspace=private_workspace,
 ```
 
 此处须使用上文的 v3 登记和新工作目录。助手没有端口、文件或服务凭据。宿主在交互结束后复核现场和图票，只测所选位置。拒选或无法确认时，不会自动回退到中线，也不会发起 M6 复量。选择记录在 `OBSERVATION.json` 的 `work.selection` 和 `LIVE.json` 的 `selection_receipt` 中。
+
+## 单次取数
+
+需要数字时，用下列调用替代上面的 `owner.review`。在独立解释器内先加载本次解压目录的 `owner_session` 和本次安装的 `human_eye_plugin`。安装路径见 `INSTALL.json` 的 `installation` 字段。宿主负责设置测量范围和参照，助手只接收 `numbers`。
+
+```python
+from human_eye_plugin.reference_owner import review_region
+
+result = review_region(owner_session=owner_session.assisted(choose),
+                       binding_pin=binding, workspace=private_workspace,
+                       host_port=port, region_xyxy_px=box, include_profile=True,
+                       include_numbers=True, paired=None)
+numbers = result["numbers"]
+```
+
+按 `status` 区分 `measured` 和 `unknown`。五站的 `primary_index` 为 2。深度沿正脸相机向远处增加，长度用毫米。各站 `minus_chord_mm` 是相对两端连线的深度差，正值更远。不要把它当作修形量。读数间的一致性与测量精度是两个概念。
+
+无指定参照时 `reference` 和 `estimate` 都为空。若宿主另行提供经核实的配对来源、意图和许可范围，M6 可再核对当前减目标的差异以及约束下的估计。站位估计的空值表示没有该站的有效估计。所有结果均只读。试笔、结果检查、撤回与保存须交给独立获准的 M6 操作流程。
