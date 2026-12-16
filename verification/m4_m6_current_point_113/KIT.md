@@ -104,3 +104,20 @@ numbers = result["numbers"]
 按 `status` 区分 `measured` 和 `unknown`。五站的 `primary_index` 为 2。深度沿正脸相机向远处增加，长度用毫米。各站 `minus_chord_mm` 是相对两端连线的深度差，正值更远。不要把它当作修形量。读数间的一致性与测量精度是两个概念。
 
 无指定参照时 `reference` 和 `estimate` 都为空。若宿主另行提供经核实的配对来源、意图和许可范围，M6 可再核对当前减目标的差异以及约束下的估计。站位估计的空值表示没有该站的有效估计。所有结果均只读。试笔、结果检查、撤回与保存须交给独立获准的 M6 操作流程。
+
+## 联合包的摘要与追问
+
+需要按需展示结果时，用下列调用替代前面的量测。宿主保存 `brief`，仅发送本次所需页。
+
+```python
+from human_eye_plugin.reference_brief import review_brief
+
+brief = review_brief(owner_session=owner_session.assisted(choose),
+                     binding_pin=binding, workspace=private_workspace,
+                     host_port=port, region_xyxy_px=box, include_profile=True,
+                     paired=None)
+summary = brief.summary()
+stations = brief.detail("stations")
+```
+
+`detail` 仅接受 `stations`、`reference`、`limits`。这些读取均返回同一时刻记录的副本，场景变化后只能用作历史记录。要检查新的当前稿，需在新工作目录重新登记和复量。站点索引 2 是本次五站测量的主站，区域试算的依据站可能不同。两者不能交换。主站缺少试算时保留空值。
