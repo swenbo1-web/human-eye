@@ -181,6 +181,36 @@ class Channel(unittest.TestCase):
                     installation={}, focus_policy=policy, region_xyxy_px=region)
         self.assertFalse((self.ex.root/"no").exists())
 
+    def test_private_owner_checks_the_box_and_opt_in_before_start(self):
+        home = self.ex.root.resolve(strict=True)
+        entry = base.record(home/"reader.py", b"# inert")
+        owner = base.record(home/"BINDING.json", dict(schema="m4.current_focus_owner.v1",
+            reader=entry, registration=self.pin, source_sha256=self.ex.binding["source_sha256"]))
+        joint._method(owner, BOX, assisted=True)
+        with self.assertRaisesRegex(ValueError, "selector_registration_mismatch"):
+            joint._method(owner, BOX)
+        with self.assertRaisesRegex(ValueError, "different_assisted_region"):
+            joint._method(owner, [28,31,182,172], assisted=True)
+        with self.assertRaisesRegex(ValueError, "bad_half_open_box"):
+            joint._method(owner, [28,True,181,172], assisted=True)
+
+    def test_spent_after_selection_even_when_confirmation_changes(self):
+        f = self.call(base.frame())
+        self.ex.probe.switch_at = self.ex.probe.calls+2
+        self.call(_call(f), True)
+        self.call(base.frame(), True)
+
+    def test_unbound_choice_never_confirms_a_neighbour(self):
+        p = self.call(base.frame())
+        result = self.call(_call(p, col=0, row=0))
+        with self.assertRaises(Unproved):
+            self.channel.handoff(result["evidence_ref"], session_id="owner", region_xyxy_px=BOX)
+        for args in (_call(p, col=0, row=1), _call(p, col=0, row=0, menu_id="a"*64)):
+            with self.assertRaises(Unproved):
+                self.handoff(result, args)
+        obs = self.handoff(result, _call(p, col=0, row=0))
+        self.assertEqual(obs["point"]["pixel"], result["point"]["pixel"])
+
     def test_replay_prompt_checks_actual_mcp_bytes_before_choosing(self):
         # Use a real synthetic server response, including the actual image block.
         import base64
@@ -205,11 +235,49 @@ class Channel(unittest.TestCase):
             return dict(menu_id=menu["menu_id"], choice=menu["rows"][2][0])
         result = joint._choose(prompt(), directory, view, BOX, callback)
         self.assertEqual(result["pick"]["grid_xy"], [4, 8])
+        def mutating_callback(menu, png):
+            menu["rows"][2][0], menu["rows"][1][1] = menu["rows"][1][1], menu["rows"][2][0]
+            return callback(menu, png)
+        other = joint._choose(prompt(), directory, view, BOX, mutating_callback)
+        self.assertEqual(other["pick"]["grid_xy"], [6, 6])
+        with self.assertRaisesRegex(ValueError, "wrong_assisted_menu"):
+            joint._choose(prompt(), directory, view, [28,31,182,172], self.fail)
         with self.assertRaises(Unproved):
             joint._choose(prompt(), directory, view, BOX, lambda m, b: dict(callback(m,b), delta=0.1))
         row["text"] += " "
         with self.assertRaisesRegex(ValueError, "changed_mcp_bytes"):
             joint._choose(prompt(), directory, view, BOX, self.fail)
+
+    def test_no_write_or_general_tool_on_assisted_channel(self):
+        with patch.object(self.ex.service, "transform") as transform:
+            for name in ("human_eye_transform", "human_eye_local_refine",
+                         "human_eye_surface_nearest", "human_eye_connection_status"):
+                request = base.rpc({"op": "preview"})
+                request["params"]["name"] = name
+                result = self.server.handle_jsonrpc_message(request)
+                self.assertTrue("error" in result or result["result"]["isError"])
+            transform.assert_not_called()
+        self.assertEqual(0, self.ex.probe.calls)
+
+    def test_duplicate_replies_and_unsafe_types(self):
+        with self.assertRaisesRegex(ValueError, "duplicate_key"):
+            joint._decode(b'{"choice":"A","choice":"skip"}')
+        with self.assertRaisesRegex(ValueError, "not_an_object"):
+            joint._decode(b'[]')
+        with self.assertRaises(ValueError):
+            joint._decode(b'{"choice":NaN}')
+
+    def test_deadline_on_the_local_owner_wait(self):
+        from threading import Event
+        event = Event()
+        try:
+            with self.assertRaises(TimeoutError):
+                joint._bounded(event.wait, .01)
+        finally:
+            event.set()
+        self.assertEqual("done", joint._bounded(lambda: "done", 1))
+        with self.assertRaisesRegex(ValueError, "intent_missing"):
+            joint._bounded(lambda: joint._require(False, "intent_missing"), 1)
 
 
 class Geometry(unittest.TestCase):
