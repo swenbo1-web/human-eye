@@ -1,0 +1,87 @@
+{
+  "binary": {
+    "bytes": 113014232,
+    "sha256": "284f4041f98e113f3dc10654a7193ffaaa9bfdfec8b87fa116620a48b5f6d4cb"
+  },
+  "design": {
+    "amplitude_mm": 2.4,
+    "centers": "Independent square draws x,y in [-16,16] mm about the projected frame centre. Second site at least 12 mm from first. Local Z, nearest front patch. Same site across both signs.",
+    "controls": "R3, predefined fixed horizontal 5-site centreline, identical budgets and spacing. No historical, label or permission inputs to a selector. One additional method at most for the held-out comparison. No substitutions or automatic editing.",
+    "engineering_only": [
+      "pilot1",
+      "pilot2"
+    ],
+    "faces": [
+      28000,
+      14000
+    ],
+    "fixed_source_per_density": true,
+    "negative": "Unchanged throughput and changes in origin; no certification of normality.",
+    "official_test_source_scoring": "only after methods and current selection are frozen",
+    "planned": 80,
+    "preserve_failures": true,
+    "public_salt_commitment": "f61b9d0dc14911daf3b3495fd1c0120599b7a7d6a5b27c094100edb15ae38ea4",
+    "same_xy_for_both_signs_and_densities": true,
+    "score": "correct sign of current depth minus undeformed depth on actual front correspondences, abs > 0.008 mm and >= 50% of realized peak. Primary, any in five stations, consecutive two with separate triangle count, unchanged workloads, topology pairs and unique sources reported separately.",
+    "separate_holdout": true,
+    "sigma_mm": [
+      [
+        5,
+        7
+      ],
+      [
+        7,
+        9
+      ]
+    ],
+    "sites_per_source": 2,
+    "sources": [
+      "A",
+      "B",
+      "C",
+      "D",
+      "E",
+      "F",
+      "G",
+      "H"
+    ],
+    "versions": [
+      "clean",
+      "site1_near",
+      "site1_deep",
+      "site2_near",
+      "site2_deep"
+    ]
+  },
+  "registration": {
+    "canvas": [
+      640,
+      640
+    ],
+    "fixed_box": [
+      144,
+      144,
+      496,
+      496
+    ],
+    "full_scale_m": 0.1,
+    "oblique_degrees": 30,
+    "preview": "Only clean geometry. Use the eyes and mouth on a six-view overview for alignment before changing geometry. No per-item scoring feedback for framing.",
+    "units_m": 1
+  },
+  "source_files": {
+    "acquire.py": {
+      "bytes": 3586,
+      "sha256": "88480d8ae9914afdf1d9a2ca554895f3a46193a3df67a9427ec9687f3f203377"
+    },
+    "carriers.json": {
+      "bytes": 1468,
+      "sha256": "b7fc1c8ee1aceb6fa3b765adba29ec76ac726e65ff4bc7cabdae7ed2ef6611a4"
+    },
+    "prepare_carrier.py": {
+      "bytes": 2519,
+      "sha256": "3c6a13c5f3e0a46ee451ea2e03248db448aa7d232fbe005a134c506e96cc5c73"
+    }
+  },
+  "study": "M4-M6-114"
+}
