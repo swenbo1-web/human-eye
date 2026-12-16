@@ -144,14 +144,49 @@ class TrialRouterDeadlineTests(unittest.TestCase):
         self.assertEqual(plugin.calls,[])
 
     def test_expiry_while_fake_call_sleeps_rejects_late_result(self):
-        native=BoundNative()
-        native.on_call=lambda:time.sleep(.03)
-        router=TrialRouter('A',native)
-        router.bind_deadline(self.budget(seconds=.01))
-        with self.assertRaises((ToolRejected,DeadlineExceeded)):
-            router.call('native_scene_query',{})
+        # Measure the blocking fake call. Thread creation on a busy host may
+        # itself take longer than 10 ms. Exercise that separate failure below.
+        native = BoundNative()
+        entered = None
+
+        def elapsed_in_call():
+            return 0. if entered is None else time.monotonic() - entered
+
+        def slow_reply():
+            nonlocal entered
+            entered = time.monotonic()
+            time.sleep(.03)
+
+        native.on_call = slow_reply
+        router = TrialRouter('A', native)
+        budget = EpisodeDeadline(.01, clock=elapsed_in_call, watchdog=True)
+        self.addCleanup(budget.close)
+        router.bind_deadline(budget)
+        with self.assertRaises((ToolRejected, DeadlineExceeded)):
+            router.call('native_scene_query', {})
+        self.assertIsNotNone(entered)
+        self.assertEqual(len(native.calls), 1)
+        self.assertTrue(budget.expired)
         self.assertTrue(router.closed)
-        self.assertEqual(router.events,[])
+        self.assertEqual(router.events, [])
+
+    def test_expired_during_bind_never_enters_fake_call(self):
+        clock = Clock()
+        native = BoundNative()
+        router = TrialRouter('A', native)
+        budget = self.budget(clock=clock, seconds=.01)
+        bind = native.bind_deadline
+
+        def slow_bind(shared):
+            bind(shared)
+            clock.now = .011
+
+        native.bind_deadline = slow_bind
+        with self.assertRaises(DeadlineExceeded):
+            router.bind_deadline(budget)
+        self.assertTrue(router.closed)
+        self.assertEqual(native.calls, [])
+        self.assertEqual(router.events, [])
 
     def test_compute_receives_original_absolute_deadline(self):
         clock=Clock(); native=BoundNative()

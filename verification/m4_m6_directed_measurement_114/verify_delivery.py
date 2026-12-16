@@ -158,7 +158,12 @@ def verify(directory, receiver=None):
         joint = label == "joint"
         base = root / "joint" if joint else root
         info = package(base, label)
-        info["tests"] = count_tests(base / ("JOINT_FINAL.log" if joint else "R2_FINAL.log"))
+        info["tests"] = count_tests(base / ("JOINT_VERIFIED.log" if joint else "R2_FINAL.log"))
+        prior = (base / ("JOINT_FINAL.log" if joint else "R2_COMMITTED.log")).read_text(encoding="utf-8")
+        test = ("test_expiry_while_fake_call_sleeps_rejects_late_result" if joint else
+                "test_startup_wait_is_killed_at_shared_deadline")
+        need("ERROR: " + test in prior and "FAILED (errors=1, skipped=18)" in prior, "missing_raw_failure")
+        info["earlier_verification_error"] = test
         info["slots"] = {name: slot(base, name, joint, pilots)
                          for name in SLOTS if joint or SLOTS[name][1]}
         output[label] = info
