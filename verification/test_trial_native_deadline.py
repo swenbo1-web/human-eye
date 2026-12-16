@@ -1,7 +1,7 @@
 """Real loopback waits/owned child revocation plus finite gateway clock checks."""
 from pathlib import Path
 import json, os, socket, subprocess, sys, tempfile, threading, time, unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from verification.model_trial.deadline import EpisodeDeadline, DeadlineExceeded
 from verification.model_trial.native_client import OwnedFixture
@@ -53,6 +53,62 @@ class QuietLoopback:
             except OSError: pass
             connection.close()
         self.thread.join(timeout=1)
+
+
+def _remove_startup_temp(temp, fixture):
+    """Only retry a Windows log sharing race after the owned process has exited."""
+    logs = {Path(temp.name) / "startup" / f"blender.{name}.log"
+            for name in ("stdout", "stderr")}
+    delays = (0.01, 0.03, 0.07, 0.15)
+    for delay in delays:
+        try:
+            temp.cleanup()
+            return
+        except PermissionError as exc:
+            if (getattr(exc, "winerror", None) != 32 or not exc.filename
+                    or Path(exc.filename) not in logs or fixture.process is None
+                    or fixture.process.poll() is None or fixture._logs):
+                raise
+            time.sleep(delay)
+    temp.cleanup()  # Surface a persistent lock, including in CI.
+
+
+class StartupLogTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = Mock()
+        self.temp.name = "test-temp"
+        self.fixture = Mock(_logs=[])
+        self.fixture.process.poll.return_value = 1
+        self.lock = PermissionError("controlled sharing violation")
+        self.lock.winerror = 32
+        self.lock.filename = str(Path(self.temp.name) / "startup" / "blender.stderr.log")
+
+    def test_released_after_exit(self):
+        self.temp.cleanup.side_effect = [self.lock, None]
+        with patch.object(time, "sleep") as sleep:
+            _remove_startup_temp(self.temp, self.fixture)
+        self.assertEqual(self.temp.cleanup.call_count, 2)
+        sleep.assert_called_once_with(0.01)
+
+    def test_permanent_lock_still_fails(self):
+        self.temp.cleanup.side_effect = self.lock
+        with patch.object(time, "sleep") as sleep, self.assertRaises(PermissionError):
+            _remove_startup_temp(self.temp, self.fixture)
+        self.assertEqual(self.temp.cleanup.call_count, 5)
+        self.assertLess(sum(c.args[0] for c in sleep.call_args_list), 0.3)
+
+    def test_unrelated_errors_never_retried(self):
+        for state in ("alive", "stream", "permission", "other_file"):
+            with self.subTest(state=state), patch.object(time, "sleep") as sleep:
+                self.fixture.process.poll.return_value = None if state == "alive" else 1
+                self.fixture._logs = [object()] if state == "stream" else []
+                self.lock.winerror = 5 if state == "permission" else 32
+                if state == "other_file":
+                    self.lock.filename = str(Path(self.temp.name) / "startup" / "PROCESS.json")
+                self.temp.cleanup.side_effect = self.lock
+                with self.assertRaises(PermissionError):
+                    _remove_startup_temp(self.temp, self.fixture)
+                sleep.assert_not_called()
 
 
 class NativeDeadlineTests(unittest.TestCase):
@@ -189,8 +245,10 @@ class NativeDeadlineTests(unittest.TestCase):
             self.assertIsNone(fixture.process)
 
     def test_startup_wait_is_killed_at_shared_deadline(self):
-        temp=tempfile.TemporaryDirectory(); self.addCleanup(temp.cleanup)
-        fixture=OwnedFixture(Path(temp.name)/'startup'); self.addCleanup(fixture.close)
+        temp = tempfile.TemporaryDirectory()
+        fixture = OwnedFixture(Path(temp.name) / 'startup')
+        self.addCleanup(_remove_startup_temp, temp, fixture)
+        self.addCleanup(fixture.close)
         fixture._prepare=lambda:None
         budget=EpisodeDeadline(.18); self.addCleanup(budget.close); fixture.bind_deadline(budget)
         original=subprocess.Popen; children=[]
