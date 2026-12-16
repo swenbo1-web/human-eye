@@ -93,6 +93,9 @@ def _scene(spec, host):
 
     cfg = spec["current_reference"]
     bpy = host.bpy
+    # A normal open of the same file can replace Blender's underlying scene
+    # and layer IDs. Refresh the resident host before binding this generation.
+    graph = host._depsgraph()
     data, scene, layer = bpy.data, bpy.context.scene, bpy.context.view_layer
     path = Path(spec["armed_input"])
     _require(data.is_saved and not data.is_dirty and Path(data.filepath).resolve(strict=True) == path
@@ -111,7 +114,6 @@ def _scene(spec, host):
              and not obj.hide_render and not any(c.hide_render for c in obj.users_collection)
              and not any((obj.modifiers, obj.parent, obj.constraints, obj.animation_data,
                           obj.data.shape_keys, obj.is_instancer)), "unsupported_evaluation")
-    graph = bpy.context.evaluated_depsgraph_get()
     _require(not any(i.is_instance for i in graph.object_instances), "unexpected_instance")
     render, shading = scene.render, scene.display.shading
     resolution = [render.resolution_x, render.resolution_y]
@@ -215,5 +217,7 @@ def dispatch(spec, host):
         native.guard_deadline(spec)
         return dict(result, binding_sha256=_digest(binding), source_sha256=binding["source_sha256"],
                     geometry_sha256=cfg["geometry_sha256"], units_m=cfg["units_m"], frame=cfg["frame"])
+    except Unknown as exc:
+        return dict(status="unknown", reason=str(exc))
     except (OSError, ValueError, RuntimeError, KeyError, AttributeError, ReferenceError, ArithmeticError):
         return dict(status="unknown", reason="current_scene_unverified")

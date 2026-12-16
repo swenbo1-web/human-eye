@@ -155,7 +155,7 @@ class CurrentPoint:
             common = dict(read_only=True, writes=0, geometry_edit_authorized=False,
                           historical_correspondence="unknown", repair_direction="unknown")
             if not _digest(binding):
-                return {**common, "status": "unknown", "reason": "current_scene_unverified"}
+                return {**common, "status": "unknown", "reason": result.get("reason", "current_scene_unverified")}
             if extra and previous[1] != binding:
                 return {**common, "status": "unknown", "reason": "current_point_photo_expired"}
             if extra and result.get("pixel") != args["pixel"]:
