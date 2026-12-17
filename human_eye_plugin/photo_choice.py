@@ -17,6 +17,10 @@ from .native_observation import _public_native_png
 from .review_input import ModelInput, _check_limit
 
 
+def _png_dimensions(png):
+    return int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")
+
+
 class PhotoQuestion(ModelInput):
     """One trusted callback argument. A bare model result is not a transport receipt."""
 
@@ -28,6 +32,8 @@ class PhotoQuestion(ModelInput):
         message = _user_message(format, prompt, ("image/png", ""))
         super().__init__(message, schema, max_bytes=max_bytes,
                          image_chars=4 * ((len(picture)+2)//3))
+        width, height = _png_dimensions(picture)
+        self.image_pixels = width * height
         self.content[1] = _image_block(format, "image/png", base64.b64encode(picture).decode("ascii"))
         self._structured = structured
         self._allowed = allowed
@@ -94,11 +100,10 @@ def _preview(png, box, mode):
     return data
 
 
-def _question(menu, png, intent, format, structured, preview, max_bytes):
+def _question(menu, png, intent, format, structured, preview, max_bytes, max_pixels=None):
     require(type(png) is bytes and 0 < len(png) <= 4_194_304
             and sha256(png).hexdigest() == menu["image_sha256"], "wrong_registered_image")
-    width = int.from_bytes(png[16:20], "big")
-    height = int.from_bytes(png[20:24], "big")
+    width, height = _png_dimensions(png)
     policy = menu_policy(menu)
     side = len(indices(policy))
     rows = menu["rows"]
@@ -114,13 +119,17 @@ def _question(menu, png, intent, format, structured, preview, max_bytes):
             and all(len(row) == side for row in rows)
             and sorted(v for row in rows for v in row) == list(keys), "invalid_photo_layout")
     box = menu["region_xyxy_px"]
-    picture = _preview(png, box, preview)
     # Percentages describe only the displayed frame. The original menu
     # remains authoritative for every geometric measurement.
     shown = menu
     if preview == "region":
         width, height = box[2]-box[0], box[3]-box[1]
         shown = menu_for("", menu["image_sha256"], [0, 0, width, height], policy=policy)
+    # A solid-colour PNG can be tiny even at full resolution. Limit the
+    # displayed area independently of wire bytes, before decoding the image.
+    require(max_pixels is None or width * height <= max_pixels, "model_preview_too_many_pixels")
+    picture = _preview(png, box, preview)
+    require(_png_dimensions(picture) == (width, height), "wrong_preview_size")
     text = dict(task=intent,
                 rule="Choose one horizontal five-point measurement by its middle. "
                      "Use skip if there is no clear choice. This cannot edit or diagnose.",
@@ -142,7 +151,7 @@ def _question(menu, png, intent, format, structured, preview, max_bytes):
 
 
 def photo_choice(ask, *, intent, format="openai_responses", supports_images=True, structured=True,
-                 preview="full", max_bytes=None):
+                 preview="full", max_bytes=None, max_pixels=None):
     """Return a selector for owner_session.assisted, usable exactly once.
 
     ask(question) must correlate the actual transport request and return
@@ -151,9 +160,11 @@ def photo_choice(ask, *, intent, format="openai_responses", supports_images=True
     No missing-image or malformed-answer path chooses a measurement. The
     default keeps the full view. A trusted owner may opt into a lossless
     region-only preview. Both remove private metadata before calling ask.
+    Pixel and byte limits reject an over-budget request without changing its field of view.
     """
     _validate_format(format)
     _check_limit(max_bytes)
+    require(max_pixels is None or type(max_pixels) is int and max_pixels > 0, "invalid_pixel_limit")
     require(type(preview) is str and preview in ("full", "region"), "invalid_preview")
     require(supports_images is True, "photo_channel_required")
     require(callable(ask) and type(intent) is str and intent.strip() and type(structured) is bool,
@@ -168,7 +179,7 @@ def photo_choice(ask, *, intent, format="openai_responses", supports_images=True
             require(not spent, "selector_spent")
             spent = True
         menu_id = menu["menu_id"]
-        question, audit = _question(menu, png, intent, format, structured, preview, max_bytes)
+        question, audit = _question(menu, png, intent, format, structured, preview, max_bytes, max_pixels)
         presentation.update(audit)
         try:
             label = question._consume(ask(question))

@@ -170,7 +170,8 @@ print(pending.summary())
 # 先取本次原图的无损局部预览。ask 和上文相同。
 target = dict(binding_pin=binding, region_xyxy_px=box, intent="在图内选一处复查或跳过")
 pending = prepare_review(owner_session=owner_session, ask=ask, preview="region",
-                         format="openai_responses", max_bytes=300_000, **target)
+                         format="openai_responses", max_bytes=300_000,
+                         max_pixels=352*352, **target)
 # 宿主打开本次独占副本后再测量。
 brief = pending.review_brief(host_port=port, workspace=private_workspace, **target)
 first = pending.model_input()
@@ -183,3 +184,5 @@ line = pending.model_input("stations", max_bytes=4096)
 无参数时取主点、状态及可用页。需要时组合传入 `"stations"`、`"reference"` 和 `"limits"`。重复的主题只给一份，缺页时仍保留未知原因。站点按列给出，`stations.index[i]` 与同列号的所有数值对应同一站。主站按 `primary.index` 或 `current.primary_index` 识别。区域试算的 `anchor_index` 可以是邻站，不能据此改动主站。没有预选的宿主可用 `human_eye_plugin.review_input.model_report(brief, ...)` 读取原摘要对象的量测，不含选位来源。详情全在同次内存中，不增加现场请求。
 
 `input_bytes` 计紧凑 UTF-8 JSON 的消息数组和非空输出结构的字节总和，含图像的 Base64。可选 `max_bytes` 限制本次交给通道的这部分字节，超限时抛出 `model_input_too_large`，不截断、不自动换图。该值不含应用外壳和对话历史，无法直接换算模型账单。预选时的上限只应用于问图。量测消息若需要上限，须按次指定。
+
+可另设 `max_pixels` 限制本次展示的图片像素总数。整图按原宽高，局部图按框的宽高计算，解码前超限会抛出 `model_preview_too_many_pixels`，不会自动裁剪、缩放或选中其他位置。问图对象的 `image_pixels` 供宿主记账，文本结果为零。两个上限都由宿主按通道指定，示例数字仅适用于该尺寸的框。

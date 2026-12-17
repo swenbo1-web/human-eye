@@ -20,6 +20,8 @@ def _check_limit(limit):
 class ModelInput:
     """A detached input. The application supplies its usual client and never sends this object."""
 
+    image_pixels = 0
+
     def __init__(self, message, schema, *, max_bytes=None, image_chars=0):
         _check_limit(max_bytes)
         self.messages = [message]

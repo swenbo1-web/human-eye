@@ -78,7 +78,7 @@ def _contextual_summary(record, obs, header):
 def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=None,
                    strategy="ask", designated=None, format="openai_responses",
                    supports_images=True, structured=True, ttl_seconds=900,
-                   preview="full", max_bytes=None):
+                   preview="full", max_bytes=None, max_pixels=None):
     """Prepare before host startup. Caller owns all trust roots and timeouts.
 
     ask(question) uses photo_choice's normal transport contract. Only an
@@ -89,7 +89,7 @@ def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=No
     require(type(ttl_seconds) is int and 1 <= ttl_seconds <= 3600, "invalid_expiry")
     require((strategy == "ask" and callable(ask)) or
             (strategy == "largest_registered_change" and ask is None and designated is not None
-             and preview == "full" and max_bytes is None),
+             and preview == "full" and max_bytes is None and max_pixels is None),
             "explicit_strategy_required")
     start = time.monotonic()
     pid = os.getpid()
@@ -109,7 +109,8 @@ def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=No
     ready = time.monotonic()
     if strategy == "ask":
         callback = photo_choice(ask, intent=question, format=format, preview=preview,
-                                supports_images=supports_images, structured=structured, max_bytes=max_bytes)
+                                supports_images=supports_images, structured=structured,
+                                max_bytes=max_bytes, max_pixels=max_pixels)
         choice = selection(menu, callback(menu, png))["choice"]
     else:
         choice = lookup["suggested"]

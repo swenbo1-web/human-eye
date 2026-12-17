@@ -162,6 +162,35 @@ class Frame(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"unsupported_preview"):
             self.one(buf.getvalue(),self.fail,preview="region")
 
+    def test_uniform_high_resolution_preview_has_a_separate_pixel_limit(self):
+        buf=BytesIO()
+        Image.new("RGB",(2048,2048)).save(buf,"PNG")
+        raw=buf.getvalue()
+        self.assertLess(len(raw),20_000)
+        for mode,pixels in (("full",2048**2), ("region",144*109)):
+            with patch("human_eye_plugin.photo_choice._preview") as make:
+                with self.assertRaisesRegex(ValueError,"model_preview_too_many_pixels"):
+                    self.one(raw,self.fail,preview=mode,max_pixels=pixels-1,max_bytes=80_000)
+                make.assert_not_called()
+            def accept(question):
+                self.assertEqual(question.image_pixels,pixels)
+                self.assertEqual(measure(question),question.input_bytes)
+                return question.answer({"choice":"C3"})
+            self.one(raw,accept,preview=mode,max_pixels=pixels,max_bytes=80_000)
+            with self.assertRaisesRegex(ValueError,"model_input_too_large"):
+                self.one(raw,self.fail,preview=mode,max_pixels=pixels,max_bytes=1)
+
+    def test_pixel_limit_validation_and_prepared_forwarding(self):
+        for bad in (0,-1,True,"400",2.25):
+            with self.assertRaisesRegex(ValueError,"invalid_pixel_limit"):
+                photo_choice(self.fail,intent="inspect",max_pixels=bad)
+        owner=prep.Preparation()
+        owner.setUp()
+        self.addCleanup(owner.doCleanups)
+        with self.assertRaisesRegex(ValueError,"model_preview_too_many_pixels"):
+            owner.prepare(preview="region",ask=self.fail,max_pixels=1)
+        self.assertEqual(owner.calls,[])
+
 
 class Report(unittest.TestCase):
     @classmethod
@@ -181,6 +210,7 @@ class Report(unittest.TestCase):
             b=self.load(n)
             for fmt in SUPPORTED_FORMATS:
                 q=model_report(b,format=fmt)
+                self.assertEqual(q.image_pixels,0)
                 self.assertEqual(len(q.messages),1)
                 self.assertEqual(len(q.content),1)
                 self.assertEqual(q.input_bytes,measure(q))
