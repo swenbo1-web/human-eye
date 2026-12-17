@@ -1,4 +1,4 @@
-# Human Eye 116 · M4 看图选位与 M6 数值复量
+# Human Eye 117 · M4 看图选位与 M6 数值复量
 
 本包用于独占 Blender 副本上的只读复查。宿主负责登记、原件、安装、进程和输出目录。程序最多返回一个主点，也可以明确返回未知。当前稿量测本身无法判定正常与否、修形量或修改许可。没有已登记来源时请先做登记。
 
@@ -70,9 +70,9 @@ answer = owner.review(binding_pin=binding, workspace=private_workspace,
 
 此处须使用上文的 v3 登记和新工作目录。助手没有端口、文件或服务凭据。宿主在交互结束后复核现场和图票，只测所选位置。拒选或无法确认时，不会自动回退到中线，也不会发起 M6 复量。选择记录在 `OBSERVATION.json` 的 `work.selection` 和 `LIVE.json` 的 `selection_receipt` 中。
 
-## 用已有模型通道传递一张原图
+## 用已有模型通道传递一张预览图
 
-v3、v4 都可用以下方式生成上例的 `choose`。由宿主传入任务意图和已有的模型通道。只把消息和可选的输出结构送给模型。内容包括登记原图和相对整张图的百分比提示。百分比只帮助看图，宿主始终使用原始位置计算。工具和服务的校验依然独立执行。
+v3、v4 都可用以下方式生成上例的 `choose`。由宿主传入任务意图和已有的模型通道。只把消息和可选的输出结构送给模型。默认传完整视野，百分比相对所示图片。117 的 `photo_choice` 在给模型的 PNG 中去掉 Blender 文件名、文本和 EXIF，登记原图和本地领图核验仍使用原字节。百分比只帮助看图，宿主始终使用原始位置计算。工具和服务的校验依然独立执行。
 
 ```python
 from human_eye_plugin.photo_choice import photo_choice
@@ -161,3 +161,25 @@ print(pending.summary())
 | measured | 本次位置已复量。目标、区域试算和剩余量另看 M6 事实字段 |
 
 上层 `status`、`reason` 和 `estimate` 延用 M6 原值。比如 `focus.outcome=measured` 与 `reason=no_designated_reference` 可以同时成立。该参照可以仅供定位，没有交给 M6 作区域试算。任何结果都不证明表面正常，不授予编辑或试笔权限。
+
+## 117 的模型输入
+
+明确只需看框内细节时，宿主设置 `preview="region"`。框内使用原图的 8 位 RGB 或 RGBA 像素，位置提示以预览的左、上边为起点。涉及轮廓、部位身份或周围遮挡时保留默认 `"full"`。不要把“相对整幅原图”的旧提示词传给局部预览。预览没有独立的取证资格。输入损坏、方向不明或含不支持的颜色配置时，拒绝发送。不要把本地菜单、原文件或读票作为模型输入。
+
+```python
+# 先取本次原图的无损局部预览。ask 和上文相同。
+target = dict(binding_pin=binding, region_xyxy_px=box, intent="在图内选一处复查或跳过")
+pending = prepare_review(owner_session=owner_session, ask=ask, preview="region",
+                         format="openai_responses", max_bytes=300_000, **target)
+# 宿主打开本次独占副本后再测量。
+brief = pending.review_brief(host_port=port, workspace=private_workspace, **target)
+first = pending.model_input()
+# 仅在需要五站时调用。宿主用此输入替换上一个插件结果，保留用户任务。
+line = pending.model_input("stations", max_bytes=4096)
+```
+
+每次只发送一份 `messages`，MCP 可直接发 `content`。应用层组装新请求时仅带必要的用户目标和本次插件结果，勿再附带上一轮选位图片、旧插件消息、工具目录或工作目录。若使用自动保留历史的会话，宿主须单独控制哪些旧消息仍进入模型上下文。此库不修改会话记录。
+
+无参数时取主点、状态及可用页。需要时组合传入 `"stations"`、`"reference"` 和 `"limits"`。重复的主题只给一份，缺页时仍保留未知原因。站点按列给出，`stations.index[i]` 与同列号的所有数值对应同一站。主站按 `primary.index` 或 `current.primary_index` 识别。区域试算的 `anchor_index` 可以是邻站，不能据此改动主站。没有预选的宿主可用 `human_eye_plugin.review_input.model_report(brief, ...)` 读取原摘要对象的量测，不含选位来源。详情全在同次内存中，不增加现场请求。
+
+`input_bytes` 计紧凑 UTF-8 JSON 的消息数组和非空输出结构的字节总和，含图像的 Base64。可选 `max_bytes` 限制本次交给通道的这部分字节，超限时抛出 `model_input_too_large`，不截断、不自动换图。该值不含应用外壳和对话历史，无法直接换算模型账单。预选时的上限只应用于问图。量测消息若需要上限，须按次指定。

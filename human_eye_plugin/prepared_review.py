@@ -18,6 +18,7 @@ from .reference_brief import review_brief
 from .reference_locations import compare_centres, designation_id, load_designated
 from .reference_snapshot import digest
 from .registered_strip import _read
+from .review_input import _input
 
 
 def _identity(binding_pin, region, intent, designated):
@@ -76,7 +77,8 @@ def _contextual_summary(record, obs, header):
 
 def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=None,
                    strategy="ask", designated=None, format="openai_responses",
-                   supports_images=True, structured=True, ttl_seconds=900):
+                   supports_images=True, structured=True, ttl_seconds=900,
+                   preview="full", max_bytes=None):
     """Prepare before host startup. Caller owns all trust roots and timeouts.
 
     ask(question) uses photo_choice's normal transport contract. Only an
@@ -86,7 +88,8 @@ def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=No
     """
     require(type(ttl_seconds) is int and 1 <= ttl_seconds <= 3600, "invalid_expiry")
     require((strategy == "ask" and callable(ask)) or
-            (strategy == "largest_registered_change" and ask is None and designated is not None),
+            (strategy == "largest_registered_change" and ask is None and designated is not None
+             and preview == "full" and max_bytes is None),
             "explicit_strategy_required")
     start = time.monotonic()
     pid = os.getpid()
@@ -105,8 +108,8 @@ def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=No
                      + ". It is a recheck hint only. You may override or skip.")
     ready = time.monotonic()
     if strategy == "ask":
-        callback = photo_choice(ask, intent=question, format=format,
-                                supports_images=supports_images, structured=structured)
+        callback = photo_choice(ask, intent=question, format=format, preview=preview,
+                                supports_images=supports_images, structured=structured, max_bytes=max_bytes)
         choice = selection(menu, callback(menu, png))["choice"]
     else:
         choice = lookup["suggested"]
@@ -117,17 +120,19 @@ def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=No
     # the retained control state. Audit rows stay private to the owner.
     record = dict(schema="m4.prepared_intent.v1", method=strategy, target_sha256=identity,
                   layout_sha256=layout, photo_sha256=photo, choice=choice,
+                  presentation=callback.presentation if strategy == "ask" else None,
                   designation_sha256=designation_id(designated), comparison=lookup,
                   preparation_seconds=ready-start, answer_seconds=end-ready, ttl_seconds=ttl_seconds,
                   live_evidence=False, geometry_edit_authorized=False, writes=0)
-    return _Prepared(owner_session, pid, start, json.dumps(record, allow_nan=False))
+    return _Prepared(owner_session, pid, start, json.dumps(record, allow_nan=False), format)
 
 
 class _Prepared:
-    def __init__(self, owner, pid, start, record):
+    def __init__(self, owner, pid, start, record, format):
         self._owner, self._pid, self._start = owner, pid, start
+        self._format = format
         self._lock, self._record = Lock(), record
-        self._summary = None
+        self._summary = self._brief = None
 
     def __reduce__(self):
         raise TypeError("process-local prepared intent")
@@ -144,6 +149,11 @@ class _Prepared:
         with self._lock:
             require(self._summary is not None, "review_not_completed")
             return json.loads(self._summary)
+
+    def model_input(self, *topics, format=None, max_bytes=None):
+        """One standalone text turn from this exact snapshot. No photo or tool replay."""
+        focus = self.summary()["focus"]
+        return _input(self._brief, topics, focus, self._format if format is None else format, max_bytes)
 
     def review_brief(self, *, binding_pin, region_xyxy_px, intent, workspace,
                      host_port, session_id=None, designated=None, paired=None):
@@ -200,5 +210,6 @@ class _Prepared:
                                          choice=actual["choice"], calls=summary["calls"],
                                          summary_sha256=digest(summary)))
         with self._lock:
+            self._brief = brief
             self._summary = json.dumps(summary, separators=(",", ":"), allow_nan=False)
         return brief
