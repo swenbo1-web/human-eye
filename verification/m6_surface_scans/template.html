@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src 'self' file:; script-src 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>同一笔，在不同灯光下 | M6 实测</title>
+<style>
+:root{color-scheme:light dark;--bg:#f6f5f1;--paper:#fff;--ink:#222a2f;--muted:#59636a;--hair:#ccd3d3;--good:#126951;--bad:#a73327;--accent:#144f76;--track:#eaeff1;--link:#094974;--active:#e3eff9}
+@media(prefers-color-scheme:dark){:root{--bg:#11191c;--paper:#192327;--ink:#eaf3f4;--muted:#b3c3ca;--hair:#405257;--good:#65dbac;--bad:#ff9986;--accent:#8ec6e9;--track:#2a3840;--link:#8ccaf1;--active:#213d52}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 system-ui,"Microsoft YaHei UI",sans-serif}
+main{max-width:1210px;margin:auto;padding:28px clamp(14px,3.5vw,48px) 36px}
+header{display:flex;align-items:center;justify-content:space-between;gap:24px;border-bottom:1px solid var(--hair);padding-bottom:14px}
+p,h1,h2,figure,figcaption{margin:0}
+header p,.hint,footer{color:var(--muted);font-size:13px}
+header p{font-family:ui-monospace,Consolas,monospace;letter-spacing:.045em}
+h1{font-size:clamp(21px,2.8vw,32px);font-weight:640;letter-spacing:.012em}
+h2{font-size:17px;font-weight:620}
+button,select{font:inherit;color:inherit;border:1px solid var(--hair);border-radius:6px;padding:7px 13px;background:var(--paper)}
+button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+button[aria-pressed=true]{background:var(--active);border-color:var(--accent);color:var(--accent);font-weight:600}
+select{max-width:100%;min-width:170px}
+select:hover,button:hover{border-color:var(--accent)}
+section{margin-top:22px}
+.controls,.controls label,.group,.section-head,.row,.files{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.controls{column-gap:20px;row-gap:12px}
+.controls label{font-size:14px}
+.controls .muted{color:var(--muted)}
+.group{gap:5px}
+label select{font-size:15px}
+#note{font-size:15px;margin-top:12px;max-width:86ch}
+.section-head{justify-content:space-between;align-items:baseline;margin:16px 0 8px}
+#plates{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:12px}
+figure{min-width:0}
+figcaption{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:5px;font-size:14px}
+a{color:var(--link);text-underline-offset:3px;overflow-wrap:anywhere}
+figcaption a{font-size:12px;flex-shrink:0}
+.photo{display:block;position:relative;overflow:hidden;aspect-ratio:1;background:var(--track);border-radius:4px}
+.photo img{width:100%;height:auto;display:block;transform-origin:center;image-rendering:pixelated}
+#plates.detail .photo img.full{transform:scale(4)}
+[hidden]{display:none !important}
+#comparison{background:var(--paper);padding:14px clamp(10px,2vw,23px) 15px;border-radius:9px;display:grid;gap:12px}
+#comparison h2{font-size:16px}
+.row{column-gap:15px;row-gap:6px;display:grid;grid-template-columns:84px minmax(96px,1fr) minmax(220px,.65fr);font-variant-numeric:tabular-nums}
+.track{height:8px;background:var(--track);border-radius:8px;overflow:hidden}
+.fill{background:var(--muted);height:100%}
+.value{display:flex;justify-content:space-between;flex-wrap:wrap;gap:7px;margin-bottom:4px}
+.score{font-weight:550}
+.good{color:var(--good)}
+.bad{color:var(--bad)}
+.fill.good{background:var(--good)}
+.fill.bad{background:var(--bad)}
+.note{font-size:14px}
+#files a{padding:6px 0;margin-right:14px}
+footer{border-top:1px solid var(--hair);padding-top:10px;margin-top:18px}
+@media(max-width:780px){#plates{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.row{grid-template-columns:74px minmax(0,1fr)}.note{grid-column:2}header{flex-direction:column;align-items:stretch;gap:5px}select,button{min-height:44px}.controls{column-gap:12px}.section-head{gap:5px}}
+@media(max-width:440px){main{padding-top:13px}.row{grid-template-columns:1fr;gap:3px}.note{grid-column:1}.controls label{width:100%;justify-content:space-between}.controls label select{width:calc(100% - 65px);min-width:0}figcaption{gap:3px;font-size:13px}button{padding-inline:11px}.group{gap:4px}.controls{row-gap:9px}.controls label{font-size:14px}.hint{line-height:1.5}}
+.detailhead{margin-top:18px}
+#maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:14px}
+.mapcell{display:flex;align-items:center;gap:16px;background:var(--paper);border-radius:9px;padding:10px;flex-wrap:wrap}
+.mapcell canvas{max-width:100%;width:clamp(180px,20vw,245px);aspect-ratio:1;image-rendering:pixelated}
+.mapcell .report{flex:1 0 160px;display:grid;gap:5px;min-width:0}
+.reading{font-variant-numeric:tabular-nums}
+@media(max-width:540px){.mapcell canvas{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>同一笔，在不同灯光下</h1><p>M6 &nbsp;/&nbsp; 局部曲面实验 &nbsp;·&nbsp; 私有副本</p></header>
+<section class="controls" aria-label="选择对照">
+<label><span class="muted">实验</span><select id="scene"></select></label>
+<label><span class="muted">灯光</span><select id="light"></select></label>
+<div class="group" role="group" aria-label="机位">
+<button type="button" id="front" aria-pressed="true">正面</button>
+<button type="button" id="oblique" aria-pressed="false">斜侧</button>
+</div>
+<div class="group" id="zoom" role="group" aria-label="显示范围">
+<button type="button" id="detail" aria-pressed="true">放大局部</button>
+<button type="button" id="full" aria-pressed="false">全幅</button>
+</div>
+</section>
+<p id="note"></p>
+<section aria-label="原始图像">
+<div class="section-head"><h2 id="title"></h2><p class="hint" id="settings"></p></div>
+<div id="plates"></div>
+</section>
+<section id="comparison" aria-live="polite"></section>
+<section aria-label="像素读数">
+<div class="section-head detailhead"><h2>哪里偏离了目标</h2><div class="note"><span class="good">● 误差下降</span>　<span class="bad">● 误差上升</span>　空白为持平</div></div>
+<div id="maps"></div>
+<p class="hint" id="mapnote"></p>
+</section>
+<section>
+<h2>可编辑的研究副本</h2>
+<div class="files" id="files"></div>
+<p class="hint">在 Blender 的网格数据中，将第二个形态键从 1 改为 0 可查看修前。文件保留研究几何，图像在另一个进程用测试光源渲染。加密稿的原存相机有旋转，评分用回原构图的相机。</p>
+</section>
+<footer>两份公开扫描的局部，目标与保护范围由研究构造。每次比较固定原光、原相机和采样设置。8 位 Raw PNG 只供核对，显示器的色彩管理可能不同。误差根据文件解码值统计，数值改善不代表每处都改善或已完成人工审美验收。</footer>
+</main>
+<script type="application/json" id="data">@@SCENES@@</script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const items=JSON.parse(el('data').textContent);
+const lamps={first:'只开第一盏',second:'只开第二盏',together:'两盏同时开',inner:'较小入射角的两灯',five:'五盏同时开',left:'左侧掠射',right:'右侧掠射',axis:'正向照明',safe:'斜向对照','50236_512':'第一盏占 50.236%','51750_512':'第一盏占 51.75%','52000_512':'第一盏占 52%','52250_512':'第一盏占 52.25%'};
+let cam='front',zoom='detail';
+const current=()=>items[Number(el('scene').value)];
+const fmt=n=>n.toLocaleString('zh-CN');
+function node(tag,label,cls){
+  const u=document.createElement(tag);
+  if(label!==undefined)u.textContent=label;
+  if(cls)u.className=cls;
+  return u;
+}
+function link(path,name){
+  const a=node('a',name);
+  a.href=path;
+  if(path.endsWith('.png')){a.target='_blank';a.rel='noopener'}
+  return a;
+}
+function selectCase(){
+  const s=current();
+  el('light').replaceChildren(...s.modes.map(k=>new Option(lamps[k],k)));
+  paint();
+}
+function renderMap(d,r,s){
+  const box=node('div',undefined,'mapcell');
+  const n=Math.min(160,r.frame),pad=(r.frame-n)/2;
+  const fig=node('canvas');
+  fig.width=fig.height=n;
+  fig.setAttribute('role','img');
+  fig.setAttribute('aria-label',s.labels[d.index]+'，'+d.better+' 个像素变近，'+d.worse+' 个变远');
+  const c=fig.getContext('2d');
+  const palette=getComputedStyle(document.documentElement);
+  c.fillStyle=palette.getPropertyValue('--track').trim();
+  c.fillRect(0,0,n,n);
+  const improvement=([x,y,a,b,t])=>(a-t)**2-(b-t)**2;
+  const cells=d.points;
+  const good=palette.getPropertyValue('--good').trim(),bad=palette.getPropertyValue('--bad').trim();
+  for(const p of cells){c.fillStyle=improvement(p)>0?good:bad;c.fillRect(p[0],p[1],1,1)}
+  const info=node('div',undefined,'report');
+  info.append(node('b',s.labels[d.index]));
+  const box2=node('div',undefined,'reading');
+  box2.setAttribute('aria-live','polite');
+  function show(p,label){
+     const [x,y,a,b,t]=p;
+     const diff=improvement(p);
+     box2.replaceChildren(
+       node('p',label+' · ('+(x+pad)+', '+(y+pad)+')','hint'),
+       node('p','修前 '+a+'　改后 '+b+'　目标 '+t),
+       node('p','绝对误差 '+Math.abs(a-t)+' → '+Math.abs(b-t),diff>0?'good':'bad'));
+  }
+  const key=node('button','看改善最大处');
+  key.type='button';
+  const sorted=[...cells].sort((p,q)=>improvement(p)-improvement(q));
+  let showBest=true;
+  key.onclick=()=>{show(showBest?sorted.at(-1):sorted[0],showBest?'改善最大':'变差最大');showBest=!showBest;key.textContent=showBest?'看改善最大处':'看变差最大处'};
+  if(d.worse>0)show(sorted[0],'变差最大');
+  else show(sorted.at(-1),'改善最大');
+  key.hidden=!d.worse||!d.better;
+  fig.addEventListener('click',e=>{
+     const rect=fig.getBoundingClientRect();
+     const x=(e.clientX-rect.left)*n/rect.width-.5,y=(e.clientY-rect.top)*n/rect.height-.5;
+     const r=p=>(p[0]-x)**2+(p[1]-y)**2;
+     show(cells.reduce((a,b)=>r(a)<r(b)?a:b),'邻近变化点');
+  });
+  info.append(box2,key);
+  box.append(fig,info);
+  return box;
+}
+function paint(){
+  const s=current();
+  const q=el('light').value;
+  const r=s.rows[q+'_'+cam+'_8'];
+  const cropped=r.frame!==640;
+  const local=zoom==='detail'&&!cropped;
+  for(const k of ['front','oblique','detail','full']){
+    el(k).setAttribute('aria-pressed',String(k===cam||k===zoom));
+  }
+  el('note').textContent=s.note;
+  el('zoom').hidden=cropped;
+  el('title').textContent=s.theme+' · '+lamps[q]+' · '+el(cam).textContent;
+  const mode=cropped?'原生局部 80 × 80':local?'原图中央 160 × 160':'原生全幅 640 × 640';
+  el('settings').textContent=mode+' · '+r.samples+' 样本 · 种子 '+r.seed;
+  const photos=el('plates');
+  photos.className=local?'detail':'';
+  photos.style.setProperty('--n',r.files.length);
+  photos.replaceChildren(...r.files.map((src,i)=>{
+    const fig=node('figure'),cap=node('figcaption',s.labels[i]);
+    cap.append(link(src,'原图 ↗'));
+    const view=link(src,'');
+    view.className='photo';
+    const img=node('img',undefined,cropped?'':'full');
+    img.alt=s.theme+' '+s.labels[i]+' '+el(cam).textContent+' '+lamps[q];
+    img.src=src;
+    view.append(img);
+    fig.append(cap,view);
+    return fig;
+  }));
+  const scale=Math.max(r.chart[0].before,...r.chart.map(v=>v.after),1);
+  const pane=el('comparison');
+  pane.replaceChildren(node('h2',(cropped?'80 × 80 局部':'640 × 640 全幅')+'相对目标的 RGB 平方误差和，越低越好'));
+  for(const d of [{index:0,after:r.chart[0].before,gain:0},...r.chart]){
+    const row=node('div',undefined,'row');
+    const amount=node('div'),value=node('div',undefined,'value');
+    const tone=d.gain>0?'good':d.gain<0?'bad':'';
+    value.append(node('span',fmt(d.after),'score'));
+    if(d.index){
+      const text=d.gain===0?'持平':(d.gain>0?'降低 ':'升高 ')+(Math.abs(100*d.gain/d.before)).toFixed(2)+'%';
+      value.append(node('span',text,tone));
+    }
+    const t=node('div',undefined,'track'),fill=node('div',undefined,'fill '+tone);
+    fill.style.width=(100*d.after/scale)+'%';
+    t.append(fill);
+    amount.append(value,t);
+    const note=node('div',undefined,'note');
+    if(d.index){
+      note.append(node('span',fmt(d.better)+' 像素变近','good'),node('span','　'),node('span',fmt(d.worse)+' 变远','bad'));
+    }else note.textContent='修前为基准';
+    row.append(node('span',s.labels[d.index]),amount,note);
+    pane.append(row);
+  }
+  pane.append(node('p','“变近”和“变远”分别统计误差变小和变大的像素。其余像素误差不变。切到局部仅改变显示范围。','hint'));
+  el('maps').replaceChildren(...r.chart.map(d=>renderMap(d,r,s)));
+  el('mapnote').textContent='按'+(cropped?'局部 80 × 80':'全幅中央 160 × 160')+'的误差变化绘制。点击图中位置，读取最近的变化点。原图左上为 (0, 0)，向右、向下递增。三个通道相同，这里显示单通道 8 位值。';
+  el('files').replaceChildren(...s.assets.map((a,i)=>link(a,s.theme+' · '+s.labels[i+1]+'  .blend')));
+}
+el('scene').replaceChildren(...items.map((s,i)=>new Option((i+1)+'　'+s.title,String(i))));
+window.matchMedia('(prefers-color-scheme:dark)').addEventListener('change',paint);
+el('scene').addEventListener('change',selectCase);
+el('light').addEventListener('change',paint);
+for(const t of ['front','oblique'])el(t).onclick=()=>{cam=t;paint()};
+for(const t of ['detail','full'])el(t).onclick=()=>{zoom=t;paint()};
+selectCase();
+</script>
+</body>
+</html>
