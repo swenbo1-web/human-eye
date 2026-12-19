@@ -212,3 +212,5 @@ with open_observation(pending, generation=owner.generation, **target,
 `verified_stations` 为实测复认的 0、1 或 5 个位置。跳过保留 `choice_skipped`，没有实证时按需查询的 `line` 为空。只读追问 `obs.facts(check_line=True)` 验本次原数组，将正面截线按原站位切成四段，沿相同的材料点在斜视逐面查遮挡。在单点模式，四段检验只利用 M4 的原截线，不增加独立复认的站数。各段 `visible` 表示整段已验，`occluded` 表示其中至少一处有更近前景，`unknown` 表示无法确认。超出光学工作限额保留未知。首次检查后同代复用，无新场景请求。结果不覆盖线外面积，不推断损伤、目标、修复方向或操作许可。
 
 私有工作区的 `M4_OBSERVED.json` 绑定原意图、现场、测量和封存收据。按需生成的 `M4_LINE.json` 绑定前者的摘要，另列每段的依据、工作量和耗时。两者均不作为下次调用的输入。
+
+斜视出现遮挡时，`proof.witnesses` 为每个受挡区间最多保留一项诊断。区间 `gap=2` 指站 2 到站 3。仅 `two_distinct_hits` 有正面截线点和斜视前挡点的独立像素、原面、重心与深度。两者是不同的点。深度差沿斜视相机轴，以米计。重叠宽度只对应一个竞争面在这一小段上的投影，不代表整段受挡范围。前景并列等情况保留 `unconfirmed_witness`，不会指认具体前挡首层。诊断和原坐标只留在受信侧。

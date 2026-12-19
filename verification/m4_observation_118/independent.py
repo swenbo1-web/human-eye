@@ -75,7 +75,7 @@ def audit(arrays, views, cameras, raw):
     lows, highs = aabb.min(axis=1)-pad, aabb.max(axis=1)+pad
 
     segments = checked = overlaps = 0
-    intervals = []
+    intervals, blocked = [], []
     for start, stop in zip(stops, stops[1:]):
         state = "visible"
         cursor = start
@@ -115,6 +115,15 @@ def audit(arrays, views, cameras, raw):
                     continue
                 overlaps += 1
                 lo, hi = other[:2]
+                sign = lambda t: g._depth(current,t)-g._depth(other,t)
+                if max(sign(lo),sign(hi)) > 0:
+                    t0,t1 = _limit(lo,hi,sign(0),sign(1))
+                    base = lambda t: left+t*(rightmost-left)
+                    width_px = abs(along[-1]-along[0]) * (base(t1)-base(t0))
+                    blocked.append(dict(gap=len(intervals), material_face=int(face),
+                                        nearer_face=int(i), width_px=float(width_px),
+                                        t=float(base((t0+t1)/2)),
+                                        separation_mm=float(sign((t0+t1)/2)*1000)))
                 for t in (lo, (lo+hi)/2, hi):
                     diff = g._depth(other,t) - g._depth(current,t)
                     if diff < 0:
@@ -125,4 +134,5 @@ def audit(arrays, views, cameras, raw):
         if cursor != stop:
             raise ValueError("missing_end")
         intervals.append(state)
-    return dict(intervals=intervals, pieces=segments, comparisons=checked, overlaps=overlaps)
+    return dict(intervals=intervals, pieces=segments, comparisons=checked, overlaps=overlaps,
+                blocked=blocked)

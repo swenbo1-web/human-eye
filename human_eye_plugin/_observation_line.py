@@ -3,12 +3,12 @@
 Orthographic, opaque, bound current meshes only. The answer concerns four
 closed line intervals, never the area around them or a historical surface.
 """
-from ._focus_geometry import PROFILE_FACES, _profile
+from ._focus_geometry import PROFILE_FACES, _profile, _proof
 from ._strip_geometry import (Projection, Unproved, Work, area2, bary, blend,
                               cut, intersect, mix, require, xy_to_uv)
 
 
-def _piece(side, face, weights):
+def _piece(side, face, weights, witness=None):
     """Check a projected material segment against every depth competitor.
 
     On each clipped overlap both depths are affine. A negative difference
@@ -48,10 +48,46 @@ def _piece(side, face, weights):
             a, b = bary(own, p), bary(tri, p)
             difference = blend(b, depth) - blend(a, z)
             if difference < 0:
+                if witness is not None:
+                    # Take a point strictly inside the demonstrated depth lead,
+                    # even if the competing surface changes sides mid-overlap.
+                    nearer = cut(overlap, lambda q: blend(bary(own, q), z)
+                                 - blend(bary(tri, q), depth))
+                    left, right = min(nearer), max(nearer)
+                    centre = tuple((x+y)/2 for x,y in zip(left,right))
+                    witness.update(face=face, competitor=j, weights=bary(own, centre),
+                                   limits=[bary(own, q) for q in (left, right)])
                 return "occluded"
             if difference == 0 and not side._same_support(face, a, j, b):
                 unresolved = "ambiguous_first_layer"
     return unresolved or "visible"
+
+
+def _confirm_blocker(front, side, entry, gap):
+    """Private diagnostic only. The nearer hit is a different material point.
+
+    The interval is one demonstrated overlap within this gap, not necessarily
+    the entire occlusion. The first layer can be in front of this competitor.
+    Never publish an ambiguous or unrepeatable point as an identified surface.
+    """
+    face, weights = entry["face"], entry["weights"]
+    mark = dict(gap=gap, trace_face=face, competing_face=entry["competitor"])
+    a, b = [mix(w, front.tri(face)[0]) for w in entry["limits"]]
+    mark["overlap_px"] = float(front.n * max(abs(x-y) for x,y in zip(a,b)) / front.scale)
+    try:
+        trace = _proof(front, None, face, weights)
+        view, depths = side.tri(face)
+        index, hit = side.first(mix(weights, view))
+        obstacle = _proof(side, None, index, hit)
+        lead = blend(weights, depths) - blend(hit, side.tri(index)[1])
+        require(lead > 0 and index != face, "different_oblique_order")
+        mark.update(status="two_distinct_hits", trace_front=trace,
+                    obstacle_oblique=obstacle, oblique_depth_lead_m=float(lead))
+    except Unproved as exc:
+        if str(exc) in ("budget_exceeded", "different_oblique_order"):
+            raise
+        mark.update(status="unconfirmed_witness", reason=str(exc))
+    return mark
 
 
 def _trace(surface, observation, work):
@@ -76,37 +112,42 @@ def _trace(surface, observation, work):
     path = _profile(front, ends, mesh["material_slots"], observation["point"]["material_slot"],
                     spans_out=spans)
     require(path == line["front_path"], "different_front_path")
-    results = []
+    results, witnesses = [], []
     for start, stop in zip(positions, positions[1:]):
-        covered, result = start, "visible"
+        covered, result, witness = start, "visible", {}
         for a, b, face in spans:
             lo, hi = max(start, a), min(stop, b)
             if hi <= lo:
                 continue
             require(covered == lo, "profile_gap")
             covered = hi
+            if result == "occluded":
+                continue
             tri = front.tri(face)[0]
             weights = [bary(tri, mix((1-t, t), ends)) for t in (lo, hi)]
             require(all(min(w) >= 0 for w in weights), "different_front_path")
-            state = _piece(side, face, weights)
+            state = _piece(side, face, weights, witness)
             if state == "occluded" or result == "visible":
                 result = state
         require(covered == stop, "profile_gap")
+        if witness:
+            witnesses.append(_confirm_blocker(front, side, witness, len(results)))
         results.append(result)
-    return results
+    return results, witnesses
 
 
 def verify_trace(surface, observation, *, deadline):
     """For a previously verified current snapshot. Work limits fail closed."""
     work = Work(deadline)
     try:
-        reasons = _trace(surface, observation, work)
+        reasons, witnesses = _trace(surface, observation, work)
         work.use("depth_tests", 0, 65536)
     except Unproved as exc:
         if str(exc) not in ("budget_exceeded", "profile_complexity"):
             raise
-        reasons = [str(exc)] * 4
+        reasons, witnesses = [str(exc)] * 4, []
     intervals = [r if r in ("visible", "occluded") else "unknown" for r in reasons]
     status = ("visible" if all(i == "visible" for i in intervals) else
               "occluded" if "occluded" in intervals else "unknown")
-    return dict(status=status, intervals=intervals, reasons=reasons, work=work.counts)
+    return dict(status=status, intervals=intervals, reasons=reasons, work=work.counts,
+                witnesses=witnesses)

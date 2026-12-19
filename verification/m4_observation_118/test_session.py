@@ -248,6 +248,27 @@ class SessionTests(unittest.TestCase):
         with self.assertRaisesRegex(Unproved,"expired"):
             obs.facts(check_line=True)
 
+    def test_changed_region_cancels_cached_facts(self):
+        obs = self.open()
+        self.run_owner(obs)
+        obs.facts(check_line=True)
+        self.target["region_xyxy_px"][2] += 1
+        with self.assertRaisesRegex(Unproved, "different_prepared_target"):
+            obs.model_input()
+        self.target["region_xyxy_px"][2] -= 1
+        with self.assertRaisesRegex(Unproved, "expired"):
+            obs.facts()
+
+    def test_unconfirmed_reason_preserved(self):
+        obs = self.open()
+        self.run_owner(obs)
+        with patch.object(session, "verify_trace", return_value=dict(
+                    status="unknown", intervals=["visible"]*3+["unknown"],
+                    reasons=["visible"]*3+["profile_complexity"])):
+            facts = obs.facts(check_line=True)
+        self.assertEqual(facts["line"]["unconfirmed"],[dict(gap=3,reason="profile_complexity")])
+        self.assertEqual(self.host.calls,1)
+
     def test_rotation_during_call(self):
         obs = self.open()
         self.host.before_return = lambda:self.token.clear()

@@ -62,6 +62,45 @@ class ContinuousLine(unittest.TestCase):
         self.assertEqual(result["status"], "occluded")
         check = audit(surface.mesh, surface.source["views"], surface.cameras, obs)
         self.assertEqual(result["intervals"], check["intervals"])
+        witness, = result["witnesses"]
+        self.assertEqual(witness["gap"], 2)
+        self.assertAlmostEqual(witness["overlap_px"], .002)
+        self.assertAlmostEqual(witness["oblique_depth_lead_m"], .0075)
+        self.assertAlmostEqual(witness["trace_front"]["pixel"][0], 106.023)
+        self.assertEqual(witness["obstacle_oblique"]["triangle"], 2)
+
+    def test_nearest_is_not_necessarily_the_first_competitor(self):
+        surface, obs = plate(x=.0006023)
+        mesh = surface.mesh
+        mesh["triangles"] = np.vstack((mesh["triangles"], [7,8,9]))
+        mesh["world"] = np.vstack((mesh["world"], mesh["world"][-3:] + [.0015,0,.002]))
+        mark, = verify_trace(surface, obs, deadline=None)["witnesses"]
+        self.assertEqual(mark["competing_face"], 2)
+        self.assertEqual(mark["obstacle_oblique"]["triangle"], 3)
+        self.assertAlmostEqual(mark["oblique_depth_lead_m"], .01)
+
+    def test_ambiguous_foreground_still_blocks_without_an_identified_hit(self):
+        surface, obs = plate(x=.0006023)
+        mesh = surface.mesh
+        mesh["triangles"] = np.vstack((mesh["triangles"], [7,8,9]))
+        mesh["world"] = np.vstack((mesh["world"], mesh["world"][-3:]))
+        answer = verify_trace(surface, obs, deadline=None)
+        self.assertEqual(answer["status"],"occluded")
+        mark, = answer["witnesses"]
+        self.assertEqual(mark["status"],"unconfirmed_witness")
+        self.assertNotIn("obstacle_oblique", mark)
+
+    def test_occlusion_crosses_the_trace_mid_face(self):
+        surface, _ = plate()
+        v = surface.source["views"]["front"]
+        face = [[-.005,-.001,0],[.005,-.001,0],[0,.001,0]]
+        crossing = [[-.002,-.001,-.002],[.002,-.001,.002],[0,.001,0]]
+        view = Projection(np.asarray(face+crossing), np.array([[0,1,2],[3,4,5]]), v, [.01,.4], Work())
+        ends = [(Q(1,2),0,Q(1,2)),(0,Q(1,2),Q(1,2))]
+        mark = {}
+        self.assertEqual(_piece(view,0,ends,mark),"occluded")
+        x = np.array(mark["weights"],float) @ np.array(face)
+        self.assertAlmostEqual(x[0], .0005)
 
     def test_all_gaps_and_near_endpoint(self):
         for i, x in enumerate([-.0019999, -.000001, .000039, .00168]):

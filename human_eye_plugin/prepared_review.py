@@ -202,6 +202,9 @@ class _Selection:
     def check(self):
         require(os.getpid() == self.prepared._pid, "different_owner_process")
         require(time.monotonic()-self.prepared._start < self.record["ttl_seconds"], "prepared_intent_expired")
+        self.check_target()
+
+    def check_target(self):
         require(_identity(self.pin, self.region, self.intent, self.designated) ==
                 self.record["target_sha256"], "different_prepared_target")
         if self.paired is not None:

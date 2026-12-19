@@ -163,6 +163,10 @@ class _Observation:
             require(self._epoch is not None, "observation_expired")
         try:
             source = self._version()
+            self._exchange.check_target()
+        except Unproved:
+            self.close()
+            raise
         except Exception as exc:
             self.close()
             raise Unproved("generation_unavailable") from exc
@@ -239,6 +243,10 @@ class _Observation:
                     require(self._epoch is not None, "observation_expired")
                     self._line = dict(domain="front_trace_only", status=proof["status"],
                                       oblique_intervals=proof["intervals"])
+                    if "unknown" in proof["intervals"]:
+                        self._line["unconfirmed"] = [
+                            dict(gap=i, reason=proof["reasons"][i])
+                            for i,state in enumerate(proof["intervals"]) if state == "unknown"]
                     self._snapshot = self._native = None
             except BaseException:
                 self.close()
