@@ -84,7 +84,7 @@ def verify_control(key, work, obs, live):
     return verify
 
 
-def one(folder):
+def one(folder, *, standalone=False):
     key = folder.name
     cold, work = folder/"cold",folder/"cold/workspace"
     kit = audit_kit(cold,"profile")
@@ -111,7 +111,9 @@ def one(folder):
     need(answer["before"] == 0 and answer["after"] == answer["total"] == run["host_calls"] and
          answer["early"] == "observation_not_ready" and answer["reused"] == "observation_spent" and
          answer["stale"] == "observation_expired", "scope")
-    if key != "control":
+    if standalone:
+        need("planner" not in answer, "mixed_consumers")
+    elif key != "control":
         need(answer["bad_question"] == "intent_mismatch" and
              answer["first_host_calls"] == run["host_calls"] and
              answer["expired_consumer"] == "source_unavailable" and
@@ -138,9 +140,9 @@ def one(folder):
                 profile=kit.get("normalized_profile_sha256"))
 
 
-def main(root, target):
+def main(root, target, *, standalone=False):
     need({p.name for p in root.iterdir()}==set(EXPECTED),"unexpected_windows")
-    cases = {k:one(root/k) for k in EXPECTED}
+    cases = {k:one(root/k, standalone=standalone) for k in EXPECTED}
     need(cases["control"]["profile"] == cases["plain"]["profile"] and cases["plain"]["profile"],
          "changed_primary_control")
     for r in cases.values():
@@ -156,4 +158,5 @@ def main(root, target):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]).resolve(strict=True),Path(sys.argv[2]))
+    need(sys.argv[3:] in ([],["--standalone"]), "args")
+    main(Path(sys.argv[1]).resolve(strict=True),Path(sys.argv[2]), standalone="--standalone" in sys.argv)
