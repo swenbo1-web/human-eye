@@ -3356,6 +3356,59 @@ class BlenderSceneHost:
                         active_camera=sc.camera.name, display=display['sha256'],
                         execution_authority=False, read_only=True)
 
+    def reobserve_registered_trace(self, document_path_sha256, binding_sha256, rays, deadline_ns):
+        """One read-only M4 check in the existing scene, no added camera or render.
+
+        A single call rechecks the five original stations in a new direction.
+        For each blocked interval it also casts from the front, old side and new
+        side. The owner supplies the bounded rays, never a model or a tool call.
+        """
+        self._main_thread()
+
+        def guard(ok):
+            if not ok or time.perf_counter_ns() >= deadline_ns:
+                raise BlenderHostError("registered_trace_unavailable")
+
+        def digest(value):
+            data = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+            return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+        def current():
+            binding = self.capture_registered_strip_state(document_path_sha256, deadline_ns)
+            guard(digest(binding) == binding_sha256)
+            return binding
+
+        guard(type(deadline_ns) is int and _hex_string(document_path_sha256, 64)
+              and _hex_string(binding_sha256, 64) and type(rays) is list
+              and len(rays) in (8, 11, 14, 17))
+        for r in rays:
+            guard(type(r) is list and len(r) == 7 and all(
+                  type(x) in (int, float) and math.isfinite(x) and abs(x) <= 1.e6 for x in r)
+                  and abs(math.hypot(*r[3:6])-1) < 1.e-9 and r[6] > 0.)
+        with self._lock:
+            before = current()
+            scene, graph = self.scene, self._depsgraph()
+            obj = scene.objects[before['object_name']]
+            hits = []
+            for ray in rays:
+                guard(True)
+                ok, location, _, index, target, _ = scene.ray_cast(
+                    graph, ray[:3], ray[3:6], distance=ray[6])
+                if not ok:
+                    hits.append(None)
+                    continue
+                guard(target.original == obj and 0 <= index < len(obj.data.polygons)
+                      and all(math.isfinite(v) for v in location))
+                face = obj.data.polygons[index]
+                guard(len(face.vertices) == 3)
+                hits.append(dict(world_m=list(location), polygon=index,
+                                 vertices=list(face.vertices), loops=list(face.loop_indices),
+                                 material=face.material_index))
+            guard(current() == before)
+            return dict(schema="m4.trace_hits.v1", binding_sha256=binding_sha256,
+                        rays_sha256=digest(rays), hits=hits, state_checks=2,
+                        read_only=True, execution_authority=False, writes=0)
+
     def render_native_appearance(self, deadline_ns):
         return self._native_appearance_module().render(self, deadline_ns)
 

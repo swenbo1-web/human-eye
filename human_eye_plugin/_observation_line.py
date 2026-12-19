@@ -90,10 +90,8 @@ def _confirm_blocker(front, side, entry, gap):
     return mark
 
 
-def _trace(surface, observation, work):
-    mesh = surface.mesh
-    front, side = (Projection(mesh["world"], mesh["triangles"], surface.source["views"][k],
-                              surface.cameras[k]["clip"], work) for k in ("front", "oblique"))
+def _material(front, mesh, observation):
+    """Exact front trace. Alternate projections must retain the very same pieces."""
     line = observation["profile"]
     probes = line["stations"]
     require(len(probes) == 5 and line["image_axis"] in ("x", "y"), "different_line")
@@ -112,6 +110,11 @@ def _trace(surface, observation, work):
     path = _profile(front, ends, mesh["material_slots"], observation["point"]["material_slot"],
                     spans_out=spans)
     require(path == line["front_path"], "different_front_path")
+    return ends, positions, spans
+
+
+def _intervals(front, side, material, *, diagnose=True):
+    ends, positions, spans = material
     results, witnesses = [], []
     for start, stop in zip(positions, positions[1:]):
         covered, result, witness = start, "visible", {}
@@ -126,7 +129,7 @@ def _trace(surface, observation, work):
             tri = front.tri(face)[0]
             weights = [bary(tri, mix((1-t, t), ends)) for t in (lo, hi)]
             require(all(min(w) >= 0 for w in weights), "different_front_path")
-            state = _piece(side, face, weights, witness)
+            state = _piece(side, face, weights, witness if diagnose else None)
             if state == "occluded" or result == "visible":
                 result = state
         require(covered == stop, "profile_gap")
@@ -134,6 +137,13 @@ def _trace(surface, observation, work):
             witnesses.append(_confirm_blocker(front, side, witness, len(results)))
         results.append(result)
     return results, witnesses
+
+
+def _trace(surface, observation, work):
+    mesh = surface.mesh
+    front, side = (Projection(mesh["world"], mesh["triangles"], surface.source["views"][k],
+                              surface.cameras[k]["clip"], work) for k in ("front", "oblique"))
+    return _intervals(front, side, _material(front, mesh, observation))
 
 
 def verify_trace(surface, observation, *, deadline):

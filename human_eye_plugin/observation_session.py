@@ -13,6 +13,7 @@ from threading import Lock
 import time
 
 from ._observation_line import verify_trace
+from . import _reobserve
 from ._strip_geometry import Unproved, require
 from .agent_adapters import _user_message, _validate_format
 from .assisted_focus import check_line
@@ -141,6 +142,7 @@ class _Observation:
         self._lock, self._checking = Lock(), Lock()
         self._started = False
         self._facts = self._snapshot = self._native = self._line = None
+        self._line_link = self._extra = None
 
     def __reduce__(self):
         raise TypeError("process-local observation")
@@ -155,6 +157,7 @@ class _Observation:
     def close(self):
         with self._lock:
             self._epoch = self._snapshot = self._native = self._facts = self._line = None
+            self._extra = self._line_link = None
 
     def generation(self):
         """A failed generation check permanently revokes this observation."""
@@ -173,6 +176,7 @@ class _Observation:
         with self._lock:
             if self._source is not source:
                 self._epoch = self._snapshot = self._native = self._facts = self._line = None
+                self._extra = self._line_link = None
             require(self._epoch is not None, "observation_expired")
             return self._epoch
 
@@ -199,7 +203,7 @@ class _Observation:
                     digest(region_xyxy_px) == digest(opts["region_xyxy_px"]),
                     "different_observation_request")
             exchange.check()
-            for child in ("INTENT.json", "M4_OBSERVED.json", "M4_LINE.json", "m4_actual",
+            for child in ("INTENT.json", "M4_OBSERVED.json", "M4_LINE.json", "M4_REOBSERVED.json", "m4_actual",
                           "PROFILE.json", "M6.json", "REGION.json"):
                 file = opts["workspace"]/child
                 require(not file.exists() and not file.is_symlink(), "fresh_workspace_required")
@@ -238,25 +242,128 @@ class _Observation:
                 self.generation()
                 record = dict(observed_sha256=self._link, proof=proof,
                               elapsed_seconds=time.perf_counter()-start)
-                _write(self._exchange.root/"M4_LINE.json", record)
+                line_link = _write(self._exchange.root/"M4_LINE.json", record)
                 with self._lock:
                     require(self._epoch is not None, "observation_expired")
+                    self._line_link = line_link
                     self._line = dict(domain="front_trace_only", status=proof["status"],
                                       oblique_intervals=proof["intervals"])
                     if "unknown" in proof["intervals"]:
                         self._line["unconfirmed"] = [
                             dict(gap=i, reason=proof["reasons"][i])
                             for i,state in enumerate(proof["intervals"]) if state == "unknown"]
-                    self._snapshot = self._native = None
+                    if proof["status"] != "occluded" or self._facts["verified_stations"] != 5:
+                        self._snapshot = self._native = None
             except BaseException:
                 self.close()
                 raise
         finally:
             self._checking.release()
 
-    def facts(self, *, check_line=False):
+    def _checked_line(self, link, snapshot):
+        """Recheck private evidence before and after a new host read."""
+        root = self._exchange.root
+        def read(name, expected):
+            path = root/name
+            require(path.resolve(strict=True) == path and path.stat().st_size <= 1_048_576,
+                    "different_trace")
+            with path.open("rb") as fp:
+                raw = fp.read(1_048_577)
+            require(_sha(raw) == expected, "different_trace")
+            return raw
+
+        chain = json.loads(read("M4_OBSERVED.json",self._link))
+        for k,path in (("profile","PROFILE.json"), ("intent","INTENT.json"),
+                       ("live","m4_actual/LIVE.json"), ("seal","m4_actual/SEAL.json"),
+                       ("observation","m4_actual/OBSERVATION.json")):
+            read(path, chain[k+"_sha256"])
+        obs = json.loads(snapshot["observation"])
+        _read(self._exchange.pin)
+        _read(obs["registration"])
+        for name in ("front", "oblique"):
+            _read(obs["current"]["views"][name]["file"],16_777_216)
+        return json.loads(read("M4_LINE.json",link))["proof"]
+
+    def _follow(self, facts, snapshot, native, link):
+        """Only a fully witnessed gap in a confirmed five-station line merits a new read."""
+        root = self._exchange.root
+        goal = root/"M4_REOBSERVED.json"
+        require(not goal.exists() and not goal.is_symlink(), "fresh_workspace_required")
+        start = time.perf_counter()
+        result = dict(status="unknown", domain="front_trace_only", new_photo=False,
+                      host_requests=0, read_only=True, geometry_edit_authorized=False, writes=0)
+        evidence = dict(schema="m4.reobservation.v1", observed_sha256=self._link, line_sha256=link)
+        line = facts["line"]
+        if line is None:
+            result["reason"] = "no_confirmed_profile"
+        elif line["status"] == "visible":
+            result.update(status="not_needed", reason="already_visible")
+        elif facts["verified_stations"] != 5:
+            result["reason"] = "requires_five_confirmed_stations"
+        elif "unknown" in line["oblique_intervals"]:
+            result["reason"] = "unconfirmed_interval"
+        else:
+            self._exchange.check()
+            proof = self._checked_line(link, snapshot)
+            surface, _ = open_snapshot(**snapshot, native=_read(native, 8_000_000))
+            plan = _reobserve.plan(surface, json.loads(snapshot["observation"]), proof, deadline=start+4.)
+            evidence.update(plan=plan, binding_sha256=snapshot["binding_sha256"])
+            result["reason"] = plan["reason"]
+            if plan["alternative"] is not None:
+                self.generation()
+                self._exchange.check()
+                rays = [sample["ray"] for sample in plan["samples"]]
+                reply = _reobserve.observe_native(root, self._options["host_port"],
+                                                  snapshot["binding_sha256"], rays)
+                self.generation()
+                self._checked_line(link, snapshot)
+                _read(native,8_000_000)
+                audit = _reobserve.validate_hits(plan["samples"], snapshot["binding_sha256"], reply)
+                evidence.update(response=reply, audit=audit)
+                result.update(host_requests=1, reason=audit["reason"])
+                if audit["confirmed"]:
+                    result.update(status="alternate_visible", original_gap_indices=plan["gaps"],
+                                  alternate_intervals=["visible"]*4)
+        self.generation()
+        _write(goal, dict(evidence, result=result, elapsed_seconds=time.perf_counter()-start))
+        return result
+
+    def reobserve(self):
+        """Explicit trusted request. At most one extra Blender call for this observation.
+
+        A new direction is a geometric supplement only. It never overwrites
+        the original view, changes the selected point or grants a permission.
+        """
+        self.generation()
+        self._verify_once()
+        require(self._checking.acquire(blocking=False), "line_check_busy")
+        try:
+            facts = self.facts()
+            with self._lock:
+                require(self._epoch is not None, "observation_expired")
+                cached = self._extra
+                facts["line"] = deepcopy(self._line)
+                inputs = self._snapshot, self._native, self._line_link
+            if cached is None:
+                try:
+                    cached = self._follow(facts, *inputs)
+                    with self._lock:
+                        require(self._epoch is not None, "observation_expired")
+                        self._extra = cached
+                        self._snapshot = self._native = None
+                except BaseException:
+                    self.close()
+                    raise
+            self.generation()
+            return deepcopy(cached)
+        finally:
+            self._checking.release()
+
+    def facts(self, *, check_line=False, include_recheck=False):
         """Detached M4 evidence. No inference of health, edit scope or area coverage."""
         require(type(check_line) is bool, "invalid_line_request")
+        require(type(include_recheck) is bool and (not include_recheck or check_line),
+                "recheck_requires_original_trace")
         self.generation()
         if check_line:
             self._verify_once()
@@ -265,14 +372,17 @@ class _Observation:
             result = deepcopy(self._facts)
             if check_line:
                 result["line"] = deepcopy(self._line)
+            if include_recheck:
+                require(self._extra is not None, "recheck_not_requested")
+                result["recheck"] = deepcopy(self._extra)
         self.generation()
         return result
 
-    def model_input(self, *, check_line=False, format=None, max_bytes=None):
+    def model_input(self, *, check_line=False, include_recheck=False, format=None, max_bytes=None):
         """One optional text-only note. The consumer retains its original answer."""
         fmt = self._exchange.prepared._format if format is None else format
         _validate_format(fmt)
-        facts = self.facts(check_line=check_line)
+        facts = self.facts(check_line=check_line, include_recheck=include_recheck)
         packet = ModelInput(_user_message(fmt, _json(facts), None), None, max_bytes=max_bytes)
         self.generation()
         return packet

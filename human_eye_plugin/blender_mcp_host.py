@@ -45,7 +45,8 @@ _MAX_RESPONSE_BYTES = 64 * 1024 * 1024
 _OBSERVATION_UNPROBED = object()
 _SELECTIVE_SOURCE_REGION = 'capture_source_region_pair'
 _SELECTIVE_CAPTURE_CACHE_BYTES = 2 * 1024 * 1024
-_OBSERVATION_COMMANDS=frozenset({'capture_registered_strip_state','capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit','render_native_appearance','render_native_context','render_native_oblique','pick_native_appearance',_SELECTIVE_SOURCE_REGION})
+_TRACE_RECHECK = 'reobserve_registered_trace'
+_OBSERVATION_COMMANDS=frozenset({'capture_registered_strip_state',_TRACE_RECHECK,'capture_directory','capture_task','capture_active_observation','capture_nearest_candidates','capture_surface_scan','native_observation_capabilities','observe_readonly_native','last_readonly_native_audit','render_native_appearance','render_native_context','render_native_oblique','pick_native_appearance',_SELECTIVE_SOURCE_REGION})
 _STRUCTURE_COMMANDS=frozenset({'observe_arm_twist','mesh_structure_capabilities','observe_mesh_structure','mesh_region_summary_capabilities',
     'observe_mesh_structure_summary','patch_observation_capabilities','observe_patch',
     'nonplanar_observation_capabilities','observe_nonplanar_patch','surface_geometry_capabilities','observe_surface_geometry','capture_surface_source','reference_view_capabilities','observe_reference_patch'})
@@ -563,6 +564,11 @@ class BlenderMCPHost:
         return self._request('capture_registered_strip_state',
                              {'document_path_sha256': document_path_sha256, 'deadline_ns': deadline_ns})
 
+    def reobserve_registered_trace(self, document_path_sha256, binding_sha256, rays, deadline_ns):
+        """Owner only. A previously loaded reader must still be resident."""
+        return self._request(_TRACE_RECHECK, dict(document_path_sha256=document_path_sha256,
+                            binding_sha256=binding_sha256, rays=rays, deadline_ns=deadline_ns))
+
     def render_native_appearance(self, deadline_ns):
         return self._request('render_native_appearance', {'deadline_ns': deadline_ns})
 
@@ -704,11 +710,11 @@ class BlenderMCPHost:
             raise ValueError('Unsupported fixed host command')
         return self._resident_code(command, params, request_id, 4096)
 
-    def _resident_setup(self):
+    def _resident_setup(self, *, existing_only=False):
         # Source is frozen in this connector once. Only the first dispatch
         # carries those bytes; warm RPCs only look up the live host.
         lines = ["    import sys as _sys", "    _module = _sys.modules.get(" + repr(self._resident_slot) + ")"]
-        if not self._resident_ready:
+        if not self._resident_ready and not existing_only:
             helper, source = self._resident_sources
             lines += [
                 "    if _module is None or getattr(_module, '_resident_tag', None) != " + repr(self._resident_tag) + ":",
@@ -748,7 +754,7 @@ class BlenderMCPHost:
         method = methods.get(command, command)
         lines = ['import json as _json, contextlib as _cl, io as _io',
                  '_request = _json.loads(' + repr(request) + ')', 'try:']
-        lines += self._resident_setup()
+        lines += self._resident_setup(existing_only=command == _TRACE_RECHECK)
         baseline = None
         if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
             baseline = json.dumps(self._scene_decoder.baseline(), allow_nan=False, separators=(',', ':'))
@@ -840,6 +846,7 @@ class BlenderMCPHost:
         required = {'capture': set(), 'capture_evidence': set(), 'capture_task': {'selectors'},
             _SELECTIVE_SOURCE_REGION: {'target', 'reference', 'world_box_m', 'deadline_ns', 'max_response_bytes'},
             'capture_registered_strip_state': {'document_path_sha256', 'deadline_ns'},
+            _TRACE_RECHECK: {'document_path_sha256', 'binding_sha256', 'rays', 'deadline_ns'},
             'capture_directory': {'deadline_ns', 'max_response_bytes'},
             'capture_active_observation': {'selector', 'deadline_ns', 'max_response_bytes'},
             'capture_nearest_candidates': {'focal_id', 'deadline_ns', 'max_response_bytes'},
@@ -902,6 +909,9 @@ class BlenderMCPHost:
                 if command == _SELECTIVE_SOURCE_REGION:
                     outer = self._exchange(payload, deadline_ns=params['deadline_ns'],
                                            max_response_bytes=params['max_response_bytes'])
+                elif command == _TRACE_RECHECK:
+                    outer = self._exchange(payload, deadline_ns=params['deadline_ns'],
+                                           max_response_bytes=16384)
                 elif command == 'local_refine':
                     outer = self._exchange(payload, deadline_ns=params['spec']['deadline_ns'])
                 else:
@@ -938,6 +948,8 @@ class BlenderMCPHost:
                 self._resident_ready = True
                 if command == 'local_refine':
                     self._local_refine_ready = True
+                if command == _TRACE_RECHECK and time.perf_counter_ns() >= params['deadline_ns']:
+                    raise ValueError('registered_trace_deadline')
                 if command == _SELECTIVE_SOURCE_REGION and time.perf_counter_ns() >= params['deadline_ns']:
                     raise ValueError('selective_source_region_deadline')
                 if command in {'capture', 'capture_task', 'capture_active_observation', 'capture_nearest_candidates', 'capture_surface_scan'}:
