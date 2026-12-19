@@ -32,7 +32,7 @@ def _interval(tri, ends):
     return (lo, hi, a, b) if lo <= hi else None
 
 
-def _profile(front, ends, slots, slot):
+def _profile(front, ends, slots, slot, *, spans_out=None):
     """Cover an entire front chord by one connected visible material sheet.
 
     On an interval of constant competitors, a midpoint winner must also win
@@ -91,6 +91,11 @@ def _profile(front, ends, slots, slot):
                 reverse = set(zip(curr[1:] + curr[:1], curr))
                 require(len(edges & reverse) == 1, "profile_disconnected")
             path.append(i)
+        if spans_out is not None:
+            if spans_out and spans_out[-1][2] == i:
+                spans_out[-1] = (spans_out[-1][0], r, i)
+            else:
+                spans_out.append((l, r, i))
     return path
 
 

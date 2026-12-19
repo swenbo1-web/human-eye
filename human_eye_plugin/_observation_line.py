@@ -1,0 +1,112 @@
+"""Test the *same* front material trace in the registered oblique camera.
+
+Orthographic, opaque, bound current meshes only. The answer concerns four
+closed line intervals, never the area around them or a historical surface.
+"""
+from ._focus_geometry import PROFILE_FACES, _profile
+from ._strip_geometry import (Projection, Unproved, Work, area2, bary, blend,
+                              cut, intersect, mix, require, xy_to_uv)
+
+
+def _piece(side, face, weights):
+    """Check a projected material segment against every depth competitor.
+
+    On each clipped overlap both depths are affine. A negative difference
+    anywhere has a negative endpoint. For ties, test shared indexed support
+    including the interior of a coincident interval. Single-point contacts
+    also matter. An unrelated coincident surface never proves visibility.
+    """
+    own, z = side.tri(face)
+    segment = [mix(w, own) for w in weights]
+    if not area2(own) or segment[0] == segment[1]:
+        return "degenerate_projection"
+    if not all(side.in_frame(p, blend(w, z)) for p, w in zip(segment, weights)):
+        return "outside_view"
+    candidates = side.candidates(segment)
+    require(len(candidates) <= PROFILE_FACES, "profile_complexity")
+    unresolved = None
+    for j in candidates:
+        if j == face:
+            continue
+        tri, depth = side.tri(j)
+        if max(depth) < side.near or min(depth) > side.far:
+            continue
+        if not area2(tri):
+            unresolved = "degenerate_projection"
+            continue
+        overlap = intersect(segment, tri)
+        if not overlap:
+            continue
+        if min(depth) < side.near:
+            overlap = cut(overlap, lambda p: blend(bary(tri, p), depth) - side.near)
+        if max(depth) > side.far:
+            overlap = cut(overlap, lambda p: side.far - blend(bary(tri, p), depth))
+        if len(overlap) > 1:
+            overlap.append(tuple(sum(axis) / len(overlap) for axis in zip(*overlap)))
+        for p in overlap:
+            side.work.use("depth_tests", 1, 65536)
+            a, b = bary(own, p), bary(tri, p)
+            difference = blend(b, depth) - blend(a, z)
+            if difference < 0:
+                return "occluded"
+            if difference == 0 and not side._same_support(face, a, j, b):
+                unresolved = "ambiguous_first_layer"
+    return unresolved or "visible"
+
+
+def _trace(surface, observation, work):
+    mesh = surface.mesh
+    front, side = (Projection(mesh["world"], mesh["triangles"], surface.source["views"][k],
+                              surface.cameras[k]["clip"], work) for k in ("front", "oblique"))
+    line = observation["profile"]
+    probes = line["stations"]
+    require(len(probes) == 5 and line["image_axis"] in ("x", "y"), "different_line")
+    uv = [xy_to_uv(p["pixel"], front.scale, front.n) for p in probes]
+    axis = int(line["image_axis"] == "y")
+    require(len({p[1-axis] for p in uv}) == 1 and uv[0][axis] != uv[-1][axis], "different_line")
+    # Use the exact published binary coordinates, not idealised quarter steps.
+    positions = [(p[axis]-uv[0][axis])/(uv[-1][axis]-uv[0][axis]) for p in uv]
+    require(all(a < b for a, b in zip(positions, positions[1:])), "different_line")
+    for p, station in zip(uv, probes):
+        i, w = front.first(p)
+        require(i == station["triangle"] and
+                float(blend(w, front.tri(i)[1])) == station["depth_m"], "different_front_hit")
+    ends = [uv[0], uv[-1]]
+    spans = []
+    path = _profile(front, ends, mesh["material_slots"], observation["point"]["material_slot"],
+                    spans_out=spans)
+    require(path == line["front_path"], "different_front_path")
+    results = []
+    for start, stop in zip(positions, positions[1:]):
+        covered, result = start, "visible"
+        for a, b, face in spans:
+            lo, hi = max(start, a), min(stop, b)
+            if hi <= lo:
+                continue
+            require(covered == lo, "profile_gap")
+            covered = hi
+            tri = front.tri(face)[0]
+            weights = [bary(tri, mix((1-t, t), ends)) for t in (lo, hi)]
+            require(all(min(w) >= 0 for w in weights), "different_front_path")
+            state = _piece(side, face, weights)
+            if state == "occluded" or result == "visible":
+                result = state
+        require(covered == stop, "profile_gap")
+        results.append(result)
+    return results
+
+
+def verify_trace(surface, observation, *, deadline):
+    """For a previously verified current snapshot. Work limits fail closed."""
+    work = Work(deadline)
+    try:
+        reasons = _trace(surface, observation, work)
+        work.use("depth_tests", 0, 65536)
+    except Unproved as exc:
+        if str(exc) not in ("budget_exceeded", "profile_complexity"):
+            raise
+        reasons = [str(exc)] * 4
+    intervals = [r if r in ("visible", "occluded") else "unknown" for r in reasons]
+    status = ("visible" if all(i == "visible" for i in intervals) else
+              "occluded" if "occluded" in intervals else "unknown")
+    return dict(status=status, intervals=intervals, reasons=reasons, work=work.counts)

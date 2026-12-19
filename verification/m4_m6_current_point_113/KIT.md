@@ -186,3 +186,29 @@ line = pending.model_input("stations", max_bytes=4096)
 `input_bytes` 计紧凑 UTF-8 JSON 的消息数组和非空输出结构的字节总和，含图像的 Base64。可选 `max_bytes` 限制本次交给通道的这部分字节，超限时抛出 `model_input_too_large`，不截断、不自动换图。该值不含应用外壳和对话历史，无法直接换算模型账单。预选时的上限只应用于问图。量测消息若需要上限，须按次指定。
 
 可另设 `max_pixels` 限制本次展示的图片像素总数。整图按原宽高，局部图按框的宽高计算，解码前超限会抛出 `model_preview_too_many_pixels`，不会自动裁剪、缩放或选中其他位置。问图对象的 `image_pixels` 供宿主记账，文本结果为零。两个上限都由宿主按通道指定，示例数字仅适用于该尺寸的框。
+
+## 118　按需取一次证并检查站间遮挡
+
+使用新的 `pending`。以下入口和上面的 `pending.review_brief` 二选一。同一预选无论成功、拒绝还是被放弃，只能交给一个入口。预选仍在开场前完成。首次有效读取才访问场景。入口供持有私有登记、工作区和会话的宿主使用。
+
+```python
+from human_eye_plugin.observation_session import open_observation
+from human_eye_plugin.reference_brief import review_brief
+
+# owner.generation() 在同一有效期内返回同一枚 object()。
+with open_observation(pending, generation=owner.generation, **target,
+                      workspace=private_workspace, host_port=port,
+                      session_id=session, include_profile=True) as obs:
+    brief = review_brief(**obs.owner_args())
+    choice = obs.facts()
+    # 仅当问题确实涉及站间连续性时再请求。
+    note = obs.model_input(check_line=True, format="mcp", max_bytes=1024)
+```
+
+若宿主已有按问题延迟调用 `review_brief` 的消费者，把 `obs.owner_args()` 只交给该消费者一次，使用 `obs.generation` 同步结果有效期。首个有效问题完成前不能读 `facts()`。不允许把 `owner_args()`、工作路径或凭据传给模型。模型可取本次 `note.content`，无需重发图、网格或完整历史。复量数值和约束仍从原消费者获取。
+
+宿主必须在文档重开、来源、图像、场景、对象实例、框、问题、会话、权限、参照或保护条件变化时替换代际对象并关闭失效的会话。离线复读不会监测 Blender 的实时改动。无法保证独占或无法辨认换代时，应结束这次观察。之前导出的文字副本只能说明当时的读数。
+
+`verified_stations` 为实测复认的 0、1 或 5 个位置。跳过保留 `choice_skipped`，没有实证时按需查询的 `line` 为空。只读追问 `obs.facts(check_line=True)` 验本次原数组，将正面截线按原站位切成四段，沿相同的材料点在斜视逐面查遮挡。在单点模式，四段检验只利用 M4 的原截线，不增加独立复认的站数。各段 `visible` 表示整段已验，`occluded` 表示其中至少一处有更近前景，`unknown` 表示无法确认。超出光学工作限额保留未知。首次检查后同代复用，无新场景请求。结果不覆盖线外面积，不推断损伤、目标、修复方向或操作许可。
+
+私有工作区的 `M4_OBSERVED.json` 绑定原意图、现场、测量和封存收据。按需生成的 `M4_LINE.json` 绑定前者的摘要，另列每段的依据、工作量和耗时。两者均不作为下次调用的输入。

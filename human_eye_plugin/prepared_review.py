@@ -40,6 +40,14 @@ def _write(path, value):
 
 def _contextual_summary(record, obs, header):
     """Add attribution to a *copy* of the M6 facts, without exporting any pins."""
+    if obs["status"] == "unknown":
+        require(header["calls"] == {"m4": 2, "m6": 0} and header["status"] == "unknown"
+                and header["primary"] is None and header["estimate"] is None, "unexpected_measurement")
+    return dict(header, focus=_focus(record, obs, header["status"] == "measured"))
+
+
+def _focus(record, obs, confirmed):
+    """Project the original choice, keeping physical failure and deliberate abstention apart."""
     mode, label, lookup = record["method"], record["choice"], record["comparison"]
     automatic = mode == "largest_registered_change"
     require((automatic or mode == "ask") and label in (*labels(GRID_POLICY), DECLINE)
@@ -56,8 +64,6 @@ def _contextual_summary(record, obs, header):
         require(lookup is not None and lookup["suggested"] == label and
                 (label == DECLINE) == (lookup["reason"] != "remeasure"), "inconsistent_comparison")
     if obs["status"] == "unknown":
-        require(header["calls"] == {"m4": 2, "m6": 0} and header["status"] == "unknown"
-                and header["primary"] is None and header["estimate"] is None, "unexpected_measurement")
         if label == DECLINE:
             require(obs["reason"] == "agent_declined", "unexpected_decline")
             focus["outcome"] = lookup["reason"] if automatic else "choice_skipped"
@@ -71,8 +77,8 @@ def _contextual_summary(record, obs, header):
                                 reason == "no_verified_two_view_profile" else reason)
     else:
         require(obs["status"] == "observed" and label != DECLINE, "unexpected_observation")
-        focus["outcome"] = "measured" if header["status"] == "measured" else "recheck_unconfirmed"
-    return dict(header, focus=focus)
+        focus["outcome"] = "measured" if confirmed else "recheck_unconfirmed"
+    return focus
 
 
 def prepare_review(*, owner_session, binding_pin, region_xyxy_px, intent, ask=None,
@@ -156,61 +162,86 @@ class _Prepared:
         focus = self.summary()["focus"]
         return _input(self._brief, topics, focus, self._format if format is None else format, max_bytes)
 
-    def review_brief(self, *, binding_pin, region_xyxy_px, intent, workspace,
-                     host_port, session_id=None, designated=None, paired=None):
-        """Burn the choice on the first attempt, including any rejection."""
+    def _take(self):
         require(os.getpid() == self._pid, "different_owner_process")
         with self._lock:
             require(self._record is not None, "prepared_intent_spent")
-            record, self._record = json.loads(self._record), None
+            raw, self._record = self._record, None
+        return json.loads(raw)
 
-        def recheck():
-            require(time.monotonic()-self._start < record["ttl_seconds"], "prepared_intent_expired")
-            require(_identity(binding_pin, region_xyxy_px, intent, designated) ==
-                    record["target_sha256"], "different_prepared_target")
-            if paired is not None:
-                require(designated is not None and type(paired) is dict and
-                        set(paired) == {"registration", "intent", "scope", "scope_sha256"}
-                        and designation_id({k: paired[k] for k in designated}) ==
-                        record["designation_sha256"], "different_estimate_target")
-
-        recheck()
-        root = Path(workspace)
-        require(root.is_absolute() and root.resolve(strict=True) == root and root.is_dir(),
-                "private_workspace")
-        if designated is not None:
-            # Resolve and rehash both registrations. No second candidate search.
-            current, _ = self._owner.registered_preview(binding_pin, region_xyxy_px)
-            load_designated(current, designated)
-        record["age_before_live_seconds"] = time.monotonic()-self._start
-        identity = _write(root/"INTENT.json", record)
-        used = []
-
-        def fresh(menu, png):
-            recheck()
-            require(not used and _layout(menu) == record["layout_sha256"] and
-                    sha256(png).hexdigest() == record["photo_sha256"], "different_live_grid")
-            answer = dict(menu_id=menu["menu_id"], choice=record["choice"])
-            used.append(selection(menu, answer))
-            return answer
-
-        brief = review_brief(owner_session=self._owner.assisted(fresh), binding_pin=binding_pin,
-                             workspace=root, host_port=host_port, region_xyxy_px=region_xyxy_px,
+    def review_brief(self, *, binding_pin, region_xyxy_px, intent, workspace,
+                     host_port, session_id=None, designated=None, paired=None):
+        """Burn the choice on the first attempt, including any rejection."""
+        exchange = _Selection(self, binding_pin, region_xyxy_px, intent, designated, paired)
+        owner = exchange.start(workspace)
+        brief = review_brief(owner_session=owner, binding_pin=binding_pin,
+                             workspace=exchange.root, host_port=host_port, region_xyxy_px=region_xyxy_px,
                              session_id=session_id, include_profile=True, paired=paired)
-        m4 = root/"m4_actual"
-        pin = json.loads((m4/"OWNER_STDOUT.json").read_bytes())["observation"]
-        require(Path(pin["path"]) == m4/"OBSERVATION.json", "unexpected_observation_path")
-        raw = _read(pin)
-        obs = json.loads(raw)
-        actual = obs["work"]["selection"]
-        require(len(used) == 1 and digest(used[0]) == digest(actual), "unconfirmed_intent")
-        require(sha256((root/"INTENT.json").read_bytes()).hexdigest() == identity, "changed_intent_record")
-        summary = _contextual_summary(record, obs, brief.summary())
-        _write(root/"REVIEWED.json", dict(intent_sha256=identity,
-                                         observation_sha256=sha256(raw).hexdigest(),
-                                         choice=actual["choice"], calls=summary["calls"],
-                                         summary_sha256=digest(summary)))
+        raw, obs, _ = exchange.confirm()
+        summary = _contextual_summary(exchange.record, obs, brief.summary())
+        _write(exchange.root/"REVIEWED.json", dict(intent_sha256=exchange.identity,
+                                                  observation_sha256=sha256(raw).hexdigest(),
+                                                  choice=exchange.record["choice"], calls=summary["calls"],
+                                                  summary_sha256=digest(summary)))
         with self._lock:
             self._brief = brief
             self._summary = json.dumps(summary, separators=(",", ":"), allow_nan=False)
         return brief
+
+
+class _Selection:
+    """Common single-use selection for immediate and consumer-initiated reads."""
+    def __init__(self, prepared, pin, region, intent, designated, paired):
+        self.record = prepared._take()
+        self.prepared = prepared
+        self.pin, self.region = pin, region
+        self.intent, self.designated, self.paired = intent, designated, paired
+        self.root = self.pick = self.menu = None
+        self.check()
+
+    def check(self):
+        require(os.getpid() == self.prepared._pid, "different_owner_process")
+        require(time.monotonic()-self.prepared._start < self.record["ttl_seconds"], "prepared_intent_expired")
+        require(_identity(self.pin, self.region, self.intent, self.designated) ==
+                self.record["target_sha256"], "different_prepared_target")
+        if self.paired is not None:
+            require(self.designated is not None and type(self.paired) is dict and
+                    set(self.paired) == {"registration", "intent", "scope", "scope_sha256"}
+                    and designation_id({k: self.paired[k] for k in self.designated}) ==
+                    self.record["designation_sha256"], "different_estimate_target")
+
+    def start(self, workspace, guard=None):
+        require(self.root is None, "prepared_intent_spent")
+        root = self.root = Path(workspace)
+        require(root.is_absolute() and root.resolve(strict=True) == root and root.is_dir(),
+                "private_workspace")
+        if self.designated is not None:
+            current, _ = self.prepared._owner.registered_preview(self.pin, self.region)
+            load_designated(current, self.designated)
+        self.record["age_before_live_seconds"] = time.monotonic()-self.prepared._start
+        self.identity = _write(root/"INTENT.json", self.record)
+
+        def fresh(menu, png):
+            if guard is not None:
+                guard()
+            self.check()
+            require(self.pick is None and _layout(menu) == self.record["layout_sha256"] and
+                    sha256(png).hexdigest() == self.record["photo_sha256"], "different_live_grid")
+            answer = dict(menu_id=menu["menu_id"], choice=self.record["choice"])
+            self.menu, self.pick = json.loads(json.dumps(menu)), selection(menu, answer)
+            return answer
+
+        return self.prepared._owner.assisted(fresh)
+
+    def confirm(self):
+        m4 = self.root/"m4_actual"
+        stdout = json.loads((m4/"OWNER_STDOUT.json").read_bytes())
+        pin = stdout["observation"]
+        require(Path(pin["path"]) == m4/"OBSERVATION.json", "unexpected_observation_path")
+        raw = _read(pin)
+        obs = json.loads(raw)
+        actual = obs["work"]["selection"]
+        require(self.pick is not None and digest(self.pick) == digest(actual), "unconfirmed_intent")
+        require(sha256((self.root/"INTENT.json").read_bytes()).hexdigest() == self.identity,
+                "changed_intent_record")
+        return raw, obs, stdout
